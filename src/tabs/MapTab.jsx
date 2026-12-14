@@ -417,7 +417,7 @@ export default function MapTab({ t, settings, locationActions }) {
           },
         },
         layers: [
-          { id: "sea", type: "background", paint: { "background-color": "#ffffff" } },
+          { id: "sea", type: "background", paint: { "background-color": "#e8edf1" } },
           {
             id: "world-fill",
             type: "fill",
@@ -428,10 +428,9 @@ export default function MapTab({ t, settings, locationActions }) {
           {
             id: "world-line",
             type: "line",
-            maxzoom: 5,
             source: "world",
             "source-layer": "world",
-            paint: { "line-color": "#c3ccd4", "line-width": 0.7 },
+            paint: { "line-color": "#c3ccd4", "line-width": ["interpolate", ["linear"], ["zoom"], 2, 0.5, 6, 0.9, 10, 1.2] },
           },
           {
             id: "pref-fill",
@@ -445,7 +444,7 @@ export default function MapTab({ t, settings, locationActions }) {
             type: "line",
             source: "prefectures",
             "source-layer": "prefectures",
-            paint: { "line-color": "#b9c4ce", "line-width": 0.8 },
+            paint: { "line-color": "#b9c4ce", "line-width": ["interpolate", ["linear"], ["zoom"], 2, 0.5, 6, 0.9, 10, 1.2] },
           },
         ],
       },
@@ -476,11 +475,11 @@ export default function MapTab({ t, settings, locationActions }) {
     const apply = () => {
       if (!map.getLayer("sea")) return;
       const dark = mode === "dark";
-      map.setPaintProperty("sea", "background-color", dark ? "#1d232a" : "#ffffff");
+      map.setPaintProperty("sea", "background-color", dark ? "#10141a" : "#e8edf1");
       map.setPaintProperty("world-fill", "fill-color", dark ? "#1d232a" : "#ffffff");
       map.setPaintProperty("pref-fill", "fill-color", dark ? "#1d232a" : "#ffffff");
-      map.setPaintProperty("world-line", "line-color", dark ? "#3a434d" : "#c3ccd4");
-      map.setPaintProperty("pref-line", "line-color", dark ? "#454f59" : "#b9c4ce");
+      map.setPaintProperty("world-line", "line-color", dark ? "#4a5561" : "#aeb9c2");
+      map.setPaintProperty("pref-line", "line-color", dark ? "#55626f" : "#9fb0bc");
     };
     if (map.isStyleLoaded()) apply();
     else map.once("load", apply);
@@ -653,8 +652,7 @@ export default function MapTab({ t, settings, locationActions }) {
               tiles: [url],
               tileSize: 256,
               minzoom: 3,
-              maxzoom: 5,
-              attribution: "気象庁",
+                attribution: "気象庁",
             });
             map.addLayer({
               id: "himawari",
