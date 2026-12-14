@@ -1,0 +1,39 @@
+// 設定保存の共通パターン。MeteoQuake の settingsStorage.js の方式
+// （キーごとに読み書き関数を持ち、壊れた値は既定値に戻す）を踏襲する。
+function read(key, fallback, validate) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw == null) return fallback;
+    const value = JSON.parse(raw);
+    return validate(value) ? value : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function write(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // 保存できなくてもアプリは動かす
+  }
+}
+
+export const settings = {
+  locale: {
+    load: () => read("mqw.locale", null, (v) => v === "ja" || v === "en"),
+    save: (v) => write("mqw.locale", v),
+  },
+  accent: {
+    load: () => read("mqw.accent", "#3b82f6", (v) => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v)),
+    save: (v) => write("mqw.accent", v),
+  },
+  glassBlur: {
+    load: () => read("mqw.glassBlur", true, (v) => typeof v === "boolean"),
+    save: (v) => write("mqw.glassBlur", v),
+  },
+  panelOpacity: {
+    load: () => read("mqw.panelOpacity", 0.82, (v) => typeof v === "number" && v >= 0.4 && v <= 1),
+    save: (v) => write("mqw.panelOpacity", v),
+  },
+};

@@ -1,0 +1,103 @@
+// Open-Meteo クライアント。無料枠は非商用のみ（DATA_SOURCES.md）。
+// 取得は利用者のブラウザから直接行い、TTLキャッシュで回数を抑える。
+const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
+export const HOME_TTL_MS = 30 * 60 * 1000;
+
+const cache = new Map();
+
+export function isJapanLocation(location) {
+  return (
+    location.latitude >= 20 && location.latitude <= 46 &&
+    location.longitude >= 122 && location.longitude <= 154
+  );
+}
+
+function cacheKey(location) {
+  return `${location.latitude.toFixed(3)},${location.longitude.toFixed(3)}`;
+}
+
+export function normalizeHomeWeather(data, fetchedAt) {
+  const current = data.current ?? {};
+  const hourlyTimes = data.hourly?.time ?? [];
+  const nowIndex = Math.max(0, hourlyTimes.findIndex((time) => time >= (current.time ?? "")));
+  const hourly = hourlyTimes.slice(nowIndex, nowIndex + 48).map((time, offset) => {
+    const i = nowIndex + offset;
+    return {
+      time,
+      temperature: data.hourly.temperature_2m?.[i] ?? null,
+      precipitationProbability: data.hourly.precipitation_probability?.[i] ?? null,
+      precipitation: data.hourly.precipitation?.[i] ?? null,
+      weatherCode: data.hourly.weather_code?.[i] ?? null,
+      windSpeed: data.hourly.wind_speed_10m?.[i] ?? null,
+      uvIndex: data.hourly.uv_index?.[i] ?? null,
+      visibility: data.hourly.visibility?.[i] ?? null,
+      dewPoint: data.hourly.dew_point_2m?.[i] ?? null,
+    };
+  });
+  const daily = (data.daily?.time ?? []).map((date, i) => ({
+    date,
+    weatherCode: data.daily.weather_code?.[i] ?? null,
+    tempMax: data.daily.temperature_2m_max?.[i] ?? null,
+    tempMin: data.daily.temperature_2m_min?.[i] ?? null,
+    precipitationProbability: data.daily.precipitation_probability_max?.[i] ?? null,
+    sunrise: data.daily.sunrise?.[i] ?? null,
+    sunset: data.daily.sunset?.[i] ?? null,
+  }));
+  return {
+    source: "open-meteo",
+    fetchedAt,
+    timezone: data.timezone ?? "",
+    current: {
+      time: current.time ?? null,
+      temperature: current.temperature_2m ?? null,
+      apparentTemperature: current.apparent_temperature ?? null,
+      humidity: current.relative_humidity_2m ?? null,
+      weatherCode: current.weather_code ?? null,
+      windSpeed: current.wind_speed_10m ?? null,
+      windDirection: current.wind_direction_10m ?? null,
+      pressure: current.pressure_msl ?? null,
+      precipitation: current.precipitation ?? null,
+      isDay: current.is_day === 1,
+    },
+    hourly,
+    daily,
+  };
+}
+
+export async function fetchHomeWeather(location, { signal, force = false } = {}) {
+  const key = cacheKey(location);
+  const cached = cache.get(key);
+  if (!force && cached && Date.now() - cached.fetchedAt < HOME_TTL_MS) {
+    return { ...cached.value, stale: false, fromCache: true };
+  }
+  const url = new URL(FORECAST_URL);
+  url.searchParams.set("latitude", location.latitude);
+  url.searchParams.set("longitude", location.longitude);
+  url.searchParams.set(
+    "current",
+    "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,pressure_msl,wind_speed_10m,wind_direction_10m",
+  );
+  url.searchParams.set(
+    "hourly",
+    "temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,uv_index,visibility,dew_point_2m",
+  );
+  url.searchParams.set(
+    "daily",
+    "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset",
+  );
+  url.searchParams.set("timezone", "auto");
+  url.searchParams.set("forecast_days", "8");
+  try {
+    const response = await fetch(url, { signal });
+    if (!response.ok) throw new Error(`open-meteo ${response.status}`);
+    const data = await response.json();
+    const fetchedAt = Date.now();
+    const value = normalizeHomeWeather(data, fetchedAt);
+    cache.set(key, { fetchedAt, value });
+    return { ...value, stale: false, fromCache: false };
+  } catch (error) {
+    // 失敗時は古いキャッシュを「古い」と明示して返す。無ければ失敗をそのまま投げる。
+    if (cached) return { ...cached.value, stale: true, fromCache: true };
+    throw error;
+  }
+}
