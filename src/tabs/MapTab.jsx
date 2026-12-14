@@ -417,7 +417,7 @@ export default function MapTab({ t, settings, locationActions }) {
           },
         },
         layers: [
-          { id: "sea", type: "background", paint: { "background-color": "#eef2f5" } },
+          { id: "sea", type: "background", paint: { "background-color": "#ffffff" } },
           {
             id: "world-fill",
             type: "fill",
@@ -428,6 +428,7 @@ export default function MapTab({ t, settings, locationActions }) {
           {
             id: "world-line",
             type: "line",
+            maxzoom: 5,
             source: "world",
             "source-layer": "world",
             paint: { "line-color": "#c3ccd4", "line-width": 0.7 },
@@ -475,7 +476,7 @@ export default function MapTab({ t, settings, locationActions }) {
     const apply = () => {
       if (!map.getLayer("sea")) return;
       const dark = mode === "dark";
-      map.setPaintProperty("sea", "background-color", dark ? "#14181d" : "#eef2f5");
+      map.setPaintProperty("sea", "background-color", dark ? "#1d232a" : "#ffffff");
       map.setPaintProperty("world-fill", "fill-color", dark ? "#1d232a" : "#ffffff");
       map.setPaintProperty("pref-fill", "fill-color", dark ? "#1d232a" : "#ffffff");
       map.setPaintProperty("world-line", "line-color", dark ? "#3a434d" : "#c3ccd4");
