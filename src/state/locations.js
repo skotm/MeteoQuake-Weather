@@ -6,7 +6,7 @@ const SELECTED_KEY = "mqw.selectedLocationId";
 
 export function sanitizeLocation(raw) {
   if (!raw || typeof raw !== "object") return null;
-  const { id, name, admin1, country, latitude, longitude, timezone } = raw;
+  const { id, name, admin1, country, latitude, longitude, timezone, nameLocale } = raw;
   if (typeof name !== "string" || !name) return null;
   if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) return null;
   if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) return null;
@@ -18,6 +18,7 @@ export function sanitizeLocation(raw) {
     latitude,
     longitude,
     timezone: typeof timezone === "string" ? timezone : "",
+    nameLocale: typeof nameLocale === "string" ? nameLocale : "",
   };
 }
 

@@ -194,11 +194,11 @@ export default function HomeTab({ t, settings, locationActions }) {
   useEffect(() => {
     const current = locations.find((item) => item.id === "current");
     if (!current) return;
-    if (current.name !== "現在地" && current.name !== "Current location") return;
+    if (current.nameLocale === settings.locale && current.name !== "現在地" && current.name !== "Current location") return;
     let alive = true;
     reverseGeocode(current.latitude, current.longitude, settings.locale)
       .then((place) => {
-        if (alive && place) rename("current", place);
+        if (alive && place) rename("current", { ...place, nameLocale: settings.locale });
       })
       .catch(() => {});
     return () => {
@@ -227,6 +227,7 @@ export default function HomeTab({ t, settings, locationActions }) {
         const entry = {
           id: "current",
           name: place?.name ?? t.home.currentLocation,
+          nameLocale: place ? settings.locale : "",
           admin1: place?.admin1 ?? "",
           country: place?.country ?? "",
           latitude,
