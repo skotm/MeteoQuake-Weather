@@ -1,5 +1,9 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
+import { Protocol } from "pmtiles";
+
+const pmtilesProtocol = new Protocol();
+maplibregl.addProtocol("pmtiles", pmtilesProtocol.tile);
 import "maplibre-gl/dist/maplibre-gl.css";
 import { ThemeContext } from "../ui/theme.js";
 import { useGlassSurface } from "../ui/glass.jsx";
@@ -401,28 +405,46 @@ export default function MapTab({ t, settings, locationActions }) {
       style: {
         version: 8,
         sources: {
-          gsi: {
-            type: "raster",
-            tiles: ["https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png"],
-            tileSize: 256,
-            maxzoom: 18,
-            attribution: "国土地理院",
+          world: {
+            type: "vector",
+            url: `pmtiles://${import.meta.env.BASE_URL}map/world.pmtiles`,
+            maxzoom: 6,
           },
-          hillshade: {
-            type: "raster",
-            tiles: ["https://cyberjapandata.gsi.go.jp/xyz/hillshademap/{z}/{x}/{y}.png"],
-            tileSize: 256,
-            maxzoom: 16,
-            attribution: "国土地理院",
+          prefectures: {
+            type: "vector",
+            url: `pmtiles://${import.meta.env.BASE_URL}map/prefectures.pmtiles`,
+            maxzoom: 10,
           },
         },
         layers: [
-          { id: "gsi", type: "raster", source: "gsi" },
+          { id: "sea", type: "background", paint: { "background-color": "#eef2f5" } },
           {
-            id: "hillshade",
-            type: "raster",
-            source: "hillshade",
-            paint: { "raster-opacity": 0.16, "raster-fade-duration": 0 },
+            id: "world-fill",
+            type: "fill",
+            source: "world",
+            "source-layer": "world",
+            paint: { "fill-color": "#ffffff" },
+          },
+          {
+            id: "world-line",
+            type: "line",
+            source: "world",
+            "source-layer": "world",
+            paint: { "line-color": "#c3ccd4", "line-width": 0.7 },
+          },
+          {
+            id: "pref-fill",
+            type: "fill",
+            source: "prefectures",
+            "source-layer": "prefectures",
+            paint: { "fill-color": "#ffffff" },
+          },
+          {
+            id: "pref-line",
+            type: "line",
+            source: "prefectures",
+            "source-layer": "prefectures",
+            paint: { "line-color": "#b9c4ce", "line-width": 0.8 },
           },
         ],
       },
@@ -451,12 +473,13 @@ export default function MapTab({ t, settings, locationActions }) {
     const map = mapRef.current;
     if (!map) return;
     const apply = () => {
-      if (!map.getLayer("gsi")) return;
-      map.setPaintProperty("gsi", "raster-brightness-max", mode === "dark" ? 0.62 : 1);
-      map.setPaintProperty("gsi", "raster-saturation", mode === "dark" ? -0.25 : 0);
-      if (map.getLayer("hillshade")) {
-        map.setPaintProperty("hillshade", "raster-opacity", mode === "dark" ? 0.1 : 0.16);
-      }
+      if (!map.getLayer("sea")) return;
+      const dark = mode === "dark";
+      map.setPaintProperty("sea", "background-color", dark ? "#14181d" : "#eef2f5");
+      map.setPaintProperty("world-fill", "fill-color", dark ? "#1d232a" : "#ffffff");
+      map.setPaintProperty("pref-fill", "fill-color", dark ? "#1d232a" : "#ffffff");
+      map.setPaintProperty("world-line", "line-color", dark ? "#3a434d" : "#c3ccd4");
+      map.setPaintProperty("pref-line", "line-color", dark ? "#454f59" : "#b9c4ce");
     };
     if (map.isStyleLoaded()) apply();
     else map.once("load", apply);

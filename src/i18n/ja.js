@@ -54,7 +54,7 @@ export default {
     radar: "雨雲レーダー",
     off: "なし",
     unconfirmed: "雨雲データを取得できませんでした（未確認）",
-    attribution: "地図: 国土地理院 / 雨雲・キキクル・台風・アメダス・ひまわり: 気象庁",
+    attribution: "地図: 自前データ / 雨雲・キキクル・台風・アメダス・ひまわり: 気象庁",
     risk: "キキクル",
     riskElements: { land: "土砂", inund: "浸水", flood: "洪水" },
     riskLegend: "黄=注意 紫=危険 黒=災害切迫（気象庁の危険度分布）",

@@ -54,7 +54,7 @@ export default {
     radar: "Rain radar",
     off: "Off",
     unconfirmed: "Could not fetch radar data (unconfirmed)",
-    attribution: "Map: GSI / Radar, risk, typhoon, AMeDAS, Himawari: JMA",
+    attribution: "Map: own data / Radar, risk, typhoon, AMeDAS, Himawari: JMA",
     risk: "Risk (Kikikuru)",
     riskElements: { land: "Landslide", inund: "Inundation", flood: "Flood" },
     riskLegend: "Yellow=caution, purple=danger, black=imminent (JMA risk distribution)",
