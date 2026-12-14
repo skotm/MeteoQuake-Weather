@@ -1,4 +1,4 @@
-// MeteoQuake (skotm/MeteoQuake) src/app/theme.js から移植（2026-12-14）。
+// テーマトークンと配色。
 // 基盤部品のため、修正時は本体側への反映要否も確認すること。
 import { createContext, useState, useEffect } from "react";
 

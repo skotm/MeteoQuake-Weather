@@ -1,4 +1,4 @@
-// MeteoQuake (skotm/MeteoQuake) src/app/glass.jsx から移植（2026-12-14）。
+// ガラス面の計算と表示部品。
 // 基盤部品のため、修正時は本体側への反映要否も確認すること。
 import { createContext, forwardRef, useContext, useState } from "react";
 import { ThemeContext } from "./theme";

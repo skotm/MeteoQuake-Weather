@@ -46,11 +46,110 @@ async function fetchFrames() {
   return [...byValid.values()].sort((a, b) => a.validtime.localeCompare(b.validtime));
 }
 
+
+// ズーム帯ごとの取得ズームとタイルサイズ。小さい tileSize は粗いタイルを
+// 拡大表示する指定で、画面あたりの取得枚数が減る。
+const RADAR_LEVELS = [
+  { id: "a", z: 4, minzoom: 0, maxzoom: 3, tileSize: 64 },
+  { id: "b", z: 6, minzoom: 3, maxzoom: 6, tileSize: 64 },
+  { id: "c", z: 8, minzoom: 6, maxzoom: 8, tileSize: 128 },
+  { id: "d", z: 10, minzoom: 8, maxzoom: 22, tileSize: 128 },
+];
+const RADAR_BOUNDS = [118, 20, 150, 48];
+
+function createRadarRenderer(map) {
+  const buffers = new Map(); // url -> { sources: [], layers: [] }
+  let currentUrl = null;
+  let nextSlot = 0;
+
+  const drop = (url) => {
+    const buffer = buffers.get(url);
+    if (!buffer) return;
+    for (const layer of buffer.layers) if (map.getLayer(layer)) map.removeLayer(layer);
+    for (const source of buffer.sources) if (map.getSource(source)) map.removeSource(source);
+    buffers.delete(url);
+  };
+
+  const ensure = (url) => {
+    if (buffers.has(url)) return buffers.get(url);
+    const slot = nextSlot;
+    nextSlot += 1;
+    const buffer = { sources: [], layers: [] };
+    for (const level of RADAR_LEVELS) {
+      const source = `radar-${slot}-${level.id}`;
+      const layer = `radar-${slot}-${level.id}`;
+      map.addSource(source, {
+        type: "raster",
+        tiles: [url.replace("{z}", String(level.z))],
+        tileSize: level.tileSize,
+        minzoom: 0,
+        maxzoom: level.z,
+        bounds: RADAR_BOUNDS,
+        attribution: "気象庁",
+      });
+      map.addLayer({
+        id: layer,
+        type: "raster",
+        source,
+        minzoom: level.minzoom,
+        maxzoom: level.maxzoom,
+        paint: {
+          "raster-opacity": 0,
+          "raster-opacity-transition": { duration: 0 },
+          "raster-fade-duration": 0,
+          "raster-resampling": "nearest",
+        },
+      });
+      buffer.sources.push(source);
+      buffer.layers.push(layer);
+    }
+    buffers.set(url, buffer);
+    return buffer;
+  };
+
+  const setOpacity = (buffer, value) => {
+    for (const layer of buffer.layers) {
+      if (map.getLayer(layer)) map.setPaintProperty(layer, "raster-opacity", value);
+    }
+  };
+
+  return {
+    show(url, nextUrl) {
+      if (!url) {
+        for (const key of [...buffers.keys()]) drop(key);
+        currentUrl = null;
+        return;
+      }
+      const buffer = ensure(url);
+      if (currentUrl !== url) {
+        for (const [key, other] of buffers) {
+          if (key !== url && key !== nextUrl) drop(key);
+          else if (key !== url) setOpacity(other, 0);
+        }
+        setOpacity(buffer, 0.72);
+        currentUrl = url;
+      }
+      // 次コマだけ先読みする。データセーバーや低速回線ではしない。
+      const connection = navigator.connection;
+      const saveData = connection?.saveData || /2g/.test(connection?.effectiveType ?? "");
+      if (nextUrl && nextUrl !== url && !saveData) ensure(nextUrl);
+      for (const key of [...buffers.keys()]) {
+        if (key !== url && key !== nextUrl) drop(key);
+      }
+    },
+    destroy() {
+      for (const key of [...buffers.keys()]) drop(key);
+      currentUrl = null;
+    },
+  };
+}
+
 export default function MapTab({ t, settings, locationActions }) {
   const { tokens } = useContext(ThemeContext);
   const surface = useGlassSurface({ blur: 16 });
   const containerRef = useRef(null);
   const mapRef = useRef(null);
+  const radarRef = useRef(null);
   const [frames, setFrames] = useState([]);
   const [frameIndex, setFrameIndex] = useState(null);
   const [radarOn, setRadarOn] = useState(true);
@@ -147,21 +246,13 @@ export default function MapTab({ t, settings, locationActions }) {
     const map = mapRef.current;
     if (!map) return undefined;
     const apply = () => {
-      if (map.getLayer("radar")) map.removeLayer("radar");
-      if (map.getSource("radar")) map.removeSource("radar");
-      if (!radarOn || frameIndex == null || !frames[frameIndex]) return;
-      map.addSource("radar", {
-        type: "raster",
-        tiles: [tileUrl(frames[frameIndex])],
-        tileSize: 256,
-        attribution: "気象庁",
-      });
-      map.addLayer({
-        id: "radar",
-        type: "raster",
-        source: "radar",
-        paint: { "raster-opacity": 0.72 },
-      });
+      if (!radarRef.current) radarRef.current = createRadarRenderer(map);
+      if (!radarOn || frameIndex == null || !frames[frameIndex]) {
+        radarRef.current.show(null);
+        return;
+      }
+      const next = frames[frameIndex + 1];
+      radarRef.current.show(tileUrl(frames[frameIndex]), next ? tileUrl(next) : null);
     };
     if (map.isStyleLoaded()) apply();
     else map.once("load", apply);
