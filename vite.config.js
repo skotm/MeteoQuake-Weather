@@ -9,6 +9,11 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: "autoUpdate",
+      workbox: {
+        // 地図チャンクは初回表示まで落とさない（軽量化前提）。
+        globIgnores: ["**/MapTab-*.js", "**/MapTab-*.css"],
+        maximumFileSizeToCacheInBytes: 1024 * 1024,
+      },
       manifest: {
         name: "MeteoQuake-Weather",
         short_name: "MQW",

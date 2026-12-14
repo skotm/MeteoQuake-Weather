@@ -50,6 +50,14 @@ export default {
     rawNote: "数値モデルの生出力です。台風の中心気圧などは大きく外れることがあります。",
     unconfirmed: "モデルデータを取得できませんでした（未確認）",
   },
+  map: {
+    radar: "雨雲レーダー",
+    off: "なし",
+    unconfirmed: "雨雲データを取得できませんでした（未確認）",
+    attribution: "地図: 国土地理院 / 雨雲: 気象庁",
+    forecast: "予測",
+    observed: "実況",
+  },
   settings: {
     theme: "テーマ",
     themeSystem: "デバイスに合わせる",

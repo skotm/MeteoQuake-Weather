@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { detectLocale, loadMessages } from "./i18n/index.js";
 import {
   THEME_TOKENS,
@@ -36,8 +36,41 @@ const TABS = [
 
 function TabBar({ t, tab, setTab, tokens }) {
   const surface = useGlassSurface({ blur: 16 });
+  const barRef = useRef(null);
+  const [dragIndex, setDragIndex] = useState(null);
+  const activeIndex = TABS.findIndex((item) => item.id === tab);
+  const shownIndex = dragIndex ?? activeIndex;
+
+  const indexFromClientX = (clientX) => {
+    const rect = barRef.current?.getBoundingClientRect();
+    if (!rect) return activeIndex;
+    const inner = rect.width - 12;
+    const ratio = (clientX - rect.left - 6) / inner;
+    return Math.max(0, Math.min(TABS.length - 1, ratio * TABS.length - 0.5));
+  };
+
+  const onPointerDown = (event) => {
+    barRef.current?.setPointerCapture?.(event.pointerId);
+    setDragIndex(indexFromClientX(event.clientX));
+  };
+  const onPointerMove = (event) => {
+    if (dragIndex == null) return;
+    setDragIndex(indexFromClientX(event.clientX));
+  };
+  const finishDrag = () => {
+    if (dragIndex == null) return;
+    const next = TABS[Math.round(dragIndex)];
+    setDragIndex(null);
+    if (next) setTab(next.id);
+  };
+
   return (
     <nav
+      ref={barRef}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={finishDrag}
+      onPointerCancel={finishDrag}
       style={{
         position: "fixed",
         left: "50%",
@@ -51,31 +84,51 @@ function TabBar({ t, tab, setTab, tokens }) {
         backdropFilter: surface.backdropFilter,
         WebkitBackdropFilter: surface.backdropFilter,
         boxShadow: `inset 0 0 0 0.75px ${tokens.rimLight}, inset 0 1px 0 ${tokens.rimHighlight}`,
+        touchAction: "none",
+        userSelect: "none",
+        WebkitUserSelect: "none",
+        cursor: "grab",
       }}
     >
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 4 }}>
-        {TABS.map(({ id }) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setTab(id)}
-            style={{
-              appearance: "none",
-              border: 0,
-              borderRadius: 16,
-              padding: "9px 4px",
-              fontSize: 13,
-              fontWeight: 600,
-              whiteSpace: "nowrap",
-              minWidth: 0,
-              color: id === tab ? tokens.text : tokens.textSecondary,
-              background: id === tab ? tokens.navPillBg : "transparent",
-              boxShadow: id === tab ? tokens.navPillShadow : "none",
-            }}
-          >
-            {t.tabs[id]}
-          </button>
-        ))}
+      <div style={{ position: "relative" }}>
+        <div
+          aria-hidden="true"
+          style={{
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            left: 0,
+            width: `calc((100% - ${(TABS.length - 1) * 4}px) / ${TABS.length})`,
+            transform: `translateX(calc(${shownIndex} * (100% + 4px)))`,
+            transition: dragIndex == null ? "transform 260ms cubic-bezier(0.22, 1, 0.36, 1)" : "none",
+            borderRadius: 16,
+            background: tokens.navPillBg,
+            boxShadow: tokens.navPillShadow,
+          }}
+        />
+        <div style={{ position: "relative", display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 4 }}>
+          {TABS.map(({ id }, index) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setTab(id)}
+              style={{
+                appearance: "none",
+                border: 0,
+                borderRadius: 16,
+                padding: "9px 4px",
+                fontSize: 13,
+                fontWeight: 600,
+                whiteSpace: "nowrap",
+                minWidth: 0,
+                color: Math.round(shownIndex) === index ? tokens.text : tokens.textSecondary,
+                background: "transparent",
+              }}
+            >
+              {t.tabs[id]}
+            </button>
+          ))}
+        </div>
       </div>
     </nav>
   );

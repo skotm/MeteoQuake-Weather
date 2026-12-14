@@ -50,6 +50,14 @@ export default {
     rawNote: "Raw numerical model output. Values such as typhoon central pressure can be far off.",
     unconfirmed: "Could not fetch model data (unconfirmed)",
   },
+  map: {
+    radar: "Rain radar",
+    off: "Off",
+    unconfirmed: "Could not fetch radar data (unconfirmed)",
+    attribution: "Map: GSI / Radar: JMA",
+    forecast: "Forecast",
+    observed: "Observed",
+  },
   settings: {
     theme: "Theme",
     themeSystem: "Match device",
