@@ -12,8 +12,8 @@ export default defineConfig({
       registerType: "prompt",
       injectRegister: false,
       workbox: {
-        // 地図チャンクは初回表示まで落とさない（軽量化前提）。
-        globIgnores: ["**/MapTab-*.js", "**/MapTab-*.css"],
+        // 地図チャンクと市区町村辞書は必要になるまで落とさない（軽量化前提）。
+        globIgnores: ["**/MapTab-*.js", "**/MapTab-*.css", "**/municipalities.json"],
         maximumFileSizeToCacheInBytes: 1024 * 1024,
         cleanupOutdatedCaches: true,
       },

@@ -1,8 +1,16 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { isStandalone, promptInstall, subscribeInstallPrompt } from "../pwa.js";
 import { ThemeContext } from "../ui/theme.js";
 import { Glass } from "../ui/glass.jsx";
 import { ACCENT_PRESETS } from "../ui/accent.js";
+import { MAP_COLOR_DEFAULTS, MAP_MAX_ZOOM_OPTIONS } from "../ui/mapDisplay.js";
+import { ConsentText } from "../ui/ConsentGate.jsx";
+import { loadStoredConsent } from "../state/consent.js";
+import { DebugLogPanel } from "../ui/debugLogPanel.jsx";
+import { version as APP_VERSION } from "../../package.json";
+
+// バージョン表示をこの回数タップするとデバッグログが開く（隠し導線）。
+const DEBUG_LOG_TAP_COUNT = 7;
 
 function Segmented({ value, options, onChange, tokens }) {
   return (
@@ -26,7 +34,19 @@ export default function SettingsTab({ t, settings }) {
   const { tokens, mode, modePref, setModePref } = useContext(ThemeContext);
   const [category, setCategory] = useState(null);
   const [canInstall, setCanInstall] = useState(false);
+  const versionTaps = useRef({ count: 0, last: 0 });
   useEffect(() => subscribeInstallPrompt(setCanInstall), []);
+
+  const handleVersionTap = () => {
+    const now = Date.now();
+    if (now - versionTaps.current.last > 2000) versionTaps.current.count = 0;
+    versionTaps.current.last = now;
+    versionTaps.current.count += 1;
+    if (versionTaps.current.count >= DEBUG_LOG_TAP_COUNT) {
+      versionTaps.current.count = 0;
+      setCategory("debug");
+    }
+  };
 
   const categories = [
     { id: "display", label: t.settings.categoryDisplay },
@@ -56,11 +76,23 @@ export default function SettingsTab({ t, settings }) {
             </button>
           ))}
         </Glass>
+        <button
+          type="button"
+          className="settings-version"
+          style={{ color: tokens.textSecondary }}
+          onClick={handleVersionTap}
+        >
+          {t.settings.version} {APP_VERSION}
+        </button>
       </section>
     );
   }
 
-  const title = categories.find((item) => item.id === category)?.label ?? t.tabs.settings;
+  const title =
+    category === "debug"
+      ? t.settings.debugTitle
+      : (categories.find((item) => item.id === category)?.label ?? t.tabs.settings);
+  const storedConsent = category === "terms" ? loadStoredConsent() : null;
 
   return (
     <section className="tab-page">
@@ -138,26 +170,62 @@ export default function SettingsTab({ t, settings }) {
           </>
         )}
         {category === "map" && (
-          <div className="setting-row">
-            <span>{t.settings.seaColor}</span>
-            <div className="accent-row">
-              <input
-                type="color"
-                value={settings.seaColor ?? (mode === "dark" ? "#10141a" : "#e8edf1")}
-                onChange={(event) => settings.setSeaColor(event.target.value)}
-                aria-label={t.settings.seaColor}
-              />
+          <>
+            {[
+              { label: t.settings.seaColor, value: settings.seaColor, set: settings.setSeaColor, fallback: MAP_COLOR_DEFAULTS[mode].sea },
+              { label: t.settings.landColor, value: settings.landColor, set: settings.setLandColor, fallback: MAP_COLOR_DEFAULTS[mode].land },
+              { label: t.settings.boundaryColor, value: settings.boundaryColor, set: settings.setBoundaryColor, fallback: MAP_COLOR_DEFAULTS[mode].boundary },
+            ].map((item) => (
+              <div className="setting-row" key={item.label}>
+                <span>{item.label}</span>
+                <div className="accent-row">
+                  <input
+                    type="color"
+                    value={item.value ?? item.fallback}
+                    onChange={(event) => item.set(event.target.value)}
+                    aria-label={item.label}
+                  />
+                  <button
+                    type="button"
+                    className="settings-reset"
+                    style={{ color: tokens.text, background: tokens.cardBg, borderColor: tokens.cardBorder }}
+                    onClick={() => item.set(null)}
+                    disabled={item.value == null}
+                  >
+                    {t.settings.mapColorReset}
+                  </button>
+                </div>
+              </div>
+            ))}
+            <div className="setting-row">
+              <span>{t.settings.mapColorResetAll}</span>
               <button
                 type="button"
                 className="settings-reset"
                 style={{ color: tokens.text, background: tokens.cardBg, borderColor: tokens.cardBorder }}
-                onClick={() => settings.setSeaColor(null)}
-                disabled={settings.seaColor == null}
+                onClick={() => {
+                  settings.setSeaColor(null);
+                  settings.setLandColor(null);
+                  settings.setBoundaryColor(null);
+                }}
+                disabled={settings.seaColor == null && settings.landColor == null && settings.boundaryColor == null}
               >
-                {t.settings.seaColorReset}
+                {t.settings.mapColorReset}
               </button>
             </div>
-          </div>
+            <div className="setting-row">
+              <span>{t.settings.mapMaxZoom}</span>
+              <Segmented
+                tokens={tokens}
+                value={settings.mapMaxZoom}
+                onChange={settings.setMapMaxZoom}
+                options={MAP_MAX_ZOOM_OPTIONS.map((zoom) => ({ value: zoom, label: String(zoom) }))}
+              />
+            </div>
+            <div className="setting-row">
+              <span style={{ color: tokens.textSecondary, fontSize: 13 }}>{t.settings.mapMaxZoomNote}</span>
+            </div>
+          </>
         )}
         {category === "units" && (
           <>
@@ -215,9 +283,16 @@ export default function SettingsTab({ t, settings }) {
         )}
         {category === "terms" && (
           <div className="terms-body">
-            {t.settings.termsBody.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
+            <ConsentText t={t} />
+            {storedConsent?.agreedAt && (
+              <p className="consent-agreed">
+                {t.settings.consentAgreedAt}:{" "}
+                {new Date(storedConsent.agreedAt).toLocaleString(settings.locale)}
+              </p>
+            )}
           </div>
         )}
+        {category === "debug" && <DebugLogPanel t={t} tokens={tokens} />}
         {category === "language" && (
           <div className="setting-row">
             <span>{t.settings.language}</span>

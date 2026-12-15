@@ -1,3 +1,5 @@
+import { MAP_MAX_ZOOM_DEFAULT, isMapColor, normalizeMapMaxZoom } from "../ui/mapDisplay.js";
+
 // 設定保存の共通パターン。キーごとに読み書き関数を持ち、壊れた値は既定値に戻す。
 function read(key, fallback, validate) {
   try {
@@ -32,8 +34,20 @@ export const settings = {
     save: (v) => write("mqw.glassBlur", v),
   },
   seaColor: {
-    load: () => read("mqw.seaColor", null, (v) => v === null || (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v))),
+    load: () => read("mqw.seaColor", null, (v) => v === null || isMapColor(v)),
     save: (v) => write("mqw.seaColor", v),
+  },
+  landColor: {
+    load: () => read("mqw.landColor", null, (v) => v === null || isMapColor(v)),
+    save: (v) => write("mqw.landColor", v),
+  },
+  boundaryColor: {
+    load: () => read("mqw.boundaryColor", null, (v) => v === null || isMapColor(v)),
+    save: (v) => write("mqw.boundaryColor", v),
+  },
+  mapMaxZoom: {
+    load: () => normalizeMapMaxZoom(read("mqw.mapMaxZoom", MAP_MAX_ZOOM_DEFAULT, (v) => typeof v === "number")),
+    save: (v) => write("mqw.mapMaxZoom", normalizeMapMaxZoom(v)),
   },
   tempUnit: {
     load: () => read("mqw.tempUnit", "c", (v) => v === "c" || v === "f"),
@@ -48,6 +62,10 @@ export const settings = {
       Array.isArray(v) && v.length === 4 &&
       ["home", "models", "map", "settings"].every((id) => v.includes(id))),
     save: (v) => write("mqw.tabOrder", v),
+  },
+  rainColorScheme: {
+    load: () => read("mqw.rainColorScheme", "standard", (v) => v === "standard" || v === "vivid"),
+    save: (v) => write("mqw.rainColorScheme", v),
   },
   panelOpacity: {
     load: () => read("mqw.panelOpacity", 0.82, (v) => typeof v === "number" && v >= 0.4 && v <= 1),

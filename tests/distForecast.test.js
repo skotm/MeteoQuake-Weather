@@ -1,0 +1,67 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  PRECIP_MODES, TEMP_LEGEND_BOUNDS, TEMP_LEGEND_COLORS, WEATHER_CATEGORIES,
+  WDIST_MODES, nearestFrameIndex, parseDistFrames, validtimeMs,
+} from "../src/data/distForecast.js";
+import { RAIN_SOURCE_PALETTE } from "../src/data/rainColors.js";
+
+const RASRF = "https://www.jma.go.jp/bosai/jmatile/data/rasrf";
+const WDIST = "https://www.jma.go.jp/bosai/jmatile/data/wdist";
+
+test("降水量の区分は配色パレットと同じ段数で、積算時間ごとに違う", () => {
+  for (const mode of Object.values(PRECIP_MODES)) {
+    assert.equal(mode.bounds.length, RAIN_SOURCE_PALETTE.length);
+    assert.deepEqual([...mode.bounds].sort((a, b) => a - b), mode.bounds);
+  }
+  assert.equal(PRECIP_MODES.precip1h.element, "rasrf");
+  assert.equal(PRECIP_MODES.precip3h.element, "rasrf03h");
+  assert.equal(PRECIP_MODES.precip24h.element, "rasrf24h");
+  assert.equal(PRECIP_MODES.precip3h.unit, "mm/3h");
+  assert.equal(PRECIP_MODES.precip24h.unit, "mm/24h");
+});
+
+test("天気分布は5分類、気温凡例は色と区分が同じ段数", () => {
+  assert.equal(WEATHER_CATEGORIES.length, 5);
+  assert.equal(new Set(WEATHER_CATEGORIES.map((cat) => cat.id)).size, 5);
+  assert.equal(TEMP_LEGEND_COLORS.length, TEMP_LEGEND_BOUNDS.length);
+  assert.equal(WDIST_MODES.weather.element, "wm");
+  assert.equal(WDIST_MODES.temperature.element, "temp");
+});
+
+test("時刻一覧は対象要素だけを拾い、memberをそのままURLに使う", () => {
+  const times = [
+    { basetime: "20260101000000", member: "none", validtime: "20260101030000", elements: ["wm", "temp"] },
+    { basetime: "20260101000000", member: "none", validtime: "20260101000000", elements: ["wm", "temp"] },
+    { basetime: "20260101000000", member: "none", validtime: "20260101060000", elements: ["r3"] },
+    { basetime: "20260101000000", validtime: "20260101090000", elements: ["temp"] },
+    { member: "none", validtime: "20260101120000", elements: ["wm"] },
+    null,
+  ];
+  const weather = parseDistFrames(times, WDIST, "wm");
+  assert.deepEqual(weather.map((frame) => frame.validtime), ["20260101000000", "20260101030000"]);
+  assert.equal(
+    weather[0].url,
+    `${WDIST}/20260101000000/none/20260101000000/surf/wm/{z}/{x}/{y}.png`,
+  );
+  const temp = parseDistFrames(times, WDIST, "temp");
+  assert.equal(temp.length, 3);
+  // member が無いエントリは none に落とす
+  assert.ok(temp[2].url.includes("/none/20260101090000/surf/temp/"));
+  assert.deepEqual(parseDistFrames(null, RASRF, "rasrf"), []);
+  assert.deepEqual(parseDistFrames(times, RASRF, "rasrf03h"), []);
+});
+
+test("validtimeの解釈と現在に最も近いコマ", () => {
+  assert.equal(validtimeMs("20260101030000"), Date.UTC(2026, 0, 1, 3, 0));
+  assert.equal(validtimeMs("bad"), null);
+  assert.equal(validtimeMs(null), null);
+  const frames = [
+    { validtime: "20260101000000" },
+    { validtime: "20260101030000" },
+    { validtime: "20260101060000" },
+  ];
+  assert.equal(nearestFrameIndex(frames, Date.UTC(2026, 0, 1, 4, 0)), 1);
+  assert.equal(nearestFrameIndex(frames, Date.UTC(2026, 0, 2, 0, 0)), 2);
+  assert.equal(nearestFrameIndex([], Date.now()), -1);
+});

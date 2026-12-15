@@ -4,13 +4,21 @@ import { ThemeContext } from "../ui/theme.js";
 import { useGlassSurface } from "../ui/glass.jsx";
 import { MAX_LOCATIONS, reverseGeocode, searchPlaces } from "../state/locations.js";
 import { aqiLabel, fetchAirQuality, fetchHomeWeather, isJapanLocation } from "../data/openMeteo.js";
-import { fetchNearestAmedas, fetchTodayRecords, fetchWarnings, WARNING_LEVEL_COLOR, WARNING_LEVEL_TEXT, windDirName } from "../data/jma.js";
+import {
+  fetchNearestAmedas, fetchOfficialForecast, fetchTodayRecords, fetchWarnings,
+  jmaWeatherIconCode, timeSeriesWeatherIconCode,
+  WARNING_LEVEL_COLOR, WARNING_LEVEL_TEXT, WIND_DIR_NAMES_EN, WIND_DIR_NAMES_JA, windDirName,
+} from "../data/jma.js";
 import { WeatherIcon } from "../ui/weatherIcon.jsx";
+import MunicipalityPicker from "../ui/municipalityPicker.jsx";
+import { AmedasDetailPanel } from "../ui/amedasDetail.jsx";
+import { parseAmedasLatestTime } from "../data/amedas.js";
 import { weatherCodeLabel } from "../data/weatherCodes.js";
 import { startVisiblePolling } from "../data/visiblePolling.js";
 import { convertTemp, convertWind, windUnitLabel } from "../data/units.js";
 import { clothingAdvice, dryingIndex, dryingLabel, moonPhase, rainCountdown } from "../data/indices.js";
 import { bandSkyColor, skyGradient, sunPhase } from "../data/sky.js";
+import { fetchTide, jstDateStr, jstDayLabel, jstTimeLabel } from "../data/tide.js";
 
 function fmt(value, unit = "", digits = 0) {
   return value == null || !Number.isFinite(value) ? "—" : `${value.toFixed(digits)}${unit}`;
@@ -157,22 +165,22 @@ function AmedasCard({ t, locale, location, settings }) {
               {t.amedas.precipitation1h} {fmt(value.precipitation1h, " mm", 1)} · {t.amedas.wind} {windText}
             </span>
           </div>
-          {open && (
-            <div className="home-amedas-grid">
-              {value.precipitation10m != null && <span>{t.amedas.precipitation10m} {fmt(value.precipitation10m, " mm", 1)}</span>}
-              {value.precipitation24h != null && <span>{t.amedas.precipitation24h} {fmt(value.precipitation24h, " mm", 1)}</span>}
-              {value.gust != null && (
-                <span>
-                  {t.amedas.gust} {windDirName(value.gustDirection, locale) ?? ""}{" "}
-                  {fmt(convertWind(value.gust, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}
-                </span>
-              )}
-              {value.humidity != null && <span>{t.amedas.humidity} {fmt(value.humidity, "%")}</span>}
-              {value.pressure != null && <span>{t.amedas.pressure} {fmt(value.pressure, " hPa", 1)}</span>}
-              {value.sun1h != null && <span>{t.amedas.sun1h} {fmt(value.sun1h, " h", 1)}</span>}
-              {value.snow != null && <span>{t.amedas.snow} {fmt(value.snow, " cm")}</span>}
-              {value.maxTemp != null && <span>{t.amedas.maxTemp} {fmt(convertTemp(value.maxTemp, settings.tempUnit), "°", 1)}</span>}
-              {value.minTemp != null && <span>{t.amedas.minTemp} {fmt(convertTemp(value.minTemp, settings.tempUnit), "°", 1)}</span>}
+          {open && !value.code && (
+            <p className="home-note" style={{ margin: "12px 0 0" }}>{t.amedas.unconfirmed}</p>
+          )}
+          {open && value.code && (
+            <div style={{ marginTop: 12 }}>
+              <AmedasDetailPanel
+                t={t}
+                locale={locale}
+                settings={settings}
+                colors={{ text: "#ffffff", ink: "255,255,255" }}
+                station={{ code: value.code, nameJa: value.nameJa, nameEn: value.nameEn }}
+                entry={value}
+                timeMs={parseAmedasLatestTime(value.time)}
+                latestMs={parseAmedasLatestTime(value.time)}
+                showHero={false}
+              />
             </div>
           )}
           <div className="home-card-foot">
@@ -190,6 +198,265 @@ function AmedasCard({ t, locale, location, settings }) {
   );
 }
 
+
+// 沿岸地点だけに出す潮位カード。最寄り検潮所が遠い地点では出さない。
+function TideCard({ t, locale, location, settings }) {
+  const japan = location && isJapanLocation(location);
+  const { value, failed } = usePolled(
+    async () => (japan ? (await fetchTide(location)) ?? false : false),
+    [location?.id, location?.latitude, location?.longitude],
+    15 * 60 * 1000,
+  );
+  if (!japan || value === false) return null; // 海外・内陸（検潮所が遠い）は出さない
+  if (value === null) {
+    return <p className="home-note">{failed ? t.tide.unconfirmed : t.tide.loading}</p>;
+  }
+
+  const W = 720;
+  const H = 240;
+  const pad = { left: 46, right: 16, top: 26, bottom: 36 };
+  const values = value.points.flatMap((point) => [point.tide, point.astro]).filter((v) => v != null);
+  const rawMin = Math.min(...values);
+  const rawMax = Math.max(...values);
+  const span = Math.max(10, rawMax - rawMin);
+  const min = rawMin - span * 0.12;
+  const max = rawMax + span * 0.12;
+  const xOf = (timeMs) =>
+    pad.left + ((timeMs - value.windowStartMs) / (value.windowEndMs - value.windowStartMs)) * (W - pad.left - pad.right);
+  const yOf = (level) => pad.top + (1 - (level - min) / (max - min)) * (H - pad.top - pad.bottom);
+  const pathFor = (key) => {
+    let d = "";
+    let started = false;
+    for (const point of value.points) {
+      if (point[key] == null) {
+        started = false;
+        continue;
+      }
+      d += `${started ? "L" : "M"} ${xOf(point.timeMs).toFixed(1)} ${yOf(point[key]).toFixed(1)} `;
+      started = true;
+    }
+    return d.trim();
+  };
+  const todayStr = jstDateStr(value.windowEndMs);
+  const extremumLabel = (extremum) =>
+    `${jstDateStr(extremum.timeMs) === todayStr ? "" : `${jstDayLabel(extremum.timeMs)} `}${jstTimeLabel(extremum.timeMs)}`;
+  const xTicks = [24, 18, 12, 6, 0].map((hoursAgo) => value.windowEndMs - hoursAgo * 60 * 60 * 1000);
+
+  return (
+    <HomeGlass settings={settings} className="home-card">
+      <div className="home-card-label">
+        {t.tide.title} · {value.station.name}（{t.amedas.distance(value.distanceKm.toFixed(1))}）
+      </div>
+      <div className="home-tide-summary">
+        <strong>{value.current.levelCm} cm</strong>
+        <span>{t.tide[value.trend]}</span>
+        {value.current.departureCm != null && (
+          <span>
+            {t.tide.departure} {value.current.departureCm > 0 ? "+" : ""}{value.current.departureCm} cm
+          </span>
+        )}
+      </div>
+      <svg className="home-tide-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t.tide.title}>
+        {[rawMax, (rawMax + rawMin) / 2, rawMin].map((level, i) => (
+          <g key={i}>
+            <line x1={pad.left} x2={W - pad.right} y1={yOf(level)} y2={yOf(level)} stroke="rgba(255,255,255,0.16)" strokeWidth="1" />
+            <text x={pad.left - 8} y={yOf(level) + 6} textAnchor="end" className="home-tide-axis">
+              {Math.round(level)}
+            </text>
+          </g>
+        ))}
+        <path d={pathFor("astro")} fill="none" stroke="#ffd166" strokeWidth="2.5" strokeDasharray="7 6" strokeLinejoin="round" />
+        <path d={pathFor("tide")} fill="none" stroke="#7dd3fc" strokeWidth="3.5" strokeLinejoin="round" strokeLinecap="round" />
+        {value.extrema.map((extremum) => (
+          <g key={`${extremum.kind}-${extremum.timeMs}`}>
+            <circle cx={xOf(extremum.timeMs)} cy={yOf(extremum.levelCm)} r="6" fill="#fff" stroke="rgba(0,0,0,0.4)" strokeWidth="2" />
+            <text
+              x={Math.min(W - 52, Math.max(52, xOf(extremum.timeMs)))}
+              y={extremum.kind === "high" ? yOf(extremum.levelCm) - 14 : yOf(extremum.levelCm) + 28}
+              textAnchor="middle"
+              className="home-tide-extremum"
+            >
+              {jstTimeLabel(extremum.timeMs)}
+            </text>
+          </g>
+        ))}
+        {xTicks.map((timeMs, i) => (
+          <text
+            key={timeMs}
+            x={xOf(timeMs)}
+            y={H - 10}
+            textAnchor={i === 0 ? "start" : i === xTicks.length - 1 ? "end" : "middle"}
+            className="home-tide-axis"
+          >
+            {jstTimeLabel(timeMs)}
+          </text>
+        ))}
+      </svg>
+      <div className="home-tide-legend">
+        <span><i className="home-tide-line home-tide-line-observed" />{t.tide.observed}</span>
+        <span><i className="home-tide-line home-tide-line-astro" />{t.tide.astro}</span>
+        <span>cm</span>
+      </div>
+      {value.extrema.length > 0 && (
+        <ul className="home-tide-extrema">
+          {value.extrema.map((extremum) => (
+            <li key={`${extremum.kind}-${extremum.timeMs}`}>
+              <span>{extremum.kind === "high" ? t.tide.high : t.tide.low}</span>
+              <strong>{extremumLabel(extremum)}</strong>
+              <span>{extremum.levelCm} cm</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="home-tide-note">{t.tide.note}</p>
+      <div className="home-card-foot">
+        <span>
+          {t.amedas.observedAt(jstTimeLabel(value.current.timeMs))} · {t.tide.source}
+          {value.station.reference ? ` · ${t.tide.reference(value.station.reference)}` : ""}
+          {failed ? ` · ${t.warnings.stale}` : ""}
+        </span>
+      </div>
+    </HomeGlass>
+  );
+}
+
+const WEEKDAY_JA = ["日", "月", "火", "水", "木", "金", "土"];
+const WEEKDAY_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+// 予報日（YYYY-MM-DD、JST）の表示名。発表日を基準に今日・明日・明後日を決める。
+function forecastDayLabel(t, locale, date, reportDatetime) {
+  const weekday = (locale === "ja" ? WEEKDAY_JA : WEEKDAY_EN)[new Date(`${date}T12:00:00Z`).getUTCDay()];
+  const md = `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
+  const reportDate = reportDatetime?.slice(0, 10);
+  const diff = reportDate
+    ? Math.round((Date.parse(`${date}T00:00:00+09:00`) - Date.parse(`${reportDate}T00:00:00+09:00`)) / 86400000)
+    : null;
+  const relative = diff === 0 ? t.official.today : diff === 1 ? t.official.tomorrow : diff === 2 ? t.official.dayAfter : null;
+  return relative ? `${relative} ${md}(${weekday})` : `${md}(${weekday})`;
+}
+
+function OfficialForecastCard({ t, locale, location, settings }) {
+  const japan = location && isJapanLocation(location);
+  const { value, failed } = usePolled(
+    async () => (japan ? (await fetchOfficialForecast(location)) ?? false : false),
+    [location?.id, location?.latitude, location?.longitude, location?.cityCode],
+    60 * 60 * 1000,
+  );
+  if (!japan) return null; // 海外地点では出さない
+  if (value === false) return <p className="home-note">{t.official.areaUnknown}</p>;
+  if (value === null) {
+    return <p className="home-note">{failed ? t.official.unconfirmed : t.official.loading}</p>;
+  }
+  const areaName = locale === "ja"
+    ? value.target.areaNameJa ?? value.areaName
+    : value.target.areaNameEn ?? value.areaName;
+  const reportTime = value.reportDatetime
+    ? `${Number(value.reportDatetime.slice(5, 7))}/${Number(value.reportDatetime.slice(8, 10))} ${value.reportDatetime.slice(11, 16)}`
+    : "";
+  const tempText = (day) => `${fmt(convertTemp(day.tempMax, settings.tempUnit), "°")} / ${fmt(convertTemp(day.tempMin, settings.tempUnit), "°")}`;
+  const windDirText = (direction) => {
+    if (!direction || locale === "ja") return direction ?? "";
+    const idx = WIND_DIR_NAMES_JA.indexOf(direction);
+    return idx >= 0 ? WIND_DIR_NAMES_EN[idx] : direction;
+  };
+  return (
+    <HomeGlass settings={settings} className="home-card">
+      <div className="home-card-label">
+        {t.official.title}
+        {areaName ? ` · ${areaName}` : ""}
+      </div>
+      <div className="home-official-short">
+        {value.shortDays.map((day) => (
+          <div key={day.dateTime} className="home-official-day">
+            <div className="home-official-date">{forecastDayLabel(t, locale, day.date, value.reportDatetime)}</div>
+            <WeatherIcon
+              code={jmaWeatherIconCode(day.weatherCode)}
+              size={34}
+              alt={locale === "ja" ? day.weather ?? "" : weatherCodeLabel(jmaWeatherIconCode(day.weatherCode), locale)}
+            />
+            <div className="home-official-weather">
+              {locale === "ja" ? day.weather ?? "—" : weatherCodeLabel(jmaWeatherIconCode(day.weatherCode), locale)}
+            </div>
+            <strong className="home-official-temp">{tempText(day)}</strong>
+            {day.pops.length > 0 && (
+              <div className="home-official-pops">
+                {day.pops.map((slot) => (
+                  <span key={slot.dateTime}>
+                    {Number(slot.dateTime.slice(11, 13))}-{Number(slot.dateTime.slice(11, 13)) + 6} {fmt(slot.pop, "%")}
+                  </span>
+                ))}
+              </div>
+            )}
+            {day.wind && <div className="home-official-sub">{t.official.wind}: {day.wind}</div>}
+            {day.wave && <div className="home-official-sub">{t.official.wave}: {day.wave}</div>}
+          </div>
+        ))}
+      </div>
+      {value.weeklyDays.length > 0 && (
+        <>
+          <div className="home-official-heading">{t.official.weekly}</div>
+          <ul className="home-official-weekly">
+            {value.weeklyDays.map((day) => (
+              <li key={day.dateTime}>
+                <span className="home-official-weekly-date">
+                  {forecastDayLabel(t, locale, day.date, value.reportDatetime)}
+                </span>
+                <WeatherIcon code={jmaWeatherIconCode(day.weatherCode)} size={24} alt="" />
+                <span className="home-precip">{fmt(day.pop, "%")}</span>
+                <span className="home-official-reliability">
+                  {day.reliability ? `${t.official.reliability} ${day.reliability}` : ""}
+                </span>
+                <span className="home-official-weekly-temp">{tempText(day)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <div className="home-official-heading">{t.official.timeSeries}</div>
+      {value.timeSeries ? (
+        <>
+          <div className="home-official-series">
+            {value.timeSeries.entries.map((entry, i) => {
+              const showDate = i === 0 || entry.dateTime.slice(11, 13) === "00";
+              return (
+                <div key={entry.dateTime} className="home-official-slot">
+                  <span className="home-official-slot-date">
+                    {showDate ? `${Number(entry.dateTime.slice(5, 7))}/${Number(entry.dateTime.slice(8, 10))}` : " "}
+                  </span>
+                  <strong>{Number(entry.dateTime.slice(11, 13))}:00</strong>
+                  <WeatherIcon code={timeSeriesWeatherIconCode(entry.weather)} size={26} alt={entry.weather ?? ""} />
+                  <span>{locale === "ja" ? entry.weather ?? "—" : weatherCodeLabel(timeSeriesWeatherIconCode(entry.weather), locale)}</span>
+                  <strong>{fmt(convertTemp(entry.temp, settings.tempUnit), "°")}</strong>
+                  <span className="home-precip">{fmt(entry.pop, "%")}</span>
+                  <span className="home-official-sub">
+                    {windDirText(entry.windDirection)}{" "}
+                    {fmt(convertWind(entry.windSpeed, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, entry.windSpeed % 1 ? 1 : 0)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+          <p className="home-official-note">
+            {t.official.popNote}
+            {value.timeSeries.pointNameJa
+              ? ` · ${t.official.tempStation(locale === "ja" ? value.timeSeries.pointNameJa : value.timeSeries.pointNameEn ?? value.timeSeries.pointNameJa)}`
+              : ""}
+          </p>
+        </>
+      ) : (
+        <p className="home-note" style={{ textAlign: "left" }}>{t.official.timeSeriesUnconfirmed}</p>
+      )}
+      <div className="home-card-foot">
+        <span>
+          {t.official.source}
+          {value.publishingOffice && reportTime ? ` · ${t.official.reported(value.publishingOffice, reportTime)}` : ""}
+          {value.tempStationName && locale === "ja" ? ` · ${t.official.tempStation(value.tempStationName)}` : ""}
+          {failed || value.stale ? ` · ${t.warnings.stale}` : ""}
+        </span>
+      </div>
+    </HomeGlass>
+  );
+}
 
 function RecordsCard({ t, locale, location, settings }) {
   const japan = location && isJapanLocation(location);
@@ -576,14 +843,24 @@ function useLocationRegistration(t, settings, locationActions, onDone) {
     setResults([]);
     onDone?.();
   };
-  return { query, setQuery, results, status, full, useCurrentLocation, addPlace };
+  // 市区町村ピッカーからの登録。同じ市区町村が登録済みなら追加せず選択する。
+  const addMunicipality = (place) => {
+    if (locations.some((item) => item.id === place.id)) {
+      select(place.id);
+      onDone?.();
+      return;
+    }
+    addPlace(place);
+  };
+  return { query, setQuery, results, status, full, useCurrentLocation, addPlace, addMunicipality };
 }
 
 function LocationSheet({ t, settings, locationActions, onClose }) {
   const { tokens } = useContext(ThemeContext);
   const { locations, selectedId, select, remove } = locationActions;
-  const { query, setQuery, results, status, full, useCurrentLocation, addPlace } =
+  const { query, setQuery, results, status, full, useCurrentLocation, addPlace, addMunicipality } =
     useLocationRegistration(t, settings, locationActions, onClose);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const placeName = (location) =>
     location.id === "current" && (location.name === "現在地" || location.name === "Current location")
       ? t.home.currentLocation
@@ -602,6 +879,16 @@ function LocationSheet({ t, settings, locationActions, onClose }) {
             {t.home.close}
           </button>
         </div>
+        {pickerOpen ? (
+          <MunicipalityPicker
+            t={t}
+            locale={settings.locale}
+            disabled={full}
+            onSelect={addMunicipality}
+            onExit={() => setPickerOpen(false)}
+          />
+        ) : (
+          <>
         {locations.length === 0 ? (
           <p style={{ color: tokens.textSecondary }}>{t.home.noLocations}</p>
         ) : (
@@ -661,9 +948,19 @@ function LocationSheet({ t, settings, locationActions, onClose }) {
             ))}
           </ul>
         )}
+        <button
+          type="button"
+          className="primary-button choose-municipality-button"
+          disabled={full}
+          onClick={() => setPickerOpen(true)}
+        >
+          {t.home.chooseMunicipality}
+        </button>
         <button type="button" className="primary-button" onClick={useCurrentLocation}>
           {t.home.useCurrentLocation}
         </button>
+          </>
+        )}
       </div>
     </div>,
     document.body,
@@ -671,14 +968,27 @@ function LocationSheet({ t, settings, locationActions, onClose }) {
 }
 
 function FirstLocationPanel({ t, settings, locationActions }) {
-  const { query, setQuery, results, status, useCurrentLocation, addPlace } =
+  const { query, setQuery, results, status, useCurrentLocation, addPlace, addMunicipality } =
     useLocationRegistration(t, settings, locationActions, null);
+  const [pickerOpen, setPickerOpen] = useState(false);
   return (
     <HomeGlass settings={settings} className="home-card home-first">
       <h2 className="home-first-title">{t.home.firstTitle}</h2>
       <p className="home-first-note">{t.home.firstNote}</p>
+      {pickerOpen ? (
+        <MunicipalityPicker
+          t={t}
+          locale={settings.locale}
+          onSelect={addMunicipality}
+          onExit={() => setPickerOpen(false)}
+        />
+      ) : (
+        <>
       <button type="button" className="home-first-current" onClick={useCurrentLocation}>
         {t.home.useCurrentLocation}
+      </button>
+      <button type="button" className="home-first-municipality" onClick={() => setPickerOpen(true)}>
+        {t.home.chooseMunicipality}
       </button>
       <div className="home-first-or" aria-hidden="true"><span>{t.home.orSearch}</span></div>
       <input
@@ -702,6 +1012,8 @@ function FirstLocationPanel({ t, settings, locationActions }) {
             </li>
           ))}
         </ul>
+      )}
+        </>
       )}
     </HomeGlass>
   );
@@ -843,7 +1155,11 @@ export default function HomeTab({ t, settings, locationActions }) {
       {!location ? (
         <FirstLocationPanel t={t} settings={settings} locationActions={locationActions} />
       ) : !weather ? (
-        <p className="home-note">{failed ? t.weather.unconfirmed : t.weather.loading}</p>
+        <>
+          <p className="home-note">{failed ? t.weather.unconfirmed : t.weather.loading}</p>
+          {/* モデル側が取得できなくても公式予報は独立して表示する */}
+          <OfficialForecastCard t={t} locale={locale} location={location} settings={settings} />
+        </>
       ) : (
         <>
           <div className="home-hero">
@@ -876,6 +1192,8 @@ export default function HomeTab({ t, settings, locationActions }) {
               </>
             )}
           </p>
+
+          <OfficialForecastCard t={t} locale={locale} location={location} settings={settings} />
 
           <HomeGlass settings={settings} className="home-card">
             <div className="home-card-label">{t.weather.daily}</div>
@@ -936,6 +1254,8 @@ export default function HomeTab({ t, settings, locationActions }) {
           </div>
 
           <AmedasCard t={t} locale={locale} location={location} settings={settings} />
+
+          <TideCard t={t} locale={locale} location={location} settings={settings} />
 
           <RecordsCard t={t} locale={locale} location={location} settings={settings} />
 

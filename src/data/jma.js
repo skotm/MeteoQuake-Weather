@@ -161,7 +161,19 @@ export function normalizeWarnings(data, cityCode = null) {
 const warningCache = new Map();
 
 // 地点名（市区町村名）→ 市区町村コード。area.json は一度だけ取得して保持。
+// 階層全体（class20→class15→class10→office）は公式予報の区域特定にも使う。
 let areaConstCache = null;
+let areaHierarchyCache = null;
+
+async function loadAreaHierarchy(signal) {
+  if (!areaHierarchyCache) {
+    const r = await fetch("https://www.jma.go.jp/bosai/common/const/area.json", { signal });
+    if (!r.ok) throw new Error(`area ${r.status}`);
+    areaHierarchyCache = await r.json();
+    areaConstCache = areaHierarchyCache.class20s ?? {};
+  }
+  return areaHierarchyCache;
+}
 
 // 英語名は接尾辞（City/Ward/Town/Village）の有無で食い違うため落として比べる。
 function normalizeEnName(name) {
@@ -223,11 +235,7 @@ const cityNameCache = new Map();
 
 async function resolveCity(location, office, signal) {
   try {
-    if (!areaConstCache) {
-      const r = await fetch("https://www.jma.go.jp/bosai/common/const/area.json", { signal });
-      if (!r.ok) return null;
-      areaConstCache = (await r.json()).class20s ?? {};
-    }
+    if (!areaConstCache) await loadAreaHierarchy(signal);
     const prefCode = office.code.slice(0, 2);
     // 保存済みの市区町村コードがあればそれを使う。
     const saved = location.cityCode ? areaConstCache[location.cityCode] : null;
@@ -254,6 +262,21 @@ async function resolveCity(location, office, signal) {
   } catch { return null; }
 }
 
+// 都道府県コード内で代表座標が最も近い官署（北海道・鹿児島・沖縄は複数）。
+function nearestOfficeInPref(pref, location) {
+  let best = null;
+  let bestDist = Infinity;
+  for (const [ja, en, code, lat, lon] of OFFICES) {
+    if (!code.startsWith(pref)) continue;
+    const d = (lat - location.latitude) ** 2 + (lon - location.longitude) ** 2;
+    if (d < bestDist) {
+      bestDist = d;
+      best = { nameJa: ja, nameEn: en, code };
+    }
+  }
+  return best;
+}
+
 export async function fetchWarnings(location, { signal } = {}) {
   let office = officeForLocation(location);
   if (!office) return null;
@@ -261,17 +284,7 @@ export async function fetchWarnings(location, { signal } = {}) {
   // 市区町村が官署と別の県で特定できた場合は、その県の官署から取得する
   // （隣県の官署のデータにはその市区町村が入っていないため）。
   if (city && !city.code.startsWith(office.code.slice(0, 2))) {
-    const pref = city.code.slice(0, 2);
-    let best = null;
-    let bestDist = Infinity;
-    for (const [ja, en, code, lat, lon] of OFFICES) {
-      if (!code.startsWith(pref)) continue;
-      const d = (lat - location.latitude) ** 2 + (lon - location.longitude) ** 2;
-      if (d < bestDist) {
-        bestDist = d;
-        best = { nameJa: ja, nameEn: en, code };
-      }
-    }
+    const best = nearestOfficeInPref(city.code.slice(0, 2), location);
     if (best) office = best;
   }
   const cacheKey = `${office.code}:${city?.code ?? ""}`;
@@ -345,6 +358,18 @@ export function windArrowRotation(idx) {
 // ---- 最寄りアメダス ----
 let amedasCache = null;
 
+// 観測点一覧はほぼ不変なので一度だけ取得し、公式予報の気温地点特定と共有する。
+let amedasTableCache = null;
+
+export async function loadAmedasTable(signal) {
+  if (!amedasTableCache) {
+    const r = await fetch("https://www.jma.go.jp/bosai/amedas/const/amedastable.json", { signal });
+    if (!r.ok) throw new Error(`amedas table ${r.status}`);
+    amedasTableCache = await r.json();
+  }
+  return amedasTableCache;
+}
+
 export function nearestStation(stations, location) {
   let best = null;
   let bestDist = Infinity;
@@ -361,10 +386,7 @@ export function nearestStation(stations, location) {
 export async function fetchNearestAmedas(location, { signal } = {}) {
   if (!amedasCache || Date.now() - amedasCache.fetchedAt >= AMEDAS_TTL_MS) {
     const [table, latestText] = await Promise.all([
-      fetch("https://www.jma.go.jp/bosai/amedas/const/amedastable.json", { signal }).then((r) => {
-        if (!r.ok) throw new Error(`amedas table ${r.status}`);
-        return r.json();
-      }),
+      loadAmedasTable(signal),
       fetch("https://www.jma.go.jp/bosai/amedas/data/latest_time.txt", { signal }).then((r) => {
         if (!r.ok) throw new Error(`amedas time ${r.status}`);
         return r.text();
@@ -380,6 +402,7 @@ export async function fetchNearestAmedas(location, { signal } = {}) {
       if (!station?.lat || !station?.lon) continue;
       const value = (key) => amedasPick(obs, key);
       stations.push({
+        code: id,
         nameJa: station.kjName ?? "",
         nameEn: station.enName ?? station.kjName ?? "",
         latitude: station.lat[0] + station.lat[1] / 60,
@@ -407,44 +430,155 @@ export async function fetchNearestAmedas(location, { signal } = {}) {
   return nearest ? { ...nearest, time: amedasCache.time, fetchedAt: amedasCache.fetchedAt } : null;
 }
 
-// 地図の警報面塗り用: 全気象台の市区町村コード→最大レベル（r8形式）。
-export function warningAreaLevels(data) {
-  const levels = {};
+// 市区町村コード先頭2桁→都道府県。代表座標はその県の官署代表座標の平均
+// （北海道・鹿児島・沖縄のように官署が複数ある県でも県全体の目安になる）。
+// 地図で区域へ移動する際、タイル未読込で市区町村の形が取れないときの
+// 寄せ先（まず県の範囲へ移動してタイルを読ませる）に使う。
+export function prefectureForCityCode(code) {
+  const prefCode = String(code ?? "").slice(0, 2);
+  if (prefCode.length < 2) return null;
+  const offices = OFFICES.filter(([, , officeCode]) => officeCode.startsWith(prefCode));
+  if (offices.length === 0) return null;
+  const [nameJa, nameEn] = offices[0];
+  return {
+    prefCode,
+    nameJa,
+    nameEn,
+    latitude: offices.reduce((sum, office) => sum + office[3], 0) / offices.length,
+    longitude: offices.reduce((sum, office) => sum + office[4], 0) / offices.length,
+    officeCount: offices.length,
+  };
+}
+
+// 地図の警報面塗り・区域一覧用: 発表中の市区町村ごとに種別を集約する（r8形式）。
+// floodData は指定河川の氾濫情報（flood_xml.json の配列、省略可）。
+// 戻り値は最大レベルの高い順、同レベルは市区町村コード順。
+export function warningAreas(data, floodData = []) {
+  const byCode = new Map();
+  const addKind = (areaCode, kind) => {
+    if (!areaCode || !kind) return;
+    const code = String(areaCode);
+    let area = byCode.get(code);
+    if (!area) {
+      area = { code, level: 0, kindsByCode: new Map() };
+      byCode.set(code, area);
+    }
+    if (!area.kindsByCode.has(kind.code)) area.kindsByCode.set(kind.code, kind);
+    area.level = Math.max(area.level, kind.level);
+  };
   for (const entry of Array.isArray(data) ? data : []) {
     for (const area of entry?.warning?.class20Items ?? []) {
-      if (!area.areaCode) continue;
-      let level = 0;
       for (const kind of area.kinds ?? []) {
         if (!kind.code || kind.status === "解除") continue;
         const code = String(kind.code).padStart(2, "0");
-        level = Math.max(level, WARNING_CODES[code]?.level ?? 0);
+        const info = WARNING_CODES[code];
+        if (info) addKind(area.areaCode, { code, ...info });
       }
-      if (level > 0) levels[area.areaCode] = Math.max(levels[area.areaCode] ?? 0, level);
     }
   }
+  for (const entry of Array.isArray(floodData) ? floodData : []) {
+    const kind = floodWarningKind(entry?.item?.code);
+    if (!kind) continue;
+    for (const rc of entry?.class20Codes ?? []) addKind(rc, kind);
+  }
+  return [...byCode.values()]
+    .map(({ kindsByCode, ...area }) => ({
+      ...area,
+      kinds: [...kindsByCode.values()]
+        .sort((a, b) => b.level - a.level || a.code.localeCompare(b.code)),
+    }))
+    .sort((a, b) => b.level - a.level || a.code.localeCompare(b.code));
+}
+
+// 市区町村コード→最大レベル（面塗りの feature-state 用）。
+export function warningAreaLevels(data) {
+  const levels = {};
+  for (const area of warningAreas(data)) levels[area.code] = area.level;
   return levels;
 }
 
-export async function fetchWarningAreaLevels({ signal } = {}) {
+// 区域一覧の表示用に、種類ごと→都道府県ごとへまとめる。
+// 種類はレベル順（特別警報→注意報）、都道府県はコード順（北→南の目安）、
+// 市区町村はコード順。areas の各要素は warningAreas() の形に
+// nameJa/nameEn/prefJa/prefEn が付いていてもいなくてもよい。
+export function groupWarningKinds(areas) {
+  const byKind = new Map();
+  for (const area of areas ?? []) {
+    const pref = prefectureForCityCode(area.code);
+    const prefCode = area.prefCode ?? pref?.prefCode ?? String(area.code).slice(0, 2);
+    for (const kind of area.kinds ?? []) {
+      let group = byKind.get(kind.code);
+      if (!group) {
+        group = { ...kind, areas: [], prefGroupsByCode: new Map() };
+        byKind.set(kind.code, group);
+      }
+      group.areas.push(area);
+      let prefGroup = group.prefGroupsByCode.get(prefCode);
+      if (!prefGroup) {
+        prefGroup = {
+          prefCode,
+          prefJa: area.prefJa ?? pref?.nameJa ?? null,
+          prefEn: area.prefEn ?? pref?.nameEn ?? null,
+          areas: [],
+        };
+        group.prefGroupsByCode.set(prefCode, prefGroup);
+      }
+      prefGroup.areas.push(area);
+    }
+  }
+  return [...byKind.values()]
+    .sort((a, b) => b.level - a.level || a.code.localeCompare(b.code))
+    .map(({ prefGroupsByCode, ...group }) => ({
+      ...group,
+      areas: [...group.areas].sort((a, b) => a.code.localeCompare(b.code)),
+      prefGroups: [...prefGroupsByCode.values()]
+        .sort((a, b) => a.prefCode.localeCompare(b.prefCode))
+        .map((prefGroup) => ({
+          ...prefGroup,
+          areas: [...prefGroup.areas].sort((a, b) => a.code.localeCompare(b.code)),
+        })),
+    }));
+}
+
+export async function fetchWarningAreas({ signal } = {}) {
   // 全国分が1ファイルに集約された map.json を使う（官署ごと58取得の代替）。
   // 形式は官署別ファイルと同じ電文配列で、class20Items まで入っている。
+  // 面塗りのレベルと区域一覧はこの1回の取得から両方作る。
   const response = await fetch("https://www.jma.go.jp/bosai/warning/data/r8/map.json", { signal });
   if (!response.ok) throw new Error(`warning map ${response.status}`);
-  const merged = warningAreaLevels(await response.json());
+  const data = await response.json();
+  let floodData = [];
   try {
     const flood = await fetch("https://www.jma.go.jp/bosai/flood/data/r8/flood_xml.json", { signal });
-    if (flood.ok) {
-      for (const entry of await flood.json()) {
-        const kind = floodWarningKind(entry?.item?.code);
-        if (!kind) continue;
-        for (const rc of entry?.class20Codes ?? []) {
-          const code = String(rc);
-          merged[code] = Math.max(merged[code] ?? 0, kind.level);
-        }
-      }
-    }
+    if (flood.ok) floodData = await flood.json();
   } catch { /* 氾濫情報の失敗は警報本体を妨げない */ }
-  return merged;
+  const areas = warningAreas(data, floodData);
+  // 市区町村名は map.json に入っていないため、区域定数（area.json）の
+  // class20s から引く。一度だけ取得して保持する既存キャッシュを共有し、
+  // 取得できなくてもコード表示で一覧自体は出す（警報本体を妨げない）。
+  let class20s = {};
+  try {
+    class20s = (await loadAreaHierarchy(signal)).class20s ?? {};
+  } catch { /* 名前が引けないだけにする */ }
+  const named = areas.map((area) => {
+    const info = class20s[area.code];
+    const pref = prefectureForCityCode(area.code);
+    return {
+      ...area,
+      nameJa: info?.name ?? area.code,
+      nameEn: info?.enName ?? info?.name ?? area.code,
+      prefCode: pref?.prefCode ?? area.code.slice(0, 2),
+      prefJa: pref?.nameJa ?? null,
+      prefEn: pref?.nameEn ?? null,
+    };
+  });
+  const levels = {};
+  for (const area of named) levels[area.code] = area.level;
+  return { areas: named, levels };
+}
+
+export async function fetchWarningAreaLevels({ signal } = {}) {
+  return (await fetchWarningAreas({ signal })).levels;
 }
 
 // ---- 今日の全国の記録（アメダス極値CSV） ----
@@ -538,6 +672,307 @@ export async function fetchTodayRecords({ signal } = {}) {
     return { ...value, stale: false };
   } catch (error) {
     if (recordsCache) return { ...recordsCache.value, stale: true };
+    throw error;
+  }
+}
+
+// ---- 気象庁公式予報（府県予報・週間予報・地域時系列予報） ----
+// 府県予報は office 単位、天気・降水確率は一次細分区域（class10）単位、
+// 気温はアメダス観測所単位。区域の特定は警報と同じ市区町村特定
+// （area.json の class20→class15→class10→office 階層）を優先し、
+// 特定できない場合のみ forecast_area.json（office→class10→amedas 対応表）
+// の中で最寄りの気温観測所から逆引きする。発表は概ね1日3回のため
+// キャッシュは1時間。取得失敗時は呼び出し側で「未確認」と表示する。
+export const FORECAST_TTL_MS = 60 * 60 * 1000;
+
+// 行政区分としては存在するが府県予報ファイル自体が無く、別の office の
+// ファイル内に区域として含まれるもの（気象庁の予報ページも同じ読み替え）。
+const FORECAST_OFFICE_REDIRECTS = { "014030": "014100", "460040": "460100" };
+
+export function forecastFetchOfficeCode(officeCode) {
+  return FORECAST_OFFICE_REDIRECTS[officeCode] ?? officeCode;
+}
+
+// 気象庁天気コード（100番台=晴 200=曇 300=雨 400=雪）→ 天気記号用の
+// WMO コード。細かい「時々・後」は公式の天気文で示すため記号は粗くてよい。
+export function jmaWeatherIconCode(code) {
+  const c = String(code ?? "");
+  if (c === "209" || c === "231") return 45; // 霧
+  if (c === "350" || c === "140" || c === "240" || c === "450") return 95; // 雷を伴う
+  if (c.startsWith("1")) return c === "100" ? 0 : 1;
+  if (c.startsWith("2")) return 3;
+  if (c.startsWith("3")) return c === "306" || c === "308" ? 65 : 61;
+  if (c.startsWith("4")) return c === "405" || c === "407" ? 75 : 71;
+  return 3;
+}
+
+// 地域時系列予報の天気は短い語のみ（「くもり」「雨」等）。荒天要素を優先する。
+export function timeSeriesWeatherIconCode(text) {
+  if (!text) return 3;
+  if (text.includes("雷")) return 95;
+  if (text.includes("雪") || text.includes("あられ") || text.includes("ひょう")) return 71;
+  if (text.includes("雨")) return 61;
+  if (text.includes("霧")) return 45;
+  if (text.includes("曇") || text.includes("くもり")) return 3;
+  if (text.includes("晴")) return 1;
+  return 3;
+}
+
+function numOrNull(value) {
+  if (value == null || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+// timeSeries の areas から対象区域を選ぶ。週間予報は短期より粗い区域で
+// 発表されることがあるため、完全一致が無ければ区域が1つだけのとき、
+// または先頭4桁が一致する区域が1つだけのときに限って代用する。
+// 別区域の予報をその地点のものとして見せないため、それ以外は null。
+function pickArea(series, code) {
+  const areas = series?.areas ?? [];
+  const exact = areas.find((a) => String(a.area?.code) === String(code));
+  if (exact) return exact;
+  if (areas.length === 1) return areas[0];
+  const prefix = String(code).slice(0, 4);
+  const near = areas.filter((a) => String(a.area?.code).startsWith(prefix));
+  return near.length === 1 ? near[0] : null;
+}
+
+// 府県予報 JSON（[0]=短期 [1]=週間）を表示用に整える。
+// 短期の気温は timeDefines の時刻で意味が決まる（00時=その日の最低、
+// 09時=その日の最高）。明後日など短期に無い日の気温は週間で補う。
+export function normalizeForecast(json, class10Code, amedasCode) {
+  if (!Array.isArray(json) || json.length === 0) return null;
+  const [shortTerm, weekly] = json;
+
+  const weeklyWeather = pickArea(weekly?.timeSeries?.[0], class10Code);
+  const weeklyTemp = pickArea(weekly?.timeSeries?.[1], amedasCode);
+  const weeklyDays = (weekly?.timeSeries?.[0]?.timeDefines ?? []).map((dateTime, i) => ({
+    date: dateTime.slice(0, 10),
+    dateTime,
+    weatherCode: weeklyWeather?.weatherCodes?.[i] || null,
+    pop: numOrNull(weeklyWeather?.pops?.[i]),
+    reliability: weeklyWeather?.reliabilities?.[i] || null,
+    tempMin: numOrNull(weeklyTemp?.tempsMin?.[i]),
+    tempMax: numOrNull(weeklyTemp?.tempsMax?.[i]),
+  }));
+  const weeklyByDate = new Map(weeklyDays.map((day) => [day.date, day]));
+
+  // 6時間降水確率（地域時系列予報への重ね合わせにも使う）
+  const popSeries = shortTerm?.timeSeries?.[1];
+  const popArea = pickArea(popSeries, class10Code);
+  const pops6h = (popSeries?.timeDefines ?? []).map((dateTime, i) => ({
+    dateTime,
+    pop: numOrNull(popArea?.pops?.[i]),
+  }));
+
+  const shortTempSeries = shortTerm?.timeSeries?.[2];
+  const shortTempArea = pickArea(shortTempSeries, amedasCode);
+  const shortTemps = new Map();
+  (shortTempSeries?.timeDefines ?? []).forEach((dateTime, i) => {
+    const value = numOrNull(shortTempArea?.temps?.[i]);
+    if (value == null) return;
+    const date = dateTime.slice(0, 10);
+    const entry = shortTemps.get(date) ?? {};
+    if (dateTime.slice(11, 13) === "00") entry.tempMin = value;
+    else entry.tempMax = value;
+    shortTemps.set(date, entry);
+  });
+
+  const weatherSeries = shortTerm?.timeSeries?.[0];
+  const weatherArea = pickArea(weatherSeries, class10Code);
+  if (!weatherArea && weeklyDays.length === 0) return null;
+  const shortDays = (weatherArea ? weatherSeries?.timeDefines ?? [] : []).map((dateTime, i) => {
+    const date = dateTime.slice(0, 10);
+    const temps = shortTemps.get(date) ?? {};
+    const weeklyDay = weeklyByDate.get(date);
+    return {
+      date,
+      dateTime,
+      weatherCode: weatherArea?.weatherCodes?.[i] || null,
+      weather: (weatherArea?.weathers?.[i] ?? "").replace(/　/g, " ").trim() || null,
+      wind: (weatherArea?.winds?.[i] ?? "").replace(/　/g, " ").trim() || null,
+      wave: (weatherArea?.waves?.[i] ?? "").replace(/　/g, " ").trim() || null,
+      pops: pops6h.filter((slot) => slot.dateTime.slice(0, 10) === date),
+      tempMin: temps.tempMin ?? weeklyDay?.tempMin ?? null,
+      tempMax: temps.tempMax ?? weeklyDay?.tempMax ?? null,
+    };
+  });
+
+  return {
+    publishingOffice: shortTerm?.publishingOffice ?? weekly?.publishingOffice ?? null,
+    reportDatetime: shortTerm?.reportDatetime ?? weekly?.reportDatetime ?? null,
+    weeklyReportDatetime: weekly?.reportDatetime ?? null,
+    areaName: weatherArea?.area?.name ?? weeklyWeather?.area?.name ?? null,
+    tempStationName: shortTempArea?.area?.name ?? weeklyTemp?.area?.name ?? null,
+    shortDays,
+    pops6h,
+    weeklyDays,
+  };
+}
+
+// 地域時系列予報（VPFD、3時間ごと）。天気・風は区域単位、気温は代表地点。
+// 降水確率はこのデータに無いため、府県予報の6時間降水確率を時刻で重ねる。
+export function normalizeTimeSeries(json, pops6h = []) {
+  const area = json?.areaTimeSeries;
+  if (!area?.timeDefines?.length) return null;
+  const tempByTime = new Map();
+  const point = json?.pointTimeSeries;
+  (point?.timeDefines ?? []).forEach((td, i) => {
+    tempByTime.set(td.dateTime, numOrNull(point.temperature?.[i]));
+  });
+  const entries = area.timeDefines.map((td, i) => {
+    const start = Date.parse(td.dateTime);
+    const covering = pops6h.find((slot) => {
+      const slotStart = Date.parse(slot.dateTime);
+      return Number.isFinite(start) && slotStart <= start && start < slotStart + 6 * 60 * 60 * 1000;
+    });
+    const wind = area.wind?.[i] ?? null;
+    return {
+      dateTime: td.dateTime,
+      weather: area.weather?.[i] || null,
+      temp: tempByTime.get(td.dateTime) ?? null,
+      pop: covering?.pop ?? null,
+      windDirection: wind?.direction || null,
+      windSpeed: numOrNull(wind?.speed),
+    };
+  });
+  return {
+    publishingOffice: json.publishingOffice ?? null,
+    reportDatetime: json.reportDateTime ?? null,
+    pointNameJa: point?.pointNameJP ?? null,
+    pointNameEn: point?.pointNameEN ?? null,
+    entries,
+  };
+}
+
+// 市区町村コード → class10・office（area.json 階層）。辿れなければ null。
+export function forecastAreaFromCityCode(hierarchy, cityCode) {
+  const class20 = hierarchy?.class20s?.[cityCode];
+  const class15 = class20 && hierarchy?.class15s?.[class20.parent];
+  const class10Code = class15?.parent;
+  const class10 = class10Code && hierarchy?.class10s?.[class10Code];
+  const officeCode = class10?.parent;
+  if (!officeCode || !hierarchy?.offices?.[officeCode]) return null;
+  return {
+    officeCode,
+    class10Code,
+    areaNameJa: class10.name ?? null,
+    areaNameEn: class10.enName ?? class10.name ?? null,
+  };
+}
+
+let forecastAreaCache = null;
+
+async function loadForecastArea(signal) {
+  if (!forecastAreaCache) {
+    const r = await fetch("https://www.jma.go.jp/bosai/forecast/const/forecast_area.json", { signal });
+    if (!r.ok) throw new Error(`forecast area ${r.status}`);
+    forecastAreaCache = await r.json();
+  }
+  return forecastAreaCache;
+}
+
+// 区域（class10）に対応する気温観測所を、対応表の中で最寄りのものから選ぶ。
+// 市区町村が特定できない場合は office 内の全観測所から最寄りを探し、
+// その観測所の区域を地点の区域とみなす（遠すぎる場合は区域不明）。
+async function resolveForecastTarget(location, office, city, signal) {
+  const [forecastArea, table] = await Promise.all([loadForecastArea(signal), loadAmedasTable(signal)]);
+  const stationPos = (code) => {
+    const station = table[code];
+    if (!station?.lat || !station?.lon) return null;
+    return {
+      code: String(code),
+      nameJa: station.kjName ?? "",
+      latitude: station.lat[0] + station.lat[1] / 60,
+      longitude: station.lon[0] + station.lon[1] / 60,
+    };
+  };
+  const nearest = (codes) => {
+    let best = null;
+    let bestDist = Infinity;
+    for (const code of codes) {
+      const pos = stationPos(code);
+      if (!pos) continue;
+      const d = (pos.latitude - location.latitude) ** 2 + (pos.longitude - location.longitude) ** 2;
+      if (d < bestDist) {
+        bestDist = d;
+        best = { ...pos, dist2: d };
+      }
+    }
+    return best;
+  };
+
+  if (city) {
+    const hierarchy = await loadAreaHierarchy(signal);
+    const resolved = forecastAreaFromCityCode(hierarchy, city.code);
+    if (resolved) {
+      const entry = (forecastArea[resolved.officeCode] ?? []).find((e) => String(e.class10) === String(resolved.class10Code));
+      const station = entry ? nearest(entry.amedas ?? []) : null;
+      if (station) return { ...resolved, amedasCode: station.code, stationNameJa: station.nameJa, exact: true };
+    }
+  }
+
+  // フォールバック: 官署（市区町村が別県ならその県の官署）内の最寄り観測所。
+  const fallbackOffice = city && !city.code.startsWith(office.code.slice(0, 2))
+    ? (nearestOfficeInPref(city.code.slice(0, 2), location) ?? office)
+    : office;
+  const entries = forecastArea[fallbackOffice.code] ?? [];
+  const stationToClass10 = new Map();
+  for (const entry of entries) {
+    for (const code of entry.amedas ?? []) stationToClass10.set(String(code), String(entry.class10));
+  }
+  const station = nearest([...stationToClass10.keys()]);
+  // 約1.5度（160km前後）より遠い観測所しか無ければ、区域を特定できたとは言えない。
+  if (!station || station.dist2 > 2.25) return null;
+  const hierarchy = areaHierarchyCache;
+  const class10 = hierarchy?.class10s?.[stationToClass10.get(station.code)];
+  return {
+    officeCode: fallbackOffice.code,
+    class10Code: stationToClass10.get(station.code),
+    areaNameJa: class10?.name ?? null,
+    areaNameEn: class10?.enName ?? class10?.name ?? null,
+    amedasCode: station.code,
+    stationNameJa: station.nameJa,
+    exact: false,
+  };
+}
+
+const forecastCache = new Map();
+
+export async function fetchOfficialForecast(location, { signal } = {}) {
+  const office = officeForLocation(location);
+  if (!office) return null; // 日本の地点でない・区域不明
+  const city = await resolveCity(location, office, signal);
+  const target = await resolveForecastTarget(location, office, city, signal);
+  if (!target) return null;
+  const fetchOffice = forecastFetchOfficeCode(target.officeCode);
+  const cacheKey = `${fetchOffice}:${target.class10Code}:${target.amedasCode}`;
+  const cached = forecastCache.get(cacheKey);
+  if (cached && Date.now() - cached.fetchedAt < FORECAST_TTL_MS) {
+    return { ...cached.value, office, city, target, stale: false };
+  }
+  try {
+    const response = await fetch(`https://www.jma.go.jp/bosai/forecast/data/forecast/${fetchOffice}.json`, { signal });
+    if (!response.ok) throw new Error(`forecast ${response.status}`);
+    const forecast = normalizeForecast(await response.json(), target.class10Code, target.amedasCode);
+    if (!forecast) throw new Error("forecast parse failed");
+    // 時系列予報の失敗は府県・週間予報の表示を妨げない（その部分だけ未確認）。
+    let timeSeries = null;
+    let timeSeriesFailed = false;
+    try {
+      const tsResponse = await fetch(`https://www.jma.go.jp/bosai/jmatile/data/wdist/VPFD/${target.class10Code}.json`, { signal });
+      if (!tsResponse.ok) throw new Error(`vpfd ${tsResponse.status}`);
+      timeSeries = normalizeTimeSeries(await tsResponse.json(), forecast.pops6h);
+      if (!timeSeries) timeSeriesFailed = true;
+    } catch {
+      timeSeriesFailed = true;
+    }
+    const value = { ...forecast, timeSeries, timeSeriesFailed, fetchedAt: Date.now() };
+    forecastCache.set(cacheKey, { fetchedAt: value.fetchedAt, value });
+    return { ...value, office, city, target, stale: false };
+  } catch (error) {
+    if (cached) return { ...cached.value, office, city, target, stale: true };
     throw error;
   }
 }

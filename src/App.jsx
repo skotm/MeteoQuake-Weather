@@ -17,6 +17,14 @@ import {
 } from "./ui/glass.jsx";
 import { accentPalette } from "./ui/accent.js";
 import { settings } from "./state/settings.js";
+import {
+  buildConsent,
+  isConsentUpToDate,
+  isConsentUpdate,
+  loadStoredConsent,
+  saveConsent,
+} from "./state/consent.js";
+import { ConsentGate } from "./ui/ConsentGate.jsx";
 import { applyUpdate, initPwa, subscribeNeedRefresh } from "./pwa.js";
 import {
   addLocation,
@@ -57,6 +65,10 @@ class TabErrorBoundary extends Component {
   }
   static getDerivedStateFromError(error) {
     return { error };
+  }
+  componentDidCatch(error) {
+    // デバッグログに残す（記録時に個人情報らしき値は伏せられる）。
+    console.error("tab render error:", error);
   }
   componentDidUpdate(prev) {
     if (prev.resetKey !== this.props.resetKey && this.state.error) this.setState({ error: null });
@@ -184,6 +196,7 @@ export default function App() {
     const requested = new URLSearchParams(window.location.search).get("tab");
     return TABS.some((item) => item.id === requested) ? requested : "home";
   });
+  const [consent, setConsent] = useState(loadStoredConsent);
   const [needRefresh, setNeedRefresh] = useState(false);
   useEffect(() => {
     initPwa();
@@ -212,6 +225,9 @@ export default function App() {
   const [accent, setAccentState] = useState(() => settings.accent.load());
   const [panelOpacity, setPanelOpacityState] = useState(() => settings.panelOpacity.load());
   const [seaColor, setSeaColorState] = useState(() => settings.seaColor.load());
+  const [landColor, setLandColorState] = useState(() => settings.landColor.load());
+  const [boundaryColor, setBoundaryColorState] = useState(() => settings.boundaryColor.load());
+  const [mapMaxZoom, setMapMaxZoomState] = useState(() => settings.mapMaxZoom.load());
   const [tempUnit, setTempUnitState] = useState(() => settings.tempUnit.load());
   const [windUnit, setWindUnitState] = useState(() => settings.windUnit.load());
   const [tabOrder, setTabOrderState] = useState(() => settings.tabOrder.load() ?? TABS.map((item) => item.id));
@@ -262,6 +278,38 @@ export default function App() {
     },
   };
 
+  // 未同意・旧版の間は本体をマウントしない（データ取得・位置情報も始まらない）。
+  if (!isConsentUpToDate(consent)) {
+    return (
+      <ThemeContext.Provider value={themeValue}>
+        <GlassOpaqueContext.Provider value={glassValue}>
+          <div
+            style={{
+              "--mqw-accent": palette.accent,
+              "--mqw-accent-soft": palette.accentSoft,
+              "--mqw-accent-text": palette.accentText,
+            }}
+          >
+            <ConsentGate
+              t={t}
+              isUpdate={isConsentUpdate(consent)}
+              locale={locale}
+              setLocale={(next) => {
+                setLocale(next);
+                settings.locale.save(next);
+              }}
+              onAgree={() => {
+                const next = buildConsent();
+                saveConsent(next);
+                setConsent(next);
+              }}
+            />
+          </div>
+        </GlassOpaqueContext.Provider>
+      </ThemeContext.Provider>
+    );
+  }
+
   const appSettings = {
     locale,
     setLocale: (next) => {
@@ -282,6 +330,21 @@ export default function App() {
     setSeaColor: (next) => {
       setSeaColorState(next);
       settings.seaColor.save(next);
+    },
+    landColor,
+    setLandColor: (next) => {
+      setLandColorState(next);
+      settings.landColor.save(next);
+    },
+    boundaryColor,
+    setBoundaryColor: (next) => {
+      setBoundaryColorState(next);
+      settings.boundaryColor.save(next);
+    },
+    mapMaxZoom,
+    setMapMaxZoom: (next) => {
+      setMapMaxZoomState(next);
+      settings.mapMaxZoom.save(next);
     },
     tempUnit,
     setTempUnit: (next) => {

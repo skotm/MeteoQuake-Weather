@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { matchCityCode, nearestStation, normalizeWarnings, officeForLocation, parseExtremeCsv, warningAreaLevels } from "../src/data/jma.js";
+import {
+  forecastAreaFromCityCode, forecastFetchOfficeCode, groupWarningKinds, jmaWeatherIconCode,
+  matchCityCode, nearestStation, normalizeForecast, normalizeTimeSeries, normalizeWarnings,
+  officeForLocation, parseExtremeCsv, prefectureForCityCode, timeSeriesWeatherIconCode,
+  warningAreaLevels, warningAreas,
+} from "../src/data/jma.js";
 import { aqiLabel } from "../src/data/openMeteo.js";
 
 test("officeForLocation matches admin1 and nearest office", () => {
@@ -47,6 +52,60 @@ test("warningAreaLevels maps class20 area codes to max level", () => {
     { areaCode: "1310300", kinds: [{ status: "発表警報・注意報はなし" }] },
   ] } }];
   assert.deepEqual(warningAreaLevels(data), { "1310100": 1, "1310200": 2 });
+});
+
+test("warningAreas collects kinds per municipality, merges flood, sorts by level", () => {
+  const data = [
+    { warning: { class20Items: [
+      { areaCode: "9900100", kinds: [{ code: "15", status: "継続" }, { code: "03", status: "発表" }] },
+      { areaCode: "9900200", kinds: [{ code: "14", status: "発表" }, { code: "20", status: "解除" }] },
+      { areaCode: "9900300", kinds: [{ status: "発表警報・注意報はなし" }] },
+    ] } },
+    // 同じ市区町村・同じ種別の重複は1件にまとめる
+    { warning: { class20Items: [
+      { areaCode: "9900100", kinds: [{ code: "03", status: "継続" }] },
+    ] } },
+  ];
+  const flood = [
+    { item: { code: "41" }, class20Codes: ["9900200", "9900400"] },
+    { item: { code: "11" }, class20Codes: ["9900100"] }, // 解除相当は除く
+  ];
+  const areas = warningAreas(data, flood);
+  assert.deepEqual(areas.map((a) => [a.code, a.level]), [
+    ["9900200", 3], ["9900400", 3], ["9900100", 2],
+  ]);
+  assert.deepEqual(areas[2].kinds.map((k) => k.code), ["03", "15"]);
+  assert.deepEqual(areas[0].kinds.map((k) => k.code), ["flood-41", "14"]);
+  assert.deepEqual(warningAreas(null), []);
+  assert.deepEqual(warningAreas([], null), []);
+});
+
+test("groupWarningKinds groups by kind then prefecture, level first", () => {
+  const areas = warningAreas([
+    { warning: { class20Items: [
+      { areaCode: "9900200", kinds: [{ code: "15", status: "発表" }] },
+      { areaCode: "0100100", kinds: [{ code: "15", status: "発表" }, { code: "03", status: "発表" }] },
+      { areaCode: "0100200", kinds: [{ code: "15", status: "発表" }] },
+    ] } },
+  ]);
+  const groups = groupWarningKinds(areas);
+  assert.deepEqual(groups.map((g) => g.code), ["03", "15"]);
+  assert.deepEqual(groups[1].areas.map((a) => a.code), ["0100100", "0100200", "9900200"]);
+  assert.deepEqual(groups[1].prefGroups.map((p) => p.prefCode), ["01", "99"]);
+  assert.equal(groups[1].prefGroups[1].prefJa, null); // 不明な県コードは「その他」行き
+  assert.deepEqual(groupWarningKinds([]), []);
+});
+
+test("prefectureForCityCode returns prefecture centre for map fly-to", () => {
+  const multi = prefectureForCityCode("0100100");
+  assert.equal(multi.prefCode, "01");
+  assert.ok(multi.officeCount > 1);
+  assert.ok(multi.latitude > 40 && multi.latitude < 46);
+  assert.ok(multi.longitude > 139 && multi.longitude < 147);
+  const single = prefectureForCityCode("1300100");
+  assert.equal(single.officeCount, 1);
+  assert.equal(prefectureForCityCode("9900100"), null);
+  assert.equal(prefectureForCityCode(""), null);
 });
 
 test("normalizeWarnings filters to the municipality when cityCode given", () => {
@@ -104,4 +163,145 @@ test("parseExtremeCsv picks national extreme and flagged records by column posit
   assert.equal(flagged[0].name, "青ヶ島");
   assert.equal(time, "2026-12-15 19:00");
   assert.throws(() => parseExtremeCsv("a,b,c\n1,2,3", "maxTemp"));
+});
+
+test("normalizeForecast reads short, weekly, pops and temps by date", () => {
+  const json = [
+    {
+      publishingOffice: "気象庁", reportDatetime: "2026-12-15T17:00:00+09:00",
+      timeSeries: [
+        {
+          timeDefines: ["2026-12-15T17:00:00+09:00", "2026-12-16T00:00:00+09:00", "2026-12-17T00:00:00+09:00"],
+          areas: [
+            { area: { name: "青空地方", code: "130010" }, weatherCodes: ["200", "203", "101"],
+              weathers: ["くもり", "くもり　時々　雨", "晴れ　時々　くもり"],
+              winds: ["北の風", "北東の風", "南の風"], waves: ["０．５メートル", "１メートル", "０．５メートル"] },
+            { area: { name: "白雲地方", code: "130020" }, weatherCodes: ["300", "300", "300"],
+              weathers: ["雨", "雨", "雨"], winds: ["南の風", "南の風", "南の風"], waves: ["２メートル", "２メートル", "２メートル"] },
+          ],
+        },
+        {
+          timeDefines: ["2026-12-15T18:00:00+09:00", "2026-12-16T00:00:00+09:00", "2026-12-16T06:00:00+09:00"],
+          areas: [{ area: { name: "青空地方", code: "130010" }, pops: ["10", "20", ""] }],
+        },
+        {
+          timeDefines: ["2026-12-16T00:00:00+09:00", "2026-12-16T09:00:00+09:00"],
+          areas: [{ area: { name: "東京", code: "44132" }, temps: ["5", "10"] }],
+        },
+      ],
+    },
+    {
+      publishingOffice: "気象庁", reportDatetime: "2026-12-15T17:00:00+09:00",
+      timeSeries: [
+        {
+          timeDefines: ["2026-12-16T00:00:00+09:00", "2026-12-17T00:00:00+09:00", "2026-12-18T00:00:00+09:00"],
+          areas: [{ area: { name: "青空地方", code: "130010" }, weatherCodes: ["203", "101", "200"],
+            pops: ["", "20", "40"], reliabilities: ["", "", "B"] }],
+        },
+        {
+          timeDefines: ["2026-12-16T00:00:00+09:00", "2026-12-17T00:00:00+09:00", "2026-12-18T00:00:00+09:00"],
+          areas: [{ area: { name: "東京", code: "44132" }, tempsMin: ["", "6", "4"], tempsMax: ["", "14", "11"] }],
+        },
+      ],
+    },
+  ];
+  const result = normalizeForecast(json, "130010", "44132");
+  assert.equal(result.publishingOffice, "気象庁");
+  assert.equal(result.areaName, "青空地方");
+  assert.equal(result.shortDays.length, 3);
+  assert.equal(result.shortDays[0].weather, "くもり");
+  assert.equal(result.shortDays[0].tempMax, null); // 夕方発表では当日の気温は無い
+  assert.deepEqual(result.shortDays[0].pops, [{ dateTime: "2026-12-15T18:00:00+09:00", pop: 10 }]);
+  assert.equal(result.shortDays[1].weather, "くもり 時々 雨");
+  assert.equal(result.shortDays[1].tempMin, 5);
+  assert.equal(result.shortDays[1].tempMax, 10);
+  // 明後日の気温は週間予報で補う
+  assert.equal(result.shortDays[2].tempMin, 6);
+  assert.equal(result.shortDays[2].tempMax, 14);
+  assert.equal(result.weeklyDays[2].reliability, "B");
+  assert.equal(result.weeklyDays[0].pop, null);
+  assert.equal(normalizeForecast(null, "130010", "44132"), null);
+  assert.equal(normalizeForecast([], "130010", "44132"), null);
+});
+
+test("normalizeForecast does not substitute another area when code mismatches", () => {
+  const json = [{
+    publishingOffice: "気象庁", reportDatetime: "2026-12-15T17:00:00+09:00",
+    timeSeries: [{
+      timeDefines: ["2026-12-15T17:00:00+09:00"],
+      areas: [
+        { area: { name: "青空地方", code: "130010" }, weatherCodes: ["100"], weathers: ["晴れ"], winds: [], waves: [] },
+        { area: { name: "白雲地方", code: "130020" }, weatherCodes: ["300"], weathers: ["雨"], winds: [], waves: [] },
+      ],
+    }],
+  }];
+  assert.equal(normalizeForecast(json, "999990", "44132"), null);
+});
+
+test("normalizeTimeSeries merges temperature, wind and 6-hourly pop", () => {
+  const json = {
+    publishingOffice: "気象庁", reportDateTime: "2026-12-15T17:00:00+09:00",
+    areaTimeSeries: {
+      timeDefines: [
+        { dateTime: "2026-12-15T18:00:00+09:00", duration: "PT3H" },
+        { dateTime: "2026-12-15T21:00:00+09:00", duration: "PT3H" },
+        { dateTime: "2026-12-16T00:00:00+09:00", duration: "PT3H" },
+      ],
+      weather: ["くもり", "雨", "晴れ"],
+      wind: [
+        { direction: "北", speed: 2, range: "3 5" },
+        { direction: "北東", speed: 4, range: "5 7" },
+        { direction: "南", speed: 1, range: "2 3" },
+      ],
+    },
+    pointTimeSeries: {
+      pointNameJP: "東京", pointNameEN: "Tokyo",
+      timeDefines: [
+        { dateTime: "2026-12-15T18:00:00+09:00" },
+        { dateTime: "2026-12-15T21:00:00+09:00" },
+        { dateTime: "2026-12-16T00:00:00+09:00" },
+      ],
+      temperature: [7, 6, 5],
+    },
+  };
+  const pops6h = [
+    { dateTime: "2026-12-15T18:00:00+09:00", pop: 10 },
+    { dateTime: "2026-12-16T00:00:00+09:00", pop: 20 },
+  ];
+  const result = normalizeTimeSeries(json, pops6h);
+  assert.equal(result.pointNameJa, "東京");
+  assert.deepEqual(result.entries.map((e) => e.temp), [7, 6, 5]);
+  assert.deepEqual(result.entries.map((e) => e.pop), [10, 10, 20]);
+  assert.equal(result.entries[1].windDirection, "北東");
+  assert.equal(result.entries[1].windSpeed, 4);
+  assert.equal(normalizeTimeSeries({}, pops6h), null);
+});
+
+test("forecastAreaFromCityCode walks the area hierarchy", () => {
+  const hierarchy = {
+    offices: { "130000": { name: "東京都" } },
+    class10s: { "130010": { name: "青空地方", enName: "Aozora Region", parent: "130000" } },
+    class15s: { "130011": { parent: "130010" } },
+    class20s: { "1310100": { parent: "130011" } },
+  };
+  assert.deepEqual(forecastAreaFromCityCode(hierarchy, "1310100"), {
+    officeCode: "130000", class10Code: "130010", areaNameJa: "青空地方", areaNameEn: "Aozora Region",
+  });
+  assert.equal(forecastAreaFromCityCode(hierarchy, "9999999"), null);
+  assert.equal(forecastAreaFromCityCode(null, "1310100"), null);
+});
+
+test("forecast office redirects and weather icon codes", () => {
+  assert.equal(forecastFetchOfficeCode("014030"), "014100");
+  assert.equal(forecastFetchOfficeCode("460040"), "460100");
+  assert.equal(forecastFetchOfficeCode("130000"), "130000");
+  assert.equal(jmaWeatherIconCode("100"), 0);
+  assert.equal(jmaWeatherIconCode("203"), 3);
+  assert.equal(jmaWeatherIconCode("306"), 65);
+  assert.equal(jmaWeatherIconCode("407"), 75);
+  assert.equal(jmaWeatherIconCode("209"), 45);
+  assert.equal(timeSeriesWeatherIconCode("雨"), 61);
+  assert.equal(timeSeriesWeatherIconCode("雪"), 71);
+  assert.equal(timeSeriesWeatherIconCode("くもり"), 3);
+  assert.equal(timeSeriesWeatherIconCode("晴れ"), 1);
 });

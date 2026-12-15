@@ -7,7 +7,67 @@ maplibregl.addProtocol("pmtiles", pmtilesProtocol.tile);
 import "maplibre-gl/dist/maplibre-gl.css";
 import { ThemeContext } from "../ui/theme.js";
 import { useGlassSurface } from "../ui/glass.jsx";
-import { fetchWarningAreaLevels, WARNING_LEVEL_COLOR, AMEDAS_ELEMENT_DEFS, amedasPick, windArrowRotation } from "../data/jma.js";
+import { fetchWarningAreas, loadAmedasTable, prefectureForCityCode, WARNING_LEVEL_COLOR, AMEDAS_ELEMENT_DEFS, amedasPick, windArrowRotation } from "../data/jma.js";
+import { WarningPanel } from "../ui/warningPanel.jsx";
+import {
+  amedasEffectiveTimeMs, amedasTimeLabel, buildAmedasFrames, fetchAmedasFrame,
+  fetchAmedasLatestMs, normalizeAmedasEntry,
+} from "../data/amedas.js";
+import { AmedasDetailPanel, AmedasTimeSlider } from "../ui/amedasDetail.jsx";
+import { fetchTyphoons } from "../data/typhoon.js";
+import { TyphoonPanel } from "../ui/typhoonPanel.jsx";
+import {
+  RAIN_BOUNDS, RAIN_COLOR_SCHEMES, RAIN_UNIT, advanceFrameIndex, nextPlaySpeed,
+  playIntervalMs, rainLegendColors, rainTileUrl, remapRainColors, resolveRainTileUrl, rgbCss,
+} from "../data/rainColors.js";
+import { settings as storedSettings } from "../state/settings.js";
+import {
+  PRECIP_MODE_IDS, PRECIP_MODES, TEMP_LEGEND_BOUNDS, TEMP_LEGEND_COLORS,
+  WEATHER_CATEGORIES, WDIST_MODE_IDS, fetchPrecipFrames, fetchWdistFrames,
+  nearestFrameIndex, validtimeMs,
+} from "../data/distForecast.js";
+import { RISK_ELEMENTS, RISK_LEGEND_LEVELS, fetchRiskTileUrl } from "../data/risk.js";
+import { normalizeMapMaxZoom, resolveMapColors } from "../ui/mapDisplay.js";
+import { focusMapBounds, focusMapPoint } from "../ui/mapFocus.js";
+
+// 代替配色のタイル変換用プロトコル。標準配色では使わない（元のURLを
+// そのまま地図へ渡す）。取得したタイルの色だけを置き換えるので、
+// 取得枚数・取得先は標準配色と同じ。
+let rainProtocolRegistered = false;
+function registerRainProtocol() {
+  if (rainProtocolRegistered) return;
+  rainProtocolRegistered = true;
+  maplibregl.addProtocol("mqwrain", async (params, abortController) => {
+    const resolved = resolveRainTileUrl(params.url);
+    if (!resolved) return { data: null };
+    try {
+      const response = await fetch(resolved.url, { signal: abortController.signal });
+      if (!response.ok) return { data: null };
+      const bitmap = await createImageBitmap(await response.blob());
+      const size = 256;
+      const canvas = typeof OffscreenCanvas !== "undefined"
+        ? new OffscreenCanvas(size, size)
+        : Object.assign(document.createElement("canvas"), { width: size, height: size });
+      const ctx = canvas.getContext("2d");
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(bitmap, 0, 0, size, size);
+      bitmap.close?.();
+      const imageData = ctx.getImageData(0, 0, size, size);
+      remapRainColors(imageData.data, RAIN_COLOR_SCHEMES[resolved.schemeId].palette);
+      ctx.putImageData(imageData, 0, 0);
+      const blob = canvas.convertToBlob
+        ? await canvas.convertToBlob({ type: "image/png" })
+        : await new Promise((resolve, reject) => {
+          canvas.toBlob((value) => (value ? resolve(value) : reject(new Error("canvas"))), "image/png");
+        });
+      return { data: await blob.arrayBuffer() };
+    } catch {
+      // 中断・取得失敗は空タイルとして扱う（地図全体は止めない）
+      return { data: null };
+    }
+  });
+}
+registerRainProtocol();
 
 // MapLibre はこのタブを開くまで読み込まない（要件書§7）。
 // レイヤーは表示中だけ source/layer を持ち、消したら外す。
@@ -16,8 +76,11 @@ const NOWCAST_INDEX = {
   forecast: "https://www.jma.go.jp/bosai/jmatile/data/nowc/targetTimes_N2.json",
 };
 
-function tileUrl(frame) {
-  return `https://www.jma.go.jp/bosai/jmatile/data/nowc/${frame.basetime}/none/${frame.validtime}/surf/hrpns/{z}/{x}/{y}.png`;
+function tileUrl(frame, schemeId) {
+  return rainTileUrl(
+    `https://www.jma.go.jp/bosai/jmatile/data/nowc/${frame.basetime}/none/${frame.validtime}/surf/hrpns/{z}/{x}/{y}.png`,
+    schemeId,
+  );
 }
 
 function frameTimeLabel(frame, locale) {
@@ -151,117 +214,10 @@ function createRadarRenderer(map) {
 
 
 // ---- キキクル（危険度分布） ----
-const RISK_INDEX = "https://www.jma.go.jp/bosai/jmatile/data/risk/targetTimes.json";
-const RISK_ELEMENTS = ["land", "inund", "flood"];
-
-async function fetchRiskTileUrl(element) {
-  const response = await fetch(RISK_INDEX);
-  if (!response.ok) throw new Error(`risk ${response.status}`);
-  const times = await response.json();
-  const latest = times.find((item) => item.elements?.includes(element)) ?? times[0];
-  if (!latest) throw new Error("risk empty");
-  return {
-    url: `https://www.jma.go.jp/bosai/jmatile/data/risk/${latest.basetime}/${latest.member}/${latest.validtime}/surf/${element}/{z}/{x}/{y}.png`,
-    validtime: latest.validtime,
-  };
-}
+// 要素（土砂／大雨）と時刻一覧の解釈は data/risk.js。
 
 // ---- 台風 ----
-const TYPHOON_BASE = "https://www.jma.go.jp/bosai/typhoon/data";
-
-function parseCoord(coord) {
-  if (!coord) return null;
-  if (Array.isArray(coord) && coord.length >= 2) {
-    const lat = Number(coord[0]);
-    const lon = Number(coord[1]);
-    return Number.isFinite(lat) && Number.isFinite(lon) ? [lon, lat] : null;
-  }
-  const match = String(coord).match(/([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)/);
-  return match ? [parseFloat(match[2]), parseFloat(match[1])] : null;
-}
-
-function radiusKm(value) {
-  if (value == null) return null;
-  if (typeof value === "number") return value / 1000;
-  if (Array.isArray(value)) return radiusKm(value[0]);
-  if (typeof value === "object") {
-    if (typeof value.km === "number") return value.km;
-    if (typeof value.radius === "number") return value.radius / 1000;
-    if (typeof value.base === "number") return value.base / 1000;
-    if (Array.isArray(value.base)) return radiusKm(value.base[0]);
-  }
-  return null;
-}
-
-function circlePolygon([lon, lat], km) {
-  const points = [];
-  const dLat = km / 111.32;
-  const dLon = km / (111.32 * Math.cos((lat * Math.PI) / 180));
-  for (let i = 0; i <= 48; i += 1) {
-    const angle = (i / 48) * Math.PI * 2;
-    points.push([lon + dLon * Math.cos(angle), lat + dLat * Math.sin(angle)]);
-  }
-  return points;
-}
-
-async function fetchTyphoons() {
-  const response = await fetch(`${TYPHOON_BASE}/targetTc.json`);
-  if (!response.ok) throw new Error(`typhoon ${response.status}`);
-  const targets = await response.json();
-  if (!Array.isArray(targets) || targets.length === 0) return { features: [], names: [] };
-  const features = [];
-  const names = [];
-  await Promise.all(targets.map(async (tc) => {
-    const id = tc.tropicalCyclone;
-    const [forecast, specifications] = await Promise.all([
-      fetch(`${TYPHOON_BASE}/${id}/forecast.json`).then((r) => (r.ok ? r.json() : [])),
-      fetch(`${TYPHOON_BASE}/${id}/specifications.json`).then((r) => (r.ok ? r.json() : [])),
-    ]);
-    const title = forecast.find((item) => item.part === "title")
-      ?? specifications.find((item) => item.part === "title") ?? tc;
-    const name = title.name?.jp || title.name?.en || "";
-    const no = String(title.typhoonNumber || tc.typhoonNumber || "").slice(-2).replace(/^0/, "");
-    names.push(no ? `No.${no}${name ? ` ${name}` : ""}` : name);
-    const points = forecast.filter((item) => item && item.advancedHours !== undefined && item.center);
-    const current = points.find((item) => item.advancedHours === 0) ?? points[0];
-    if (!current) return;
-    const center = parseCoord(current.center);
-    if (!center) return;
-    features.push({ type: "Feature", properties: { kind: "center" }, geometry: { type: "Point", coordinates: center } });
-    const past = [...(current.track?.preTyphoon ?? []), ...(current.track?.typhoon ?? [])]
-      .map(parseCoord).filter(Boolean);
-    if (past.length >= 2) {
-      features.push({ type: "Feature", properties: { kind: "past" }, geometry: { type: "LineString", coordinates: past } });
-    }
-    const track = points.map((item) => parseCoord(item.center)).filter(Boolean);
-    if (track.length >= 2) {
-      features.push({ type: "Feature", properties: { kind: "track" }, geometry: { type: "LineString", coordinates: track } });
-    }
-    for (const item of points) {
-      if (!item.advancedHours) continue;
-      const pos = parseCoord(item.center);
-      const km = radiusKm(item.probabilityCircle?.radius ?? item.probabilityCircle
-        ?? item.probabilityCircleRadius ?? item.circle?.radius ?? item.circle);
-      if (pos && km) {
-        features.push({
-          type: "Feature",
-          properties: { kind: "circle" },
-          geometry: { type: "Polygon", coordinates: [circlePolygon(pos, km)] },
-        });
-        features.push({ type: "Feature", properties: { kind: "point" }, geometry: { type: "Point", coordinates: pos } });
-      }
-    }
-    const stormKm = radiusKm(current.stormWarningArea?.arc?.[0]?.[1]);
-    if (stormKm) {
-      features.push({
-        type: "Feature",
-        properties: { kind: "storm" },
-        geometry: { type: "Polygon", coordinates: [circlePolygon(center, stormKm)] },
-      });
-    }
-  }));
-  return { features, names };
-}
+// 取得・正規化は data/typhoon.js、一覧・詳細は ui/typhoonPanel.jsx。
 
 // ---- ひまわり（気象衛星） ----
 // フルディスク（fd）は10分刻み。タイルは JPEG（不透明）で z3〜z5 のみ
@@ -286,33 +242,24 @@ async function fetchHimawariTileUrl(type) {
 }
 
 // ---- アメダス ----
+// 全国コマ（全観測点の10分値）を地図用 feature と詳細用の値に変換する。
+// 取得は data/amedas.js のキャッシュ付き取得に任せ、ここでは変換だけ行う。
 const AMEDAS_ELEMENTS = Object.keys(AMEDAS_ELEMENT_DEFS);
 
-async function fetchAmedas() {
-  const [table, latestText] = await Promise.all([
-    fetch("https://www.jma.go.jp/bosai/amedas/const/amedastable.json").then((r) => {
-      if (!r.ok) throw new Error(`amedas table ${r.status}`);
-      return r.json();
-    }),
-    fetch("https://www.jma.go.jp/bosai/amedas/data/latest_time.txt").then((r) => {
-      if (!r.ok) throw new Error(`amedas time ${r.status}`);
-      return r.text();
-    }),
-  ]);
-  const stamp = latestText.trim().replace(/[-:T]/g, "").slice(0, 14).padEnd(14, "0");
-  const response = await fetch(`https://www.jma.go.jp/bosai/amedas/data/map/${stamp}.json`);
-  if (!response.ok) throw new Error(`amedas map ${response.status}`);
-  const data = await response.json();
+function buildAmedasFeatures(table, data) {
   const features = [];
+  const entries = new Map();
   for (const [id, obs] of Object.entries(data)) {
     const station = table[id];
     if (!station?.lat || !station?.lon) continue;
     const lat = station.lat[0] + station.lat[1] / 60;
     const lon = station.lon[0] + station.lon[1] / 60;
     const value = (key) => amedasPick(obs, key);
+    entries.set(id, normalizeAmedasEntry(obs));
     features.push({
       type: "Feature",
       properties: {
+        code: id,
         nameJa: station.kjName ?? "",
         nameEn: station.enName ?? station.kjName ?? "",
         temp: value("temp"),
@@ -326,21 +273,7 @@ async function fetchAmedas() {
       geometry: { type: "Point", coordinates: [lon, lat] },
     });
   }
-  return { features, time: latestText.trim() };
-}
-
-// ---- 降水短時間予報（rasrf） ----
-async function fetchShortForecastFrames() {
-  const response = await fetch("https://www.jma.go.jp/bosai/jmatile/data/rasrf/targetTimes.json");
-  if (!response.ok) throw new Error(`rasrf ${response.status}`);
-  const times = await response.json();
-  return times
-    .filter((item) => item.elements?.includes("rasrf"))
-    .sort((a, b) => a.validtime.localeCompare(b.validtime))
-    .map((item) => ({
-      validtime: item.validtime,
-      url: `https://www.jma.go.jp/bosai/jmatile/data/rasrf/${item.basetime}/${item.member}/${item.validtime}/surf/rasrf/{z}/{x}/{y}.png`,
-    }));
+  return { features, entries };
 }
 
 // ---- 全球レーダー（RainViewer） ----
@@ -372,6 +305,292 @@ function removeLayerAndSource(map, layerId, sourceId) {
   if (map.getSource(sourceId)) map.removeSource(sourceId);
 }
 
+// 地図スタイルに glyphs（フォント配信）が無いため symbol の文字は描けない。
+// 外部フォント配信に依存せず、アメダスの数値ラベルと風矢印は canvas で
+// 画像に焼いて登録する。地図が未登録の画像idを要求した時点で生成する
+// （styleimagemissing）ので、実際に表示される値の分だけ作られる。
+const LABEL_IMAGE_PREFIX = "mqw-label|";
+const ARROW_IMAGE_PREFIX = "mqw-arrow|";
+const LABEL_SCALE = 2; // 高解像度端末用に2倍で焼く
+
+function addLabelImage(map, id) {
+  const [, label, color] = id.split("|");
+  if (!label || !color || map.hasImage(id)) return;
+  const fontPx = 11 * LABEL_SCALE;
+  const font = `600 ${fontPx}px "Inter Variable", Inter, system-ui, sans-serif`;
+  const probe = document.createElement("canvas").getContext("2d");
+  probe.font = font;
+  const pad = 4 * LABEL_SCALE;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(probe.measureText(label).width) + pad * 2;
+  canvas.height = fontPx + pad * 2;
+  const ctx = canvas.getContext("2d");
+  ctx.font = font;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = 3 * LABEL_SCALE;
+  ctx.strokeStyle = "rgba(128,128,128,0.65)";
+  ctx.strokeText(label, canvas.width / 2, canvas.height / 2);
+  ctx.fillStyle = color;
+  ctx.fillText(label, canvas.width / 2, canvas.height / 2);
+  map.addImage(id, ctx.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: LABEL_SCALE });
+}
+
+function addArrowImage(map, id) {
+  const [, color] = id.split("|");
+  if (!color || map.hasImage(id)) return;
+  const size = 15 * LABEL_SCALE;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  ctx.translate(size / 2, size / 2);
+  // 上向き（北向き）の三角。icon-rotate で風の吹いていく向きへ回す
+  ctx.beginPath();
+  ctx.moveTo(0, -size * 0.42);
+  ctx.lineTo(size * 0.3, size * 0.34);
+  ctx.lineTo(0, size * 0.16);
+  ctx.lineTo(-size * 0.3, size * 0.34);
+  ctx.closePath();
+  ctx.lineJoin = "round";
+  ctx.lineWidth = 1.4 * LABEL_SCALE;
+  ctx.strokeStyle = "rgba(128,128,128,0.65)";
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.fill();
+  map.addImage(id, ctx.getImageData(0, 0, size, size), { pixelRatio: LABEL_SCALE });
+}
+
+function registerLabelImages(map) {
+  map.on("styleimagemissing", (event) => {
+    if (event.id.startsWith(LABEL_IMAGE_PREFIX)) addLabelImage(map, event.id);
+    else if (event.id.startsWith(ARROW_IMAGE_PREFIX)) addArrowImage(map, event.id);
+  });
+}
+
+// 表示しなくなったラベル画像を落とす（時刻を巻き戻すたびに溜めない）。
+function pruneLabelImages(map, neededIds) {
+  for (const id of map.listImages()) {
+    if ((id.startsWith(LABEL_IMAGE_PREFIX) || id.startsWith(ARROW_IMAGE_PREFIX))
+      && !neededIds.has(id)) {
+      map.removeImage(id);
+    }
+  }
+}
+
+// 分布予報（降水量・天気分布）のコマ取得。表示中だけ取得し、定期的に
+// 取り直す。取り直しでは選択中の時刻を保ち、要素切替では現在に最も
+// 近いコマへ戻す。
+function useDistFrames({ on, modeId, fetcher, refreshMs }) {
+  const [frames, setFrames] = useState([]);
+  const [index, setIndex] = useState(0);
+  const [state, setState] = useState("idle"); // idle|loading|ok|failed
+  const framesRef = useRef([]);
+  const indexRef = useRef(0);
+  framesRef.current = frames;
+  indexRef.current = index;
+  useEffect(() => {
+    if (!on) {
+      setState("idle");
+      return undefined;
+    }
+    let alive = true;
+    let first = true;
+    // 要素切替で前の要素のコマを新しい凡例の下に残さない
+    setFrames([]);
+    setIndex(0);
+    const load = () => {
+      if (first) setState("loading");
+      fetcher(modeId)
+        .then((next) => {
+          if (!alive) return;
+          const current = framesRef.current[indexRef.current];
+          const kept = first ? -1 : next.findIndex((frame) => frame.validtime === current?.validtime);
+          setFrames(next);
+          setIndex(kept >= 0 ? kept : Math.max(0, nearestFrameIndex(next)));
+          setState(next.length ? "ok" : "failed");
+          first = false;
+        })
+        .catch(() => {
+          if (alive && framesRef.current.length === 0) setState("failed");
+        });
+    };
+    load();
+    const timer = setInterval(load, refreshMs);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [on, modeId, fetcher, refreshMs]);
+  return { frames, index, setIndex, state };
+}
+
+// 時刻スライダーの再生。表示中（active）だけ刻み、非表示・レイヤーオフで
+// 止める。末尾の次は先頭へ戻るループ再生で、取得は既存のフレーム
+// バッファ（表示中＋次コマ）の範囲に収める。
+function useFramePlayback({ playing, setPlaying, active, length, setIndex, speed }) {
+  useEffect(() => {
+    if (!active && playing) setPlaying(false);
+  }, [active, playing, setPlaying]);
+  useEffect(() => {
+    if (!playing || !active || length < 2) return undefined;
+    const id = setInterval(() => {
+      setIndex((prev) => advanceFrameIndex(prev, length));
+    }, playIntervalMs(speed));
+    return () => clearInterval(id);
+  }, [playing, active, length, setIndex, speed]);
+}
+
+// 再生/一時停止＋速度切替つきの時刻スライダー。nowIndex の目盛りだけ
+// 目立たせる（実況と予測の境目、または現在に最も近いコマ）。
+function FrameSlider({ t, length, index, onChange, playing, onTogglePlay, speed, onCycleSpeed, nowIndex, ariaLabel }) {
+  const { tokens } = useContext(ThemeContext);
+  if (length < 1) return null;
+  return (
+    <div className="map-frame-slider">
+      <button
+        type="button"
+        className="map-play-button"
+        aria-label={playing ? t.map.pause : t.map.play}
+        aria-pressed={playing}
+        disabled={length < 2}
+        style={{ color: tokens.text, borderColor: tokens.cardBorder, background: tokens.cardBackground }}
+        onClick={onTogglePlay}
+      >
+        {playing ? (
+          <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true">
+            <rect x="5" y="4" width="5" height="16" rx="1.2" />
+            <rect x="14" y="4" width="5" height="16" rx="1.2" />
+          </svg>
+        ) : (
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">
+            <path d="M6 4.2c0-1 1.1-1.7 2-1.1l12 7.8c.8.5.8 1.7 0 2.2l-12 7.8c-.9.6-2-.1-2-1.1z" />
+          </svg>
+        )}
+      </button>
+      <div className="map-frame-track">
+        <input
+          type="range"
+          min={0}
+          max={length - 1}
+          step={1}
+          value={index ?? 0}
+          onChange={(event) => onChange(Number(event.target.value))}
+          aria-label={ariaLabel}
+        />
+        <div className="map-frame-ticks" aria-hidden="true">
+          {Array.from({ length }, (_, i) => (
+            <span
+              key={i}
+              className={i === nowIndex ? "is-now" : undefined}
+              style={{ left: `${length > 1 ? (i / (length - 1)) * 100 : 0}%` }}
+            />
+          ))}
+        </div>
+      </div>
+      <button
+        type="button"
+        className="map-speed-button"
+        aria-label={`${t.map.playSpeed} ${speed}×`}
+        style={{ color: tokens.textSecondary, borderColor: tokens.cardBorder }}
+        onClick={onCycleSpeed}
+      >
+        {speed}×
+      </button>
+    </div>
+  );
+}
+
+// 降水の色スケール。区分の下限値を各色の左端に揃える。区分は
+// レーダー（mm/h）と降水量予報（積算時間ごと）で違う。
+function RainLegendBar({ schemeId, bounds = RAIN_BOUNDS }) {
+  const { tokens } = useContext(ThemeContext);
+  const colors = rainLegendColors(schemeId);
+  return (
+    <div className="map-rain-legend" aria-hidden="true">
+      <div className="map-rain-legend-bar">
+        {colors.map((rgb, i) => (
+          <span key={i} style={{ background: rgbCss(rgb) }} />
+        ))}
+      </div>
+      <div className="map-rain-legend-labels" style={{ color: tokens.textSecondary }}>
+        {bounds.map((bound, i) => (
+          <span key={i}>{bound}</span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// 気温分布の色スケール（℃）。区分の下限を各色の左端に揃える。
+function TempLegendBar() {
+  const { tokens } = useContext(ThemeContext);
+  return (
+    <div className="map-rain-legend" aria-hidden="true">
+      <div className="map-rain-legend-bar">
+        {TEMP_LEGEND_COLORS.map((rgb, i) => (
+          <span key={i} style={{ background: rgbCss(rgb) }} />
+        ))}
+      </div>
+      <div className="map-rain-legend-labels map-temp-legend-labels" style={{ color: tokens.textSecondary }}>
+        {TEMP_LEGEND_BOUNDS.map((bound, i) => (
+          <span key={i}>{bound}</span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// 天気5分類の色見本。雪は白に近いため枠線で輪郭を出す。
+function WeatherCategoryLegend({ t }) {
+  const { tokens } = useContext(ThemeContext);
+  return (
+    <span className="map-warning-legend">
+      {WEATHER_CATEGORIES.map((category) => (
+        <span key={category.id} className="map-warning-legend-item">
+          <span
+            className="map-warning-legend-swatch"
+            style={{ background: category.color, borderColor: tokens.cardBorder }}
+          />
+          {t.map.weatherCategories[category.id]}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+// 分布予報のコマ時刻。翌日まで及ぶため日付も出す。
+function frameDateTimeLabel(frame, locale) {
+  const ms = validtimeMs(frame.validtime);
+  if (ms == null) return "";
+  return new Date(ms).toLocaleString(locale === "ja" ? "ja-JP" : "en-GB", {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+// 連続量（アメダス各要素）の色スケール。既存の色定義の勾配をそのまま出す。
+function GradientLegendBar({ stops, unit }) {
+  const { tokens } = useContext(ThemeContext);
+  const min = stops[0][0];
+  const max = stops[stops.length - 1][0];
+  const gradient = stops
+    .map(([value, color]) => `${color} ${max > min ? ((value - min) / (max - min)) * 100 : 0}%`)
+    .join(", ");
+  return (
+    <div className="map-gradient-legend" aria-hidden="true">
+      <div className="map-gradient-legend-bar" style={{ background: `linear-gradient(to right, ${gradient})` }} />
+      <div className="map-gradient-legend-labels" style={{ color: tokens.textSecondary }}>
+        <span>{min}{unit}</span>
+        <span>{max}{unit}</span>
+      </div>
+    </div>
+  );
+}
+
 export default function MapTab({ t, settings, locationActions, visible = true }) {
   const { tokens, mode } = useContext(ThemeContext);
   const surface = useGlassSurface({ blur: 16 });
@@ -385,26 +604,53 @@ export default function MapTab({ t, settings, locationActions, visible = true })
   const [riskOn, setRiskOn] = useState(false);
   const [riskElement, setRiskElement] = useState("land");
   const [riskState, setRiskState] = useState("idle");
+  const [riskTime, setRiskTime] = useState("");
   const [typhoonOn, setTyphoonOn] = useState(false);
-  const [typhoonState, setTyphoonState] = useState("idle");
-  const [typhoonNames, setTyphoonNames] = useState([]);
+  const [typhoonState, setTyphoonState] = useState("idle"); // idle|loading|ok|none|failed
+  const [typhoons, setTyphoons] = useState([]);
+  const [selectedTyphoonId, setSelectedTyphoonId] = useState(null);
   const [himawariOn, setHimawariOn] = useState(false);
   const [himawariType, setHimawariType] = useState("infrared");
   const [himawariState, setHimawariState] = useState("idle");
   const [himawariTime, setHimawariTime] = useState("");
   const [amedasOn, setAmedasOn] = useState(false);
   const [amedasElement, setAmedasElement] = useState("temp");
-  const [amedasState, setAmedasState] = useState("idle");
-  const [amedasTime, setAmedasTime] = useState("");
+  const [amedasState, setAmedasState] = useState("idle"); // idle|loading|ok|failed
+  const [amedasLatestMs, setAmedasLatestMs] = useState(null);
+  const [amedasTimeMs, setAmedasTimeMs] = useState(null); // 選択中の観測時刻
+  const [amedasShownMs, setAmedasShownMs] = useState(null); // 地図に表示中のコマ時刻
+  const [amedasPendingIndex, setAmedasPendingIndex] = useState(null); // スライダー操作中
+  const [amedasSelected, setAmedasSelected] = useState(null); // 詳細表示中の観測点
+  const [amedasDetailEntry, setAmedasDetailEntry] = useState(null);
+  const amedasEntriesRef = useRef(new Map());
+  const amedasSelectedRef = useRef(null);
+  const amedasSliderTimerRef = useRef(null);
+  const amedasLatestRef = useRef(null);
   const [failed, setFailed] = useState(false);
   const [warningOn, setWarningOn] = useState(false);
-  const [warningState, setWarningState] = useState("idle");
-  const [shortOn, setShortOn] = useState(false);
-  const [shortFrames, setShortFrames] = useState([]);
-  const [shortIndex, setShortIndex] = useState(0);
-  const [shortState, setShortState] = useState("idle");
+  const [warningState, setWarningState] = useState("idle"); // idle|loading|ok|failed
+  const [warningAreasList, setWarningAreasList] = useState([]);
+  const [warningStale, setWarningStale] = useState(false);
+  const [selectedWarningCode, setSelectedWarningCode] = useState(null);
+  const warningFlyTokenRef = useRef(0);
+  const warningLoadedRef = useRef(false);
+  const [precipOn, setPrecipOn] = useState(false);
+  const [precipMode, setPrecipMode] = useState("precip1h");
+  const precip = useDistFrames({
+    on: precipOn, modeId: precipMode, fetcher: fetchPrecipFrames, refreshMs: 10 * 60 * 1000,
+  });
+  const [wdistOn, setWdistOn] = useState(false);
+  const [wdistMode, setWdistMode] = useState("weather");
+  const wdist = useDistFrames({
+    on: wdistOn, modeId: wdistMode, fetcher: fetchWdistFrames, refreshMs: 30 * 60 * 1000,
+  });
   const [globalOn, setGlobalOn] = useState(false);
   const [globalState, setGlobalState] = useState("idle");
+  const [rainScheme, setRainScheme] = useState(() => storedSettings.rainColorScheme.load());
+  const [radarPlaying, setRadarPlaying] = useState(false);
+  const [precipPlaying, setPrecipPlaying] = useState(false);
+  const [wdistPlaying, setWdistPlaying] = useState(false);
+  const [playSpeed, setPlaySpeed] = useState(1);
   const [sheetHeight, setSheetHeight] = useState(null);
   const [mapFailed, setMapFailed] = useState(false);
   const [mapAttempt, setMapAttempt] = useState(0);
@@ -413,6 +659,168 @@ export default function MapTab({ t, settings, locationActions, visible = true })
     locationActions.locations.find((item) => item.id === locationActions.selectedId) ??
     locationActions.locations[0] ??
     null;
+
+  // 再生は地図タブ表示中だけ。タブ離脱・画面非表示で止める。
+  useFramePlayback({
+    playing: radarPlaying, setPlaying: setRadarPlaying,
+    active: visible && radarOn, length: frames.length, setIndex: setFrameIndex, speed: playSpeed,
+  });
+  useFramePlayback({
+    playing: precipPlaying, setPlaying: setPrecipPlaying,
+    active: visible && precipOn, length: precip.frames.length, setIndex: precip.setIndex, speed: playSpeed,
+  });
+  useFramePlayback({
+    playing: wdistPlaying, setPlaying: setWdistPlaying,
+    active: visible && wdistOn, length: wdist.frames.length, setIndex: wdist.setIndex, speed: playSpeed,
+  });
+  useEffect(() => {
+    if (!visible) {
+      setRadarPlaying(false);
+      setPrecipPlaying(false);
+      setWdistPlaying(false);
+    }
+  }, [visible]);
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) {
+        setRadarPlaying(false);
+        setPrecipPlaying(false);
+        setWdistPlaying(false);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
+
+  // 同時に再生するのは1つだけ（取得が重ならないようにする）。
+  // 末尾で再生を押したら先頭から始める。
+  const toggleRadarPlay = () => {
+    if (radarPlaying) {
+      setRadarPlaying(false);
+      return;
+    }
+    setPrecipPlaying(false);
+    setWdistPlaying(false);
+    if (frameIndex != null && frameIndex >= frames.length - 1) setFrameIndex(0);
+    setRadarPlaying(true);
+  };
+  const togglePrecipPlay = () => {
+    if (precipPlaying) {
+      setPrecipPlaying(false);
+      return;
+    }
+    setRadarPlaying(false);
+    setWdistPlaying(false);
+    if (precip.index >= precip.frames.length - 1) precip.setIndex(0);
+    setPrecipPlaying(true);
+  };
+  const toggleWdistPlay = () => {
+    if (wdistPlaying) {
+      setWdistPlaying(false);
+      return;
+    }
+    setRadarPlaying(false);
+    setPrecipPlaying(false);
+    if (wdist.index >= wdist.frames.length - 1) wdist.setIndex(0);
+    setWdistPlaying(true);
+  };
+  const cyclePlaySpeed = () => setPlaySpeed((prev) => nextPlaySpeed(prev));
+  const changeRainScheme = (schemeId) => {
+    setRainScheme(schemeId);
+    storedSettings.rainColorScheme.save(schemeId);
+  };
+  // 台風一覧タップ: 選択して、強風域（無ければ暴風域）が収まる範囲へ寄せる。
+  // 半径が無い弱い熱帯低気圧等は中心へ通常の移動にフォールバックする。
+  const selectTyphoon = (item) => {
+    setSelectedTyphoonId(item.id);
+    const map = mapRef.current;
+    if (!map) return;
+    if (item.areaRadiusKm) {
+      const latDelta = item.areaRadiusKm / 111.32;
+      const lonDelta = item.areaRadiusKm
+        / (111.32 * Math.max(0.1, Math.cos((item.areaLat * Math.PI) / 180)));
+      focusMapBounds(
+        map,
+        [[item.areaLon - lonDelta, item.areaLat - latDelta],
+          [item.areaLon + lonDelta, item.areaLat + latDelta]],
+        { maxZoom: 9, duration: 800 },
+      );
+    } else {
+      focusMapPoint(map, [item.lon, item.lat], { zoom: 6, duration: 800 });
+    }
+  };
+
+  // 警報区域一覧タップ: 市区町村の形は cities.pmtiles の feature から取る
+  // （全国GeoJSONは常駐させない）。読込済みタイルにあればその範囲へ寄せ、
+  // 無ければまず都道府県の範囲へ移動してタイルを読ませてから寄せ直す。
+  // それでも取れなければ一段引いて再試行する（最大2回）。
+  const selectWarningArea = (area) => {
+    setSelectedWarningCode(area.code);
+    const map = mapRef.current;
+    if (!map) return;
+    const token = ++warningFlyTokenRef.current;
+    const loadedBbox = () => {
+      if (!map.getSource("warning-areas")) return null;
+      let features;
+      try {
+        features = map.querySourceFeatures("warning-areas", {
+          sourceLayer: "cities",
+          filter: ["==", ["get", "code"], area.code],
+        });
+      } catch {
+        return null;
+      }
+      let minLon = Infinity;
+      let minLat = Infinity;
+      let maxLon = -Infinity;
+      let maxLat = -Infinity;
+      const visit = (coords) => {
+        if (typeof coords[0] === "number") {
+          minLon = Math.min(minLon, coords[0]);
+          maxLon = Math.max(maxLon, coords[0]);
+          minLat = Math.min(minLat, coords[1]);
+          maxLat = Math.max(maxLat, coords[1]);
+        } else {
+          for (const child of coords) visit(child);
+        }
+      };
+      for (const feature of features) {
+        if (feature.geometry?.coordinates) visit(feature.geometry.coordinates);
+      }
+      return Number.isFinite(minLon) ? [minLon, minLat, maxLon, maxLat] : null;
+    };
+    const fitToBbox = (bbox) => {
+      // 小さな区域でも潰れないよう最小の広がりを持たせる
+      const padLon = Math.max(0, 0.02 - (bbox[2] - bbox[0])) / 2;
+      const padLat = Math.max(0, 0.02 - (bbox[3] - bbox[1])) / 2;
+      focusMapBounds(
+        map,
+        [[bbox[0] - padLon, bbox[1] - padLat], [bbox[2] + padLon, bbox[3] + padLat]],
+        { maxZoom: 10.5, duration: 800 },
+      );
+    };
+    const bbox = loadedBbox();
+    if (bbox) {
+      fitToBbox(bbox);
+      return;
+    }
+    const pref = prefectureForCityCode(area.code);
+    if (!pref) return;
+    const attempt = (zoom, retriesLeft) => {
+      if (token !== warningFlyTokenRef.current) return;
+      const onDragStart = () => { warningFlyTokenRef.current += 1; };
+      map.once("dragstart", onDragStart);
+      map.once("idle", () => {
+        map.off("dragstart", onDragStart);
+        if (token !== warningFlyTokenRef.current) return;
+        const found = loadedBbox();
+        if (found) fitToBbox(found);
+        else if (retriesLeft > 0) attempt(Math.max(3, zoom - 1.2), retriesLeft - 1);
+      });
+      focusMapPoint(map, [pref.longitude, pref.latitude], { zoom, duration: 700 });
+    };
+    attempt(pref.officeCount > 1 ? 5.5 : 6.5, 2);
+  };
 
   useEffect(() => {
     let alive = true;
@@ -507,6 +915,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
       },
         center: location ? [location.longitude, location.latitude] : [138.25, 37.5],
         zoom: location ? 8 : 5,
+        maxZoom: normalizeMapMaxZoom(settings?.mapMaxZoom),
         attributionControl: false,
         // 高解像度端末で描画バッファが膨らまないよう上限を付ける
         pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
@@ -523,6 +932,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
       setMapFailed(true);
     };
     canvas.addEventListener("webglcontextlost", onContextLost);
+    registerLabelImages(map);
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     mapRef.current = map;
     if (location) {
@@ -559,16 +969,26 @@ export default function MapTab({ t, settings, locationActions, visible = true })
     if (!map) return;
     const apply = () => {
       if (!map.getLayer("sea")) return;
-      const dark = mode === "dark";
-      map.setPaintProperty("sea", "background-color", settings?.seaColor ?? (dark ? "#10141a" : "#e8edf1"));
-      map.setPaintProperty("world-fill", "fill-color", dark ? "#1d232a" : "#ffffff");
-      map.setPaintProperty("pref-fill", "fill-color", dark ? "#1d232a" : "#ffffff");
-      map.setPaintProperty("world-line", "line-color", dark ? "#ffffff" : "#a7b4bf");
-      map.setPaintProperty("pref-line", "line-color", dark ? "#ffffff" : "#93a5b3");
+      const colors = resolveMapColors(mode, settings ?? {});
+      map.setPaintProperty("sea", "background-color", colors.sea);
+      map.setPaintProperty("world-fill", "fill-color", colors.land);
+      map.setPaintProperty("pref-fill", "fill-color", colors.land);
+      map.setPaintProperty("world-line", "line-color", colors.worldBoundary);
+      map.setPaintProperty("pref-line", "line-color", colors.boundary);
     };
     if (map.isStyleLoaded()) apply();
     else map.once("load", apply);
-  }, [mode, settings?.seaColor]);
+  }, [mode, settings?.seaColor, settings?.landColor, settings?.boundaryColor, mapAttempt]);
+
+  // 拡大上限の変更を既存の地図へ即時反映する。現在のズームが上限を
+  // 超えていたら上限まで引く。
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const maxZoom = normalizeMapMaxZoom(settings?.mapMaxZoom);
+    map.setMaxZoom(maxZoom);
+    if (map.getZoom() > maxZoom) map.easeTo({ zoom: maxZoom, duration: 300 });
+  }, [settings?.mapMaxZoom, mapAttempt]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -597,13 +1017,18 @@ export default function MapTab({ t, settings, locationActions, visible = true })
         radarRef.current.show(null);
         return;
       }
-      const next = frames[frameIndex + 1];
-      radarRef.current.show(tileUrl(frames[frameIndex]), next ? tileUrl(next) : null);
+      // 再生中は末尾の次（先頭コマ）も先読み対象にする。バッファは
+      // 表示中＋次コマの2枚までという上限はそのまま。
+      const next = frames[frameIndex + 1] ?? (radarPlaying ? frames[0] : null);
+      radarRef.current.show(
+        tileUrl(frames[frameIndex], rainScheme),
+        next && next !== frames[frameIndex] ? tileUrl(next, rainScheme) : null,
+      );
     };
     if (map.isStyleLoaded()) apply();
     else map.once("load", apply);
     return undefined;
-  }, [frames, frameIndex, radarOn]);
+  }, [frames, frameIndex, radarOn, rainScheme, radarPlaying]);
 
 
   useEffect(() => {
@@ -618,8 +1043,9 @@ export default function MapTab({ t, settings, locationActions, visible = true })
     }
     const load = () => {
       fetchRiskTileUrl(riskElement)
-        .then(({ url }) => {
+        .then(({ url, validtime }) => {
           if (!alive) return;
+          setRiskTime(validtime);
           const apply = () => {
             clear();
             map.addSource("risk", {
@@ -646,7 +1072,9 @@ export default function MapTab({ t, settings, locationActions, visible = true })
         });
     };
     load();
-    const timer = setInterval(load, 10 * 60 * 1000);
+    // 更新は10分ごとだが、URL中の member がコマの経過で付け替わり
+    // 古いURLは404になるため、時刻一覧は5分ごとに取り直す。
+    const timer = setInterval(load, 5 * 60 * 1000);
     return () => {
       alive = false;
       clearInterval(timer);
@@ -657,7 +1085,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
     const map = mapRef.current;
     if (!map) return undefined;
     let alive = true;
-    const ids = ["typhoon-circle", "typhoon-storm", "typhoon-past", "typhoon-track", "typhoon-point", "typhoon-center"];
+    const ids = ["typhoon-circle", "typhoon-gale", "typhoon-storm", "typhoon-past", "typhoon-track", "typhoon-point", "typhoon-center"];
     const clear = () => {
       for (const id of ids) if (map.getLayer(id)) map.removeLayer(id);
       if (map.getSource("typhoon")) map.removeSource("typhoon");
@@ -665,14 +1093,20 @@ export default function MapTab({ t, settings, locationActions, visible = true })
     if (!typhoonOn) {
       if (map.isStyleLoaded()) clear();
       setTyphoonState("idle");
+      setTyphoons([]);
+      setSelectedTyphoonId(null);
       return undefined;
     }
+    setTyphoonState((prev) => (prev === "ok" || prev === "none" ? prev : "loading"));
     const load = () => {
       fetchTyphoons()
-        .then(({ features, names }) => {
+        .then(({ features, list }) => {
           if (!alive) return;
-          setTyphoonNames(names);
-          setTyphoonState(names.length === 0 ? "none" : "ok");
+          setTyphoons(list);
+          setSelectedTyphoonId((prev) => (
+            list.some((item) => item.id === prev) ? prev : (list[0]?.id ?? null)
+          ));
+          setTyphoonState(list.length === 0 ? "none" : "ok");
           const apply = () => {
             clear();
             if (features.length === 0) return;
@@ -685,6 +1119,11 @@ export default function MapTab({ t, settings, locationActions, visible = true })
               id: "typhoon-circle", type: "fill", source: "typhoon",
               filter: ["==", ["get", "kind"], "circle"],
               paint: { "fill-color": "#f59e0b", "fill-opacity": 0.12 },
+            });
+            map.addLayer({
+              id: "typhoon-gale", type: "fill", source: "typhoon",
+              filter: ["==", ["get", "kind"], "gale"],
+              paint: { "fill-color": "#facc15", "fill-opacity": 0.18 },
             });
             map.addLayer({
               id: "typhoon-storm", type: "fill", source: "typhoon",
@@ -775,6 +1214,39 @@ export default function MapTab({ t, settings, locationActions, visible = true })
     };
   }, [himawariOn, himawariType]);
 
+  // アメダス: 最新時刻の取得（10分ごと）。最新を見ている間は追従し、
+  // 過去へ巻き戻している間は選択中の時刻を保つ。
+  useEffect(() => {
+    if (!amedasOn) return undefined;
+    let alive = true;
+    const loadLatest = () => {
+      fetchAmedasLatestMs()
+        .then((latestMs) => {
+          if (!alive) return;
+          const prevLatest = amedasLatestRef.current;
+          amedasLatestRef.current = latestMs;
+          setAmedasLatestMs(latestMs);
+          setAmedasTimeMs((prevTime) => (
+            prevTime == null || prevTime === prevLatest || prevTime < latestMs - 3 * 3600000
+              ? latestMs
+              : prevTime
+          ));
+        })
+        .catch(() => {
+          if (alive) setAmedasState((prev) => (prev === "ok" ? prev : "failed"));
+        });
+    };
+    loadLatest();
+    const timer = setInterval(loadLatest, 10 * 60 * 1000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [amedasOn]);
+
+  // アメダス: 選択中の時刻のコマを表示する。全国コマは大きいため取得は
+  // キャッシュ付き（data/amedas.js）で、要素切替では取り直さない。
+  // 取得に失敗したら前のコマを残したまま「未確認」と表示する。
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return undefined;
@@ -787,87 +1259,138 @@ export default function MapTab({ t, settings, locationActions, visible = true })
     if (!amedasOn) {
       if (map.isStyleLoaded()) clear();
       setAmedasState("idle");
+      setAmedasSelected(null);
+      amedasSelectedRef.current = null;
       return undefined;
     }
+    if (amedasTimeMs == null) return undefined;
     const def = AMEDAS_ELEMENT_DEFS[amedasElement];
     const colorExpr = ["interpolate", ["linear"], ["get", amedasElement],
       ...def.stops.flatMap(([v, c]) => [v, c])];
-    const load = () => {
-      fetchAmedas()
-        .then(({ features, time }) => {
-          if (!alive) return;
-          setAmedasTime(time);
-          setAmedasState("ok");
-          const apply = () => {
-            clear();
-            map.addSource("amedas", {
-              type: "geojson",
-              data: {
-                type: "FeatureCollection",
-                features: features.filter((feature) => feature.properties[amedasElement] != null),
-              },
-              attribution: "気象庁",
-            });
+    const effectiveMs = amedasEffectiveTimeMs(amedasElement, amedasTimeMs);
+    setAmedasState("loading");
+    Promise.all([loadAmedasTable(), fetchAmedasFrame(effectiveMs)])
+      .then(([table, data]) => {
+        if (!alive) return;
+        const { features, entries } = buildAmedasFeatures(table, data);
+        amedasEntriesRef.current = entries;
+        setAmedasShownMs(effectiveMs);
+        setAmedasState("ok");
+        if (amedasSelectedRef.current) {
+          setAmedasDetailEntry(entries.get(amedasSelectedRef.current.code) ?? null);
+        }
+        const shown = features
+          .filter((feature) => feature.properties[amedasElement] != null)
+          .map((feature) => ({
+            ...feature,
+            properties: {
+              ...feature.properties,
+              // 数値ラベルは画像として焼く（glyphs が無いため文字は描けない）
+              labelIconId: `${LABEL_IMAGE_PREFIX}${feature.properties[amedasElement].toFixed(def.decimals)}|${tokens.text}`,
+            },
+          }));
+        const apply = () => {
+          clear();
+          map.addSource("amedas", {
+            type: "geojson",
+            data: { type: "FeatureCollection", features: shown },
+            attribution: "気象庁",
+          });
+          map.addLayer({
+            id: "amedas",
+            type: "circle",
+            source: "amedas",
+            paint: {
+              "circle-radius": ["interpolate", ["linear"], ["zoom"], 5, 3, 9, 6, 12, 9],
+              "circle-color": colorExpr,
+              "circle-stroke-color": "rgba(255,255,255,0.85)",
+              "circle-stroke-width": 1,
+              "circle-opacity": 0.9,
+            },
+          });
+          map.addLayer({
+            id: "amedas-label", type: "symbol", source: "amedas", minzoom: 8,
+            layout: {
+              "icon-image": ["get", "labelIconId"],
+              "icon-offset": [0, 16], "icon-allow-overlap": true,
+            },
+          });
+          const neededImages = new Set(shown.map((feature) => feature.properties.labelIconId));
+          if (amedasElement === "wind") {
+            const arrowId = `${ARROW_IMAGE_PREFIX}${tokens.text}`;
+            neededImages.add(arrowId);
             map.addLayer({
-              id: "amedas",
-              type: "circle",
-              source: "amedas",
-              paint: {
-                "circle-radius": ["interpolate", ["linear"], ["zoom"], 5, 3, 9, 6, 12, 9],
-                "circle-color": colorExpr,
-                "circle-stroke-color": "rgba(255,255,255,0.85)",
-                "circle-stroke-width": 1,
-                "circle-opacity": 0.9,
-              },
-            });
-            map.addLayer({
-              id: "amedas-label", type: "symbol", source: "amedas", minzoom: 8,
+              id: "amedas-arrow", type: "symbol", source: "amedas",
+              filter: [">=", ["get", "rot"], 0],
               layout: {
-                "text-field": ["number-format", ["get", amedasElement], { "min-fraction-digits": def.decimals, "max-fraction-digits": def.decimals }],
-                "text-size": 11, "text-offset": [0, 1.1], "text-allow-overlap": true,
+                "icon-image": arrowId,
+                "icon-rotate": ["get", "rot"], "icon-rotation-alignment": "map",
+                "icon-allow-overlap": true,
               },
-              paint: { "text-color": tokens.text, "text-halo-color": "rgba(128,128,128,0.6)", "text-halo-width": 1 },
             });
-            if (amedasElement === "wind") {
-              map.addLayer({
-                id: "amedas-arrow", type: "symbol", source: "amedas",
-                filter: [">=", ["get", "rot"], 0],
-                layout: {
-                  "text-field": "▲", "text-size": 13,
-                  "text-rotate": ["get", "rot"], "text-rotation-alignment": "map",
-                  "text-allow-overlap": true,
-                },
-                paint: { "text-color": tokens.text, "text-halo-color": "rgba(128,128,128,0.6)", "text-halo-width": 1 },
-              });
-            }
-          };
-          if (map.isStyleLoaded()) apply();
-          else map.once("load", apply);
-        })
-        .catch(() => {
-          if (alive) setAmedasState("failed");
-        });
-    };
-    load();
-    const timer = setInterval(load, 10 * 60 * 1000);
-    const onClick = (event) => {
-      const features = map.queryRenderedFeatures(event.point, { layers: ["amedas"] });
-      const feature = features[0];
-      if (!feature) return;
-      const name = settings.locale === "ja" ? feature.properties.nameJa : feature.properties.nameEn;
-      const units = Object.fromEntries(Object.entries(AMEDAS_ELEMENT_DEFS).map(([k, d]) => [k, d.unit]));
-      new maplibregl.Popup({ closeButton: false })
-        .setLngLat(feature.geometry.coordinates)
-        .setText(`${name} ${feature.properties[amedasElement]}${units[amedasElement]}`)
-        .addTo(map);
-    };
-    map.on("click", onClick);
+          }
+          pruneLabelImages(map, neededImages);
+        };
+        // スタイル読み込み中は追加できない。'load' は一度きりのため、
+        // 追加できるまで styledata で再試行する（タイル取得失敗時も拾える）。
+        const tryApply = () => {
+          if (!alive) return;
+          try {
+            apply();
+          } catch {
+            map.once("styledata", tryApply);
+          }
+        };
+        tryApply();
+      })
+      .catch(() => {
+        if (alive) setAmedasState("failed");
+      });
     return () => {
       alive = false;
-      clearInterval(timer);
-      map.off("click", onClick);
     };
-  }, [amedasOn, amedasElement, settings.locale]);
+  }, [amedasOn, amedasElement, amedasTimeMs, tokens.text]);
+
+  // アメダス: 観測点クリックで詳細パネルを開く。
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !amedasOn) return undefined;
+    const onClick = (event) => {
+      if (!map.getLayer("amedas")) return;
+      // 点は小さいため、タップ位置の周囲12pxまで拾う
+      const { x, y } = event.point;
+      const feature = map.queryRenderedFeatures(
+        [[x - 12, y - 12], [x + 12, y + 12]], { layers: ["amedas"] },
+      )[0];
+      if (!feature) return;
+      const station = {
+        code: feature.properties.code,
+        nameJa: feature.properties.nameJa,
+        nameEn: feature.properties.nameEn,
+      };
+      amedasSelectedRef.current = station;
+      setAmedasSelected(station);
+      setAmedasDetailEntry(amedasEntriesRef.current.get(station.code) ?? null);
+    };
+    map.on("click", onClick);
+    return () => map.off("click", onClick);
+  }, [amedasOn]);
+
+  // スライダーは操作が落ち着いてから取得する（全国コマを連続取得しない）。
+  const amedasFrames = buildAmedasFrames(amedasLatestMs);
+  const amedasSliderIndex = amedasPendingIndex
+    ?? (amedasTimeMs != null && amedasFrames.length > 0
+      ? Math.min(amedasFrames.length - 1, Math.max(0,
+        Math.round((amedasTimeMs - amedasFrames[0]) / (10 * 60 * 1000))))
+      : amedasFrames.length - 1);
+  const changeAmedasFrame = (index) => {
+    setAmedasPendingIndex(index);
+    if (amedasSliderTimerRef.current) clearTimeout(amedasSliderTimerRef.current);
+    amedasSliderTimerRef.current = setTimeout(() => {
+      setAmedasPendingIndex(null);
+      setAmedasTimeMs(amedasFrames[index] ?? null);
+    }, 300);
+  };
 
 
   // 警報区域（市区町村の面塗り、feature-state で色分け）
@@ -881,13 +1404,21 @@ export default function MapTab({ t, settings, locationActions, visible = true })
     };
     if (!warningOn) {
       if (map.isStyleLoaded()) clear();
+      warningFlyTokenRef.current += 1;
+      warningLoadedRef.current = false;
       setWarningState("idle");
+      setSelectedWarningCode(null);
       return undefined;
     }
     const load = () => {
-      fetchWarningAreaLevels()
-        .then((levels) => {
+      // 面塗りのレベルと区域一覧は同じ1回の取得から作る
+      setWarningState((prev) => (prev === "ok" ? prev : "loading"));
+      fetchWarningAreas()
+        .then(({ areas, levels }) => {
           if (!alive) return;
+          warningLoadedRef.current = true;
+          setWarningAreasList(areas);
+          setWarningStale(false);
           setWarningState("ok");
           const apply = () => {
             if (!map.getSource("warning-areas")) {
@@ -921,55 +1452,64 @@ export default function MapTab({ t, settings, locationActions, visible = true })
           if (map.isStyleLoaded()) apply();
           else map.once("load", apply);
         })
-        .catch(() => { if (alive) setWarningState("failed"); });
+        .catch(() => {
+          if (!alive) return;
+          // 更新失敗時は古い一覧・面塗りを残して「古いデータ」と明示する。
+          // 初回から失敗したときだけ取得失敗（未確認）として分ける。
+          if (warningLoadedRef.current) setWarningStale(true);
+          else setWarningState("failed");
+        });
     };
     load();
     const timer = setInterval(load, 5 * 60 * 1000);
     return () => { alive = false; clearInterval(timer); };
   }, [warningOn]);
 
-  // 降水短時間予報
+  // 降水量予報（1時間・3時間・24時間積算）。配色はレーダーと共通で、
+  // 代替配色の変換も同じ経路を通す。
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return undefined;
-    let alive = true;
-    const clear = () => removeLayerAndSource(map, "short-forecast", "short-forecast");
-    if (!shortOn) {
-      if (map.isStyleLoaded()) clear();
-      setShortState("idle");
-      return undefined;
-    }
-    fetchShortForecastFrames()
-      .then((frames) => {
-        if (!alive) return;
-        setShortFrames(frames);
-        setShortIndex(0);
-        setShortState(frames.length ? "ok" : "failed");
-      })
-      .catch(() => { if (alive) setShortState("failed"); });
-    return () => { alive = false; };
-  }, [shortOn]);
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !shortOn) return undefined;
-    const frame = shortFrames[shortIndex];
-    if (!frame) return undefined;
+    const frame = precipOn ? precip.frames[precip.index] : null;
     const apply = () => {
-      removeLayerAndSource(map, "short-forecast", "short-forecast");
-      map.addSource("short-forecast", {
-        type: "raster", tiles: [frame.url], tileSize: 128, maxzoom: 10,
+      removeLayerAndSource(map, "precip-forecast", "precip-forecast");
+      if (!frame) return;
+      map.addSource("precip-forecast", {
+        type: "raster", tiles: [rainTileUrl(frame.url, rainScheme)], tileSize: 128, maxzoom: 10,
         bounds: RADAR_BOUNDS, attribution: "気象庁",
       });
       map.addLayer({
-        id: "short-forecast", type: "raster", source: "short-forecast",
+        id: "precip-forecast", type: "raster", source: "precip-forecast",
         paint: { "raster-opacity": 0.72, "raster-fade-duration": 0, "raster-resampling": "nearest" },
       });
     };
     if (map.isStyleLoaded()) apply();
     else map.once("load", apply);
     return undefined;
-  }, [shortOn, shortFrames, shortIndex]);
+  }, [precipOn, precip.frames, precip.index, rainScheme, mapAttempt]);
+
+  // 天気分布予報（天気5分類・気温分布）。5kmメッシュのため拡大時は
+  // nearest で格子の輪郭を保つ。
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return undefined;
+    const frame = wdistOn ? wdist.frames[wdist.index] : null;
+    const apply = () => {
+      removeLayerAndSource(map, "wdist", "wdist");
+      if (!frame) return;
+      map.addSource("wdist", {
+        type: "raster", tiles: [frame.url], tileSize: 128, maxzoom: 10,
+        bounds: RADAR_BOUNDS, attribution: "気象庁",
+      });
+      map.addLayer({
+        id: "wdist", type: "raster", source: "wdist",
+        paint: { "raster-opacity": 0.72, "raster-fade-duration": 0, "raster-resampling": "nearest" },
+      });
+    };
+    if (map.isStyleLoaded()) apply();
+    else map.once("load", apply);
+    return undefined;
+  }, [wdistOn, wdist.frames, wdist.index, mapAttempt]);
 
   // 全球レーダー（RainViewer）
   useEffect(() => {
@@ -1013,6 +1553,16 @@ export default function MapTab({ t, settings, locationActions, visible = true })
   }, [globalOn]);
 
   const frame = frameIndex != null ? frames[frameIndex] : null;
+  // 目盛りで目立たせる「現在」: レーダーは最後の実況コマ、
+  // 分布予報は現在時刻に最も近いコマ。
+  const firstForecastIndex = frames.findIndex((item) => item.kind === "forecast");
+  const radarNowIndex = frames.length === 0
+    ? -1
+    : firstForecastIndex === -1 ? frames.length - 1 : Math.max(0, firstForecastIndex - 1);
+  const precipNowIndex = nearestFrameIndex(precip.frames);
+  const wdistNowIndex = nearestFrameIndex(wdist.frames);
+  const precipFrame = precip.frames[precip.index] ?? null;
+  const wdistFrame = wdist.frames[wdist.index] ?? null;
 
   return (
     <section className="map-page">
@@ -1037,6 +1587,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
       )}
       <div
         className="map-panel"
+        data-map-occluder="bottom"
         style={{
           maxHeight: sheetHeight ? `${sheetHeight}px` : "62dvh",
           background: surface.background,
@@ -1090,15 +1641,52 @@ export default function MapTab({ t, settings, locationActions, visible = true })
           </button>
         </div>
         {frames.length > 0 && (
-          <input
-            type="range"
-            min={0}
-            max={frames.length - 1}
-            step={1}
-            value={frameIndex ?? 0}
-            onChange={(event) => setFrameIndex(Number(event.target.value))}
-            aria-label={t.map.radar}
+          <FrameSlider
+            t={t}
+            length={frames.length}
+            index={frameIndex ?? 0}
+            onChange={setFrameIndex}
+            playing={radarPlaying}
+            onTogglePlay={toggleRadarPlay}
+            speed={playSpeed}
+            onCycleSpeed={cyclePlaySpeed}
+            nowIndex={radarNowIndex}
+            ariaLabel={t.map.radar}
           />
+        )}
+        {(radarOn || precipOn) && (
+          <div className="map-rain-legend-block">
+            <div className="map-rain-legend-head">
+              <span style={{ color: tokens.textSecondary }}>
+                {precipOn
+                  ? `${t.map.precipAmount} ${PRECIP_MODES[precipMode].unit}`
+                  : `${t.map.rainIntensity} ${RAIN_UNIT}`}
+              </span>
+              <span className="map-rain-schemes">
+                {Object.keys(RAIN_COLOR_SCHEMES).map((schemeId) => (
+                  <button
+                    key={schemeId}
+                    type="button"
+                    className="map-toggle"
+                    aria-pressed={rainScheme === schemeId}
+                    style={{
+                      color: rainScheme === schemeId ? tokens.text : tokens.textSecondary,
+                      borderColor: tokens.cardBorder,
+                      background: rainScheme === schemeId ? tokens.cardBackground : "transparent",
+                      fontWeight: rainScheme === schemeId ? 600 : 400,
+                    }}
+                    onClick={() => changeRainScheme(schemeId)}
+                  >
+                    {t.map.rainSchemes[schemeId]}
+                  </button>
+                ))}
+              </span>
+            </div>
+            <RainLegendBar
+              schemeId={rainScheme}
+              bounds={precipOn ? PRECIP_MODES[precipMode].bounds : RAIN_BOUNDS}
+            />
+          </div>
         )}
         <div className="map-layers">
           {[
@@ -1107,7 +1695,8 @@ export default function MapTab({ t, settings, locationActions, visible = true })
             ["amedas", t.map.amedas, amedasOn, setAmedasOn],
             ["himawari", t.map.himawari, himawariOn, setHimawariOn],
             ["warning", t.map.warningFill, warningOn, setWarningOn],
-            ["short", t.map.shortForecast, shortOn, setShortOn],
+            ["precip", t.map.precipForecast, precipOn, setPrecipOn],
+            ["wdist", t.map.wdist, wdistOn, setWdistOn],
             ["global", t.map.globalRadar, globalOn, setGlobalOn],
           ].map(([key, label, on, setOn]) => (
             <button
@@ -1174,22 +1763,78 @@ export default function MapTab({ t, settings, locationActions, visible = true })
               {t.map.amedasElements[element]}
             </button>
           ))}
+          {precipOn && PRECIP_MODE_IDS.map((modeId) => (
+            <button
+              key={modeId}
+              type="button"
+              className="map-toggle"
+              aria-pressed={precipMode === modeId}
+              style={{
+                color: precipMode === modeId ? tokens.text : tokens.textSecondary,
+                borderColor: tokens.cardBorder,
+                fontWeight: precipMode === modeId ? 600 : 400,
+              }}
+              onClick={() => setPrecipMode(modeId)}
+            >
+              {t.map.precipModes[modeId]}
+            </button>
+          ))}
+          {wdistOn && WDIST_MODE_IDS.map((modeId) => (
+            <button
+              key={modeId}
+              type="button"
+              className="map-toggle"
+              aria-pressed={wdistMode === modeId}
+              style={{
+                color: wdistMode === modeId ? tokens.text : tokens.textSecondary,
+                borderColor: tokens.cardBorder,
+                fontWeight: wdistMode === modeId ? 600 : 400,
+              }}
+              onClick={() => setWdistMode(modeId)}
+            >
+              {t.map.wdistModes[modeId]}
+            </button>
+          ))}
         </div>
-        {(riskOn || typhoonOn || amedasOn || himawariOn || warningOn || shortOn || globalOn) && (
+        {(riskOn || typhoonOn || amedasOn || himawariOn || warningOn || precipOn || wdistOn || globalOn) && (
           <div className="map-legend" style={{ color: tokens.textSecondary }}>
             {riskOn && (
               <div>
-                {t.map.risk}: {riskState === "failed" ? t.map.layerUnconfirmed : t.map.riskLegend}
+                {t.map.risk}（{t.map.riskElements[riskElement]}）
+                {riskState === "failed"
+                  ? `: ${t.map.layerUnconfirmed}`
+                  : (
+                    <>
+                      {riskTime ? ` ${frameTimeLabel({ validtime: riskTime }, settings.locale)} · ` : ": "}
+                      <span className="map-warning-legend">
+                        {RISK_LEGEND_LEVELS.map((item) => (
+                          <span key={item.id} className="map-warning-legend-item">
+                            <span
+                              className="map-warning-legend-swatch"
+                              style={{ background: item.color, borderColor: tokens.cardBorder }}
+                            />
+                            {t.map.riskLegendLevels[item.id]}
+                          </span>
+                        ))}
+                      </span>
+                    </>
+                  )}
               </div>
             )}
             {typhoonOn && (
-              <div>
-                {t.map.typhoon}: {typhoonState === "failed"
-                  ? t.map.layerUnconfirmed
-                  : typhoonState === "none"
-                    ? t.map.typhoonNone
-                    : typhoonNames.join(" / ") || t.weather.loading}
-                {typhoonState === "ok" && ` · ${t.map.typhoonLegend}`}
+              <div style={{ marginTop: 4 }}>
+                <TyphoonPanel
+                  t={t}
+                  locale={settings.locale}
+                  colors={{ text: tokens.text, ink: tokens.ink }}
+                  typhoons={typhoons}
+                  state={typhoonState === "idle" ? "loading" : typhoonState}
+                  selectedId={selectedTyphoonId}
+                  onSelect={selectTyphoon}
+                />
+                {typhoonState === "ok" && (
+                  <div style={{ marginTop: 6 }}>{t.map.typhoonLegend}</div>
+                )}
               </div>
             )}
             {himawariOn && (
@@ -1202,15 +1847,70 @@ export default function MapTab({ t, settings, locationActions, visible = true })
               </div>
             )}
             {warningOn && (
-              <div>{t.map.warningFill}: {warningState === "failed" ? t.map.layerUnconfirmed : t.map.warningFillLegend}</div>
+              <div style={{ marginTop: 4 }}>
+                <WarningPanel
+                  t={t}
+                  locale={settings.locale}
+                  colors={{ text: tokens.text, ink: tokens.ink }}
+                  areas={warningAreasList}
+                  state={warningState === "idle" ? "loading" : warningState}
+                  stale={warningStale}
+                  selectedCode={selectedWarningCode}
+                  onSelect={selectWarningArea}
+                />
+              </div>
             )}
-            {shortOn && (
+            {precipOn && (
               <div>
-                {t.map.shortForecast}: {shortState === "failed" ? t.map.layerUnconfirmed
-                  : shortFrames[shortIndex] ? `${frameTimeLabel(shortFrames[shortIndex], settings.locale)} · ${t.map.shortForecastLegend}` : t.weather.loading}
-                {shortFrames.length > 1 && (
-                  <input type="range" min={0} max={shortFrames.length - 1} step={1} value={shortIndex}
-                    onChange={(event) => setShortIndex(Number(event.target.value))} aria-label={t.map.shortForecast} />
+                {t.map.precipForecast}（{t.map.precipModes[precipMode]}）: {precip.state === "failed"
+                  ? t.map.layerUnconfirmed
+                  : precipFrame
+                    ? `${frameDateTimeLabel(precipFrame, settings.locale)} · ${validtimeMs(precipFrame.validtime) > Date.now() ? t.map.forecast : t.map.observed}`
+                    : t.weather.loading}
+                {precip.frames.length > 1 && (
+                  <FrameSlider
+                    t={t}
+                    length={precip.frames.length}
+                    index={precip.index}
+                    onChange={precip.setIndex}
+                    playing={precipPlaying}
+                    onTogglePlay={togglePrecipPlay}
+                    speed={playSpeed}
+                    onCycleSpeed={cyclePlaySpeed}
+                    nowIndex={precipNowIndex}
+                    ariaLabel={t.map.precipForecast}
+                  />
+                )}
+              </div>
+            )}
+            {wdistOn && (
+              <div>
+                {t.map.wdist}（{t.map.wdistModes[wdistMode]}）: {wdist.state === "failed"
+                  ? t.map.layerUnconfirmed
+                  : wdistFrame
+                    ? `${frameDateTimeLabel(wdistFrame, settings.locale)} · ${t.map.wdistLegend[wdistMode]}`
+                    : t.weather.loading}
+                {wdist.state !== "failed" && (wdistMode === "temperature"
+                  ? (
+                    <div className="map-temp-legend-block">
+                      <span style={{ color: tokens.textSecondary }}>℃</span>
+                      <TempLegendBar />
+                    </div>
+                  )
+                  : <div><WeatherCategoryLegend t={t} /></div>)}
+                {wdist.frames.length > 1 && (
+                  <FrameSlider
+                    t={t}
+                    length={wdist.frames.length}
+                    index={wdist.index}
+                    onChange={wdist.setIndex}
+                    playing={wdistPlaying}
+                    onTogglePlay={toggleWdistPlay}
+                    speed={playSpeed}
+                    onCycleSpeed={cyclePlaySpeed}
+                    nowIndex={wdistNowIndex}
+                    ariaLabel={t.map.wdist}
+                  />
                 )}
               </div>
             )}
@@ -1224,9 +1924,43 @@ export default function MapTab({ t, settings, locationActions, visible = true })
               <div>
                 {t.map.amedas}: {amedasState === "failed"
                   ? t.map.layerUnconfirmed
-                  : amedasTime
-                    ? `${amedasTime.slice(11, 16)} · ${t.map.amedasLegend[amedasElement]}`
+                  : amedasShownMs != null
+                    ? `${amedasTimeLabel(amedasShownMs)} · ${t.map.amedasLegend[amedasElement]}`
                     : t.weather.loading}
+                {amedasState !== "failed" && (
+                  <GradientLegendBar
+                    stops={AMEDAS_ELEMENT_DEFS[amedasElement].stops}
+                    unit={AMEDAS_ELEMENT_DEFS[amedasElement].unit}
+                  />
+                )}
+                {amedasFrames.length > 0 && (
+                  <AmedasTimeSlider
+                    t={t}
+                    frames={amedasFrames}
+                    index={amedasSliderIndex}
+                    onChange={changeAmedasFrame}
+                    state={amedasState === "failed" ? "failed" : amedasState === "loading" ? "loading" : "ok"}
+                    note={amedasElement === "snow" ? t.amedas.snowHourly : null}
+                  />
+                )}
+                {amedasSelected && (
+                  <div style={{ marginTop: 12, color: tokens.text }}>
+                    <AmedasDetailPanel
+                      t={t}
+                      locale={settings.locale}
+                      settings={settings}
+                      colors={{ text: tokens.text, ink: tokens.ink }}
+                      station={amedasSelected}
+                      entry={amedasDetailEntry}
+                      timeMs={amedasShownMs}
+                      latestMs={amedasLatestMs}
+                      onClose={() => {
+                        amedasSelectedRef.current = null;
+                        setAmedasSelected(null);
+                      }}
+                    />
+                  </div>
+                )}
               </div>
             )}
           </div>

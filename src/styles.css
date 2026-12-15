@@ -113,6 +113,100 @@ button { font: inherit; }
   font-weight: 600;
 }
 
+/* 市区町村ピッカー。シートと初回登録パネルで共用するため色は currentColor 基準 */
+.municipality-picker { margin-bottom: 14px; }
+.municipality-picker-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.municipality-picker-back {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  padding: 4px 6px;
+  cursor: pointer;
+}
+.municipality-picker-title { font-size: 15px; font-weight: 700; }
+.municipality-picker-note { font-size: 13px; opacity: 0.75; }
+.municipality-picker-retry {
+  appearance: none;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 7px 16px;
+  cursor: pointer;
+}
+.municipality-picker-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 46dvh;
+  overflow-y: auto;
+}
+.municipality-picker-list li + li {
+  border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+}
+.municipality-picker-item {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  text-align: left;
+  padding: 11px 4px;
+  cursor: pointer;
+}
+.municipality-picker-item:disabled { opacity: 0.4; cursor: default; }
+.municipality-picker-sub { font-size: 12px; opacity: 0.6; }
+.municipality-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+}
+.municipality-picker-chip {
+  appearance: none;
+  border: 0;
+  border-radius: 12px;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  padding: 14px 0;
+  text-align: center;
+  cursor: pointer;
+}
+.municipality-picker-chip:disabled { opacity: 0.3; cursor: default; }
+.choose-municipality-button { width: 100%; margin-bottom: 10px; cursor: pointer; }
+.choose-municipality-button:disabled { opacity: 0.4; cursor: default; }
+.home-first-municipality {
+  appearance: none;
+  width: 100%;
+  margin-top: 10px;
+  padding: 13px 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
 .setting-row {
   display: flex;
   align-items: center;
@@ -297,6 +391,46 @@ button { font: inherit; }
 .map-attribution { font-size: 11px; text-align: right; }
 .map-layers { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .map-legend { font-size: 12px; line-height: 1.5; margin-top: 8px; }
+.map-frame-slider { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.map-play-button {
+  appearance: none; flex: none; width: 30px; height: 30px; border-radius: 999px;
+  border: 1px solid; display: flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.map-play-button:disabled { opacity: 0.45; cursor: default; }
+.map-speed-button {
+  appearance: none; flex: none; min-width: 40px; height: 30px; border-radius: 999px;
+  border: 1px solid; background: transparent; font-size: 12px; font-weight: 600;
+  font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.map-frame-track { flex: 1; min-width: 0; }
+.map-panel .map-frame-track input[type="range"] { margin: 2px 0 0; }
+.map-frame-ticks { position: relative; height: 8px; margin: 1px 7px 0; pointer-events: none; }
+.map-frame-ticks span {
+  position: absolute; top: 2px; width: 1px; height: 5px; border-radius: 1px;
+  transform: translateX(-50%); background: rgba(128, 140, 155, 0.45);
+}
+.map-frame-ticks span.is-now { top: 0; width: 2px; height: 8px; background: #0a84ff; }
+.map-rain-legend-block { margin-top: 8px; }
+.map-rain-legend-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+.map-rain-schemes { display: flex; gap: 6px; }
+.map-rain-schemes .map-toggle { padding: 3px 10px; font-size: 12px; }
+.map-rain-legend { margin-top: 5px; }
+.map-rain-legend-bar { display: flex; height: 9px; border-radius: 3px; overflow: hidden; }
+.map-rain-legend-bar span { flex: 1; }
+.map-rain-legend-labels { display: flex; font-size: 10px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.map-rain-legend-labels span { flex: 1; padding-left: 1px; }
+/* 気温分布は15段あるため目盛りを小さくする */
+.map-temp-legend-labels { font-size: 9px; }
+.map-temp-legend-block { margin-top: 2px; }
+.map-gradient-legend { margin-top: 4px; max-width: 280px; }
+.map-gradient-legend-bar { height: 8px; border-radius: 3px; }
+.map-gradient-legend-labels {
+  display: flex; justify-content: space-between; font-size: 10px; line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.map-warning-legend { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; vertical-align: middle; }
+.map-warning-legend-item { display: inline-flex; align-items: center; gap: 4px; }
+.map-warning-legend-swatch { width: 12px; height: 12px; border-radius: 3px; border: 1px solid; }
 .setting-category { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 14px 4px; background: none; border: none; font: inherit; font-size: 16px; text-align: left; cursor: pointer; }
 .setting-category + .setting-category { border-top: 1px solid rgba(128, 128, 128, 0.18); }
 .settings-header { display: flex; align-items: center; gap: 12px; }
@@ -483,13 +617,6 @@ button { font: inherit; }
 .home-tile-sub { font-size: 13px; color: rgba(255, 255, 255, 0.9); }
 .home-amedas-summary { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; font-size: 15px; }
 .home-amedas-summary strong { font-size: 26px; font-weight: 600; }
-.home-amedas-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 6px 14px;
-  margin-top: 12px;
-  font-size: 14px;
-}
 .home-card-foot {
   display: flex;
   justify-content: space-between;
@@ -702,6 +829,53 @@ button { font: inherit; }
   font-size: 11px;
   font-weight: 700;
 }
+.home-official-short { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.home-official-day { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.home-official-day + .home-official-day { border-left: 1px solid rgba(255, 255, 255, 0.14); padding-left: 10px; }
+.home-official-date { font-size: 13px; font-weight: 700; }
+.home-official-weather { font-size: 14px; line-height: 1.45; }
+.home-official-temp { font-size: 17px; font-weight: 600; white-space: nowrap; }
+.home-official-pops { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 11px; color: #c9ebff; }
+.home-official-sub { font-size: 12px; line-height: 1.5; color: rgba(255, 255, 255, 0.9); }
+.home-official-heading {
+  font-size: 12px; font-weight: 700; letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.88); margin: 16px 0 6px;
+}
+.home-official-weekly { list-style: none; margin: 0; padding: 0; }
+.home-official-weekly li {
+  display: grid; grid-template-columns: minmax(86px, 1fr) 30px 42px minmax(64px, auto) 64px;
+  align-items: center; gap: 8px; padding: 4px 0; font-size: 14px;
+}
+.home-official-weekly li + li { border-top: 1px solid rgba(255, 255, 255, 0.14); }
+.home-official-reliability { font-size: 12px; color: rgba(255, 255, 255, 0.9); }
+.home-official-weekly-temp { text-align: right; font-weight: 600; white-space: nowrap; }
+.home-official-series { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; }
+.home-official-slot {
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  min-width: 62px; padding: 8px 4px; border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08); font-size: 13px; text-align: center;
+}
+.home-official-slot-date { font-size: 11px; color: rgba(255, 255, 255, 0.85); }
+.home-official-note { font-size: 11px; color: rgba(255, 255, 255, 0.85); margin: 2px 0 0; }
+.home-tide-summary { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; font-size: 15px; }
+.home-tide-summary strong { font-size: 26px; font-weight: 600; }
+.home-tide-svg { display: block; width: 100%; height: auto; margin-top: 4px; }
+.home-tide-axis { font-size: 19px; fill: rgba(255, 255, 255, 0.88); }
+.home-tide-extremum {
+  font-size: 20px; font-weight: 700; fill: #fff;
+  paint-order: stroke; stroke: rgba(0, 0, 0, 0.4); stroke-width: 4px;
+}
+.home-tide-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: rgba(255, 255, 255, 0.9); }
+.home-tide-line { display: inline-block; width: 18px; margin-right: 6px; vertical-align: middle; }
+.home-tide-line-observed { border-top: 3px solid #7dd3fc; }
+.home-tide-line-astro { border-top: 3px dashed #ffd166; }
+.home-tide-extrema {
+  list-style: none; margin: 10px 0 0; padding: 0;
+  display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 14px;
+}
+.home-tide-extrema li { display: flex; gap: 6px; align-items: baseline; }
+.home-tide-extrema span { color: rgba(255, 255, 255, 0.9); }
+.home-tide-note { font-size: 11px; color: rgba(255, 255, 255, 0.85); margin: 8px 0 0; }
 .home-records-flagged { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
 .home-records-flagged .home-records-badge { margin-left: 0; }
 .model-variables { flex-wrap: wrap; width: 100%; }
@@ -718,3 +892,40 @@ button { font: inherit; }
 .model-table-diff { display: block; font-size: 11px; }
 .model-table-range td, .model-table-range th { font-weight: 700; }
 .model-ai-tag { margin-left: 6px; font-size: 10px; font-weight: 700; letter-spacing: 0.04em; opacity: 0.75; }
+
+/* 同意ゲート・利用条件本文 */
+.consent-gate { position: fixed; inset: 0; z-index: 100; overflow: hidden; }
+.consent-gate-inner { max-width: 640px; height: 100%; margin: 0 auto; display: flex; flex-direction: column; padding: calc(20px + env(safe-area-inset-top)) 20px calc(16px + env(safe-area-inset-bottom)); box-sizing: border-box; }
+.consent-gate-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.consent-gate-head h1 { font-size: 22px; margin: 0; }
+.consent-locale { flex-shrink: 0; }
+.consent-intro { font-size: 13.5px; line-height: 1.7; margin: 12px 0 4px; }
+.consent-scroll { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 8px 2px 16px; }
+.consent-gate-foot { flex-shrink: 0; padding-top: 12px; }
+.consent-agree { width: 100%; padding: 14px 16px; font-size: 15px; }
+.consent-text section { margin: 0 0 16px; }
+.consent-text h2 { font-size: 15px; margin: 0 0 6px; }
+.consent-text p { font-size: 14px; line-height: 1.75; margin: 0; }
+.consent-text .consent-version { font-size: 12px; opacity: 0.65; margin-top: 4px; }
+.consent-agreed { font-size: 12px; opacity: 0.65; margin: 12px 0 0; }
+
+/* 設定のバージョン表示（デバッグログの隠し導線） */
+.settings-version { display: block; width: 100%; margin: 18px 0 4px; padding: 8px; background: none; border: none; font: inherit; font-size: 12.5px; text-align: center; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+
+/* デバッグログ */
+.debug-log-note { font-size: 12.5px; line-height: 1.6; margin: 0 0 12px; }
+.debug-log-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.debug-log-chip { border: 1px solid; border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; opacity: 0.75; }
+.debug-log-chip.is-active { opacity: 1; }
+.debug-log-actions { display: flex; gap: 8px; margin: 0 0 12px; }
+.debug-log-actions .primary-button { flex: 1; }
+.debug-log-actions button:disabled { opacity: 0.45; cursor: default; }
+.debug-log-empty { text-align: center; font-size: 13px; padding: 24px 0; margin: 0; }
+.debug-log-list { list-style: none; margin: 0; padding: 0; }
+.debug-log-entry { padding: 8px 0; }
+.debug-log-entry + .debug-log-entry { border-top: 1px solid rgba(128, 128, 128, 0.18); }
+.debug-log-meta { display: flex; gap: 8px; align-items: baseline; font-family: ui-monospace, monospace; font-size: 10.5px; margin-bottom: 2px; }
+.debug-log-level { font-weight: 800; }
+.debug-log-level.is-warn { color: #d97706; }
+.debug-log-level.is-error { color: #dc2626; }
+.debug-log-text { font-family: ui-monospace, monospace; font-size: 11.5px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
