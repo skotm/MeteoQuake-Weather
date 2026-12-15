@@ -428,7 +428,7 @@ export default function MapTab({ t, settings, locationActions }) {
           {
             id: "world-line",
             type: "line",
-            maxzoom: 7,
+            maxzoom: 6,
             source: "world",
             "source-layer": "world-line",
             paint: { "line-color": "#c3ccd4", "line-width": ["interpolate", ["linear"], ["zoom"], 2, 0.5, 6, 0.9, 10, 1.2] },
