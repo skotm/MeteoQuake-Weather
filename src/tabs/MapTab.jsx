@@ -478,8 +478,8 @@ export default function MapTab({ t, settings, locationActions }) {
       map.setPaintProperty("sea", "background-color", dark ? "#10141a" : "#e8edf1");
       map.setPaintProperty("world-fill", "fill-color", dark ? "#1d232a" : "#ffffff");
       map.setPaintProperty("pref-fill", "fill-color", dark ? "#1d232a" : "#ffffff");
-      map.setPaintProperty("world-line", "line-color", dark ? "#4a5561" : "#aeb9c2");
-      map.setPaintProperty("pref-line", "line-color", dark ? "#55626f" : "#9fb0bc");
+      map.setPaintProperty("world-line", "line-color", "#ffffff");
+      map.setPaintProperty("pref-line", "line-color", "#ffffff");
     };
     if (map.isStyleLoaded()) apply();
     else map.once("load", apply);
