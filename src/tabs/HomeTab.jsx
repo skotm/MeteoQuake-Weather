@@ -11,14 +11,14 @@ import { clothingAdvice, dryingIndex, dryingLabel, moonPhase, rainCountdown } fr
 
 // 天気連動の空グラデーション。文字は白系で読める濃さに揃える。
 function skyGradient(code, isDay) {
-  if (isDay === 0 || isDay === false) return "linear-gradient(180deg, #0a0f24 0%, #16264a 55%, #27395f 100%)";
-  if (code == null) return "linear-gradient(180deg, #2c5f9e 0%, #5b93c9 60%, #93bede 100%)";
-  if (code <= 1) return "linear-gradient(180deg, #2563b8 0%, #5da2dd 55%, #a5d2f2 100%)";
-  if (code === 2) return "linear-gradient(180deg, #35679f 0%, #6f9cc4 60%, #a9c6dc 100%)";
-  if (code === 3 || code === 45 || code === 48) return "linear-gradient(180deg, #54626f 0%, #7d8b97 60%, #a7b2ba 100%)";
-  if (code >= 71 && code <= 77 || code === 85 || code === 86) return "linear-gradient(180deg, #6e8aa3 0%, #9db6c9 60%, #c9d9e4 100%)";
-  if (code >= 95) return "linear-gradient(180deg, #232733 0%, #3c4353 60%, #565f6e 100%)";
-  return "linear-gradient(180deg, #2f3f4c 0%, #4d5f6d 60%, #71828f 100%)"; // 雨系
+  if (isDay === 0 || isDay === false) return "linear-gradient(180deg, #0a0f24 0%, #142344 55%, #22345a 100%)";
+  if (code == null) return "linear-gradient(180deg, #214f82 0%, #386fa8 60%, #43739e 100%)";
+  if (code <= 1) return "linear-gradient(180deg, #1a4a8a 0%, #2b66ad 55%, #3d74ab 100%)";
+  if (code === 2) return "linear-gradient(180deg, #274f7d 0%, #3d6d9e 60%, #4c789e 100%)";
+  if (code === 3 || code === 45 || code === 48) return "linear-gradient(180deg, #3d4a55 0%, #525f6a 60%, #5f6d78 100%)";
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return "linear-gradient(180deg, #405c73 0%, #56748d 60%, #58738a 100%)";
+  if (code >= 95) return "linear-gradient(180deg, #1e222c 0%, #343b49 60%, #454e5e 100%)";
+  return "linear-gradient(180deg, #26343f 0%, #3d4f5c 60%, #4c606c 100%)";
 }
 
 function fmt(value, unit = "", digits = 0) {

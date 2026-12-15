@@ -327,7 +327,7 @@ button { font: inherit; }
 .app-main:has(.home-page) .attribution-footer {
   position: relative;
   z-index: 1;
-  color: rgba(255, 255, 255, 0.65) !important;
+  color: rgba(255, 255, 255, 0.9) !important;
 }
 .home-place {
   appearance: none;
@@ -343,7 +343,7 @@ button { font: inherit; }
   text-shadow: 0 1px 12px rgba(0, 0, 0, 0.25);
 }
 .home-place-chevron { font-size: 16px; opacity: 0.75; margin-left: 6px; vertical-align: 3px; }
-.home-note { text-align: center; font-size: 13px; color: rgba(255, 255, 255, 0.8); margin: 0; }
+.home-note { text-align: center; font-size: 13px; color: rgba(255, 255, 255, 0.92); margin: 0; }
 .home-warning-band { border-radius: 18px; padding: 12px 16px; }
 .home-warning-head {
   display: flex;
@@ -370,8 +370,8 @@ button { font: inherit; }
   text-shadow: 0 1px 10px rgba(0, 0, 0, 0.2);
 }
 .home-card {
-  background: rgba(255, 255, 255, 0.14);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(8, 18, 36, 0.32);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 20px;
   padding: 14px 16px;
 }
@@ -379,12 +379,12 @@ button { font: inherit; }
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
-  color: rgba(255, 255, 255, 0.68);
+  color: rgba(255, 255, 255, 0.88);
   margin-bottom: 10px;
 }
 .home-hourly { margin-bottom: 0; padding-bottom: 2px; }
-.home-dim { color: rgba(255, 255, 255, 0.75); }
-.home-precip { color: #a8dcff; font-size: 12px; }
+.home-dim { color: rgba(255, 255, 255, 0.9); }
+.home-precip { color: #c9ebff; font-size: 12px; }
 .home-daily { list-style: none; margin: 0; padding: 0; }
 .home-daily li {
   display: grid;
@@ -395,7 +395,7 @@ button { font: inherit; }
   font-size: 15px;
 }
 .home-daily li + li { border-top: 1px solid rgba(255, 255, 255, 0.14); }
-.home-daily-low { text-align: right; color: rgba(255, 255, 255, 0.78); }
+.home-daily-low { text-align: right; color: rgba(255, 255, 255, 0.9); }
 .home-daily-high { text-align: right; font-weight: 600; }
 .home-temp-track {
   position: relative;
@@ -415,8 +415,8 @@ button { font: inherit; }
   .home-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 .home-tile {
-  background: rgba(255, 255, 255, 0.14);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(8, 18, 36, 0.32);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 20px;
   padding: 14px 16px;
   display: flex;
@@ -424,9 +424,9 @@ button { font: inherit; }
   gap: 4px;
   min-width: 0;
 }
-.home-tile-label { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; color: rgba(255, 255, 255, 0.68); }
+.home-tile-label { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; color: rgba(255, 255, 255, 0.88); }
 .home-tile-value { font-size: 24px; font-weight: 600; line-height: 1.25; }
-.home-tile-sub { font-size: 13px; color: rgba(255, 255, 255, 0.8); }
+.home-tile-sub { font-size: 13px; color: rgba(255, 255, 255, 0.9); }
 .home-amedas-summary { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; font-size: 15px; }
 .home-amedas-summary strong { font-size: 26px; font-weight: 600; }
 .home-amedas-grid {
@@ -443,7 +443,7 @@ button { font: inherit; }
   gap: 10px;
   margin-top: 12px;
   font-size: 11px;
-  color: rgba(255, 255, 255, 0.68);
+  color: rgba(255, 255, 255, 0.88);
 }
 .home-text-button {
   appearance: none;
@@ -456,7 +456,7 @@ button { font: inherit; }
   cursor: pointer;
   flex: none;
 }
-.home-source { text-align: center; font-size: 11px; color: rgba(255, 255, 255, 0.68); margin: 2px 0 0; }
+.home-source { text-align: center; font-size: 11px; color: rgba(255, 255, 255, 0.88); margin: 2px 0 0; }
 .home-sheet-backdrop {
   position: fixed;
   inset: 0;
