@@ -295,3 +295,6 @@ button { font: inherit; }
 .settings-header h1 { margin: 0; }
 .settings-back, .settings-reset { border: 1px solid; border-radius: 999px; padding: 6px 14px; font: inherit; font-size: 14px; cursor: pointer; }
 .settings-reset:disabled { opacity: 0.45; cursor: default; }
+
+.warning-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.warning-chip { color: #fff; border-radius: 999px; padding: 4px 12px; font-size: 14px; font-weight: 600; }

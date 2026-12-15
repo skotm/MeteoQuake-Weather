@@ -42,6 +42,23 @@ export default {
     rainNone: "Little rain expected for now",
     advice: "What to wear / carry",
     moonAge: "Moon age",
+    aqi: "Air quality (AQI)",
+  },
+  warnings: {
+    title: "Warnings / advisories",
+    none: "No warnings or advisories in effect",
+    unconfirmed: "Could not fetch warnings (unconfirmed)",
+    loading: "Checking warnings…",
+    areaNote: (name) => `In effect in ${name} (JMA)`,
+    stale: "Update failed; showing older data",
+  },
+  amedas: {
+    title: "Nearest AMeDAS station",
+    unconfirmed: "Could not fetch AMeDAS data (unconfirmed)",
+    temp: "Temp",
+    precipitation1h: "Rain (1 h)",
+    wind: "Wind",
+    distance: (km) => `about ${km} km`,
   },
   models: {
     noLocation: "Save a place on the Home tab first.",

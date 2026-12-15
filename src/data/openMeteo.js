@@ -101,3 +101,48 @@ export async function fetchHomeWeather(location, { signal, force = false } = {})
     throw error;
   }
 }
+
+// ---- 大気質（AQI）----
+export const AQI_TTL_MS = 30 * 60 * 1000;
+const aqiCache = new Map();
+
+export function aqiLabel(usAqi, locale) {
+  if (usAqi == null || !Number.isFinite(usAqi)) return "";
+  const bands = [
+    [50, "良い", "Good"],
+    [100, "普通", "Moderate"],
+    [150, "敏感な人は注意", "Unhealthy for sensitive groups"],
+    [200, "健康に良くない", "Unhealthy"],
+    [300, "かなり悪い", "Very unhealthy"],
+    [Infinity, "危険", "Hazardous"],
+  ];
+  const band = bands.find(([max]) => usAqi <= max);
+  return locale === "ja" ? band[1] : band[2];
+}
+
+export async function fetchAirQuality(location, { signal } = {}) {
+  const key = cacheKey(location);
+  const cached = aqiCache.get(key);
+  if (cached && Date.now() - cached.fetchedAt < AQI_TTL_MS) return { ...cached.value, stale: false };
+  const url = new URL("https://air-quality-api.open-meteo.com/v1/air-quality");
+  url.searchParams.set("latitude", location.latitude);
+  url.searchParams.set("longitude", location.longitude);
+  url.searchParams.set("current", "us_aqi,european_aqi,pm2_5,pm10");
+  try {
+    const response = await fetch(url, { signal });
+    if (!response.ok) throw new Error(`air-quality ${response.status}`);
+    const data = await response.json();
+    const value = {
+      usAqi: data.current?.us_aqi ?? null,
+      europeanAqi: data.current?.european_aqi ?? null,
+      pm25: data.current?.pm2_5 ?? null,
+      pm10: data.current?.pm10 ?? null,
+      fetchedAt: Date.now(),
+    };
+    aqiCache.set(key, { fetchedAt: value.fetchedAt, value });
+    return { ...value, stale: false };
+  } catch (error) {
+    if (cached) return { ...cached.value, stale: true };
+    throw error;
+  }
+}

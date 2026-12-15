@@ -2,7 +2,8 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { ThemeContext } from "../ui/theme.js";
 import { Glass } from "../ui/glass.jsx";
 import { MAX_LOCATIONS, reverseGeocode, searchPlaces } from "../state/locations.js";
-import { fetchHomeWeather } from "../data/openMeteo.js";
+import { aqiLabel, fetchAirQuality, fetchHomeWeather, isJapanLocation } from "../data/openMeteo.js";
+import { fetchNearestAmedas, fetchWarnings } from "../data/jma.js";
 import { weatherCodeLabel } from "../data/weatherCodes.js";
 import { startVisiblePolling } from "../data/visiblePolling.js";
 import { clothingAdvice, dryingIndex, dryingLabel, moonPhase, rainCountdown } from "../data/indices.js";
@@ -21,10 +22,111 @@ function fmt(value, unit = "", digits = 0) {
   return value == null || !Number.isFinite(value) ? "—" : `${value.toFixed(digits)}${unit}`;
 }
 
+function usePolled(loader, deps, intervalMs) {
+  const [state, setState] = useState({ value: null, failed: false });
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const value = await loader();
+        if (alive) setState({ value, failed: false });
+      } catch {
+        if (alive) setState((prev) => ({ value: prev.value, failed: true }));
+      }
+    };
+    load();
+    const stop = startVisiblePolling(load, intervalMs);
+    return () => {
+      alive = false;
+      stop();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+  return state;
+}
+
+function WarningPanel({ t, locale, location }) {
+  const { tokens } = useContext(ThemeContext);
+  const japan = location && isJapanLocation(location);
+  const { value, failed } = usePolled(
+    async () => (japan ? (await fetchWarnings(location)) ?? false : false),
+    [location?.id, location?.latitude, location?.longitude],
+    5 * 60 * 1000,
+  );
+  if (!japan || value === false) return null; // 日本国外・区域不明は出さない
+  if (value === null) {
+    // 取得中・失敗は明示し、正常に見せない。
+    return (
+      <Glass className="panel warning-panel" radius={20}>
+        <h2>{t.warnings.title}</h2>
+        <p style={{ color: tokens.textSecondary }}>{failed ? t.warnings.unconfirmed : t.warnings.loading}</p>
+      </Glass>
+    );
+  }
+  const colors = { 3: "#7c3aed", 2: "#dc2626", 1: "#d97706" };
+  return (
+    <Glass className="panel warning-panel" radius={20}>
+      <h2>{t.warnings.title}</h2>
+      {value.warnings.length === 0 ? (
+        <p style={{ color: tokens.textSecondary }}>{t.warnings.none}</p>
+      ) : (
+        <div className="warning-chips">
+          {value.warnings.map((warning) => (
+            <span key={warning.code} className="warning-chip" style={{ background: colors[warning.level] }}>
+              {locale === "ja" ? warning.ja : warning.en}
+            </span>
+          ))}
+        </div>
+      )}
+      <p className="weather-foot" style={{ color: tokens.textTertiary }}>
+        {t.warnings.areaNote(locale === "ja" ? value.office.nameJa : value.office.nameEn)}
+        {value.stale || failed ? ` · ${t.warnings.stale}` : ""}
+      </p>
+    </Glass>
+  );
+}
+
+function AmedasPanel({ t, locale, location }) {
+  const { tokens } = useContext(ThemeContext);
+  const japan = location && isJapanLocation(location);
+  const { value, failed } = usePolled(
+    () => (japan ? fetchNearestAmedas(location) : Promise.resolve(null)),
+    [location?.id, location?.latitude, location?.longitude],
+    10 * 60 * 1000,
+  );
+  if (!japan) return null;
+  return (
+    <Glass className="panel amedas-panel" radius={20}>
+      <h2>{t.amedas.title}</h2>
+      {!value ? (
+        <p style={{ color: tokens.textSecondary }}>{failed ? t.amedas.unconfirmed : t.weather.loading}</p>
+      ) : (
+        <>
+          <div className="weather-grid">
+            <span>{locale === "ja" ? value.nameJa : value.nameEn}（{t.amedas.distance(value.distanceKm.toFixed(1))}）</span>
+            <span>{t.amedas.temp} {fmt(value.temp, "°", 1)}</span>
+            <span>{t.amedas.precipitation1h} {fmt(value.precipitation1h, " mm", 1)}</span>
+            <span>{t.amedas.wind} {fmt(value.wind, " m/s", 1)}</span>
+          </div>
+          <p className="weather-foot" style={{ color: tokens.textTertiary }}>
+            {value.time.slice(0, 16).replace("T", " ")} · {locale === "ja" ? "気象庁" : "JMA"}
+            {failed ? ` · ${t.warnings.stale}` : ""}
+          </p>
+        </>
+      )}
+    </Glass>
+  );
+}
+
 function WeatherPanel({ t, locale, location }) {
   const { tokens } = useContext(ThemeContext);
   const [weather, setWeather] = useState(null);
   const [failed, setFailed] = useState(false);
+  const { value: air } = usePolled(
+    () => (location ? fetchAirQuality(location) : Promise.resolve(null)),
+    [location?.id, location?.latitude, location?.longitude],
+    30 * 60 * 1000,
+  );
 
   useEffect(() => {
     if (!location) return undefined;
@@ -109,6 +211,12 @@ function WeatherPanel({ t, locale, location }) {
                 value={today ? `${today.sunrise?.slice(11, 16) ?? "—"} / ${today.sunset?.slice(11, 16) ?? "—"}` : "—"}
               />
               <Tile tokens={tokens} label={t.tiles.uv} value={fmt(weather.hourly[0]?.uvIndex, "", 1)} />
+              <Tile
+                tokens={tokens}
+                label={t.tiles.aqi}
+                value={air?.usAqi == null ? "—" : `${Math.round(air.usAqi)}`}
+                sub={air?.usAqi == null ? "" : `${aqiLabel(air.usAqi, locale)}${air.pm25 == null ? "" : ` · PM2.5 ${air.pm25.toFixed(1)}`}`}
+              />
               <Tile
                 tokens={tokens}
                 label={t.tiles.visibility}
@@ -251,7 +359,17 @@ export default function HomeTab({ t, settings, locationActions }) {
   return (
     <section className="tab-page">
       <h1>{t.tabs.home}</h1>
+      <WarningPanel
+        t={t}
+        locale={settings.locale}
+        location={locations.find((item) => item.id === selectedId) ?? locations[0] ?? null}
+      />
       <WeatherPanel
+        t={t}
+        locale={settings.locale}
+        location={locations.find((item) => item.id === selectedId) ?? locations[0] ?? null}
+      />
+      <AmedasPanel
         t={t}
         locale={settings.locale}
         location={locations.find((item) => item.id === selectedId) ?? locations[0] ?? null}

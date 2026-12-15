@@ -42,6 +42,23 @@ export default {
     rainNone: "当面、雨の心配は小さめ",
     advice: "服装・持ち物",
     moonAge: "月齢",
+    aqi: "空気の質（AQI）",
+  },
+  warnings: {
+    title: "警報・注意報",
+    none: "発表中の警報・注意報はありません",
+    unconfirmed: "警報・注意報を取得できませんでした（未確認）",
+    loading: "警報・注意報を確認中…",
+    areaNote: (name) => `${name}内の発表（気象庁）`,
+    stale: "更新に失敗したため、古いデータを表示しています",
+  },
+  amedas: {
+    title: "最寄りのアメダス",
+    unconfirmed: "アメダスを取得できませんでした（未確認）",
+    temp: "気温",
+    precipitation1h: "1時間降水量",
+    wind: "風速",
+    distance: (km) => `約${km} km`,
   },
   models: {
     noLocation: "先にホームで地点を登録してください。",
