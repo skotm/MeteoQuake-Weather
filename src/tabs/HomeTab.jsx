@@ -41,7 +41,7 @@ function usePolled(loader, deps, intervalMs) {
 // ホームのカード面。空グラデーションの上にぼかしを効かせるガラス面で、
 // 白文字が読めるよう色味は濃紺に固定する。設定のガラスぼかしOFF時は
 // 不透明に、パネル濃さは背景の濃さに反映する(文字は薄めない)。
-function HomeGlass({ settings, className = "", children }) {
+function HomeGlass({ settings, className = "", style, children }) {
   const surface = useGlassSurface({ blur: 16, tintColor: "#081224" });
   const panelOpacity = settings?.panelOpacity ?? 0.82;
   const alpha = surface.glassOpaque ? Math.max(0.9, panelOpacity) : 0.2 + panelOpacity * 0.45;
@@ -52,6 +52,7 @@ function HomeGlass({ settings, className = "", children }) {
         backdropFilter: surface.backdropFilter,
         WebkitBackdropFilter: surface.backdropFilter,
         background: `rgba(8, 18, 36, ${alpha.toFixed(3)})`,
+        ...style,
       }}
     >
       {children}
@@ -69,13 +70,21 @@ function Tile({ label, value, sub, settings }) {
   );
 }
 
-function WarningBanner({ t, locale, location }) {
+function WarningBanner({ t, locale, location, settings, onCityResolved }) {
   const japan = location && isJapanLocation(location);
   const { value, failed } = usePolled(
     async () => (japan ? (await fetchWarnings(location)) ?? false : false),
     [location?.id, location?.latitude, location?.longitude],
     5 * 60 * 1000,
   );
+  const resolvedCity = value && value !== false ? value.city : null;
+  useEffect(() => {
+    // 特定できた市区町村を地点に保存し、次回から再照合・再取得を避ける。
+    if (resolvedCity && location && location.cityCode !== resolvedCity.code) {
+      onCityResolved?.(location.id, resolvedCity);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resolvedCity?.code, location?.id, location?.cityCode]);
   if (!japan || value === false) return null; // 日本国外・区域不明は出さない
   if (value === null) {
     // 取得中・失敗は明示し、正常に見せない。
@@ -94,18 +103,17 @@ function WarningBanner({ t, locale, location }) {
   }
   const maxLevel = Math.max(...value.warnings.map((warning) => warning.level));
   return (
-    <div
+    <HomeGlass
+      settings={settings}
       className="home-warning-band"
-      style={{ background: WARNING_LEVEL_COLOR[maxLevel], color: WARNING_LEVEL_TEXT[maxLevel] }}
+      style={{ borderLeft: `5px solid ${WARNING_LEVEL_COLOR[maxLevel]}` }}
     >
-      <div className="home-warning-head">
-        <strong>{t.warnings.title}</strong>
-        <span>
-          {note}
-          {value.stale || failed ? ` · ${t.warnings.stale}` : ""}
-        </span>
-      </div>
-      <div className="warning-chips">
+      <strong className="home-warning-title">{t.warnings.title}</strong>
+      <span className="home-warning-note">
+        {note}
+        {value.stale || failed ? ` · ${t.warnings.stale}` : ""}
+      </span>
+      <span className="warning-chips">
         {value.warnings.map((warning) => (
           <span
             key={warning.code}
@@ -115,8 +123,8 @@ function WarningBanner({ t, locale, location }) {
             {locale === "ja" ? warning.ja : warning.en}
           </span>
         ))}
-      </div>
-    </div>
+      </span>
+    </HomeGlass>
   );
 }
 
@@ -634,21 +642,35 @@ export default function HomeTab({ t, settings, locationActions }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location?.id, location?.latitude, location?.longitude]);
 
+  // 地点名の言語追従。現在地だけでなく検索登録地点も、保存言語と
+  // 表示言語が違う場合は座標から表示言語で逆ジオコーディングして更新する。
+  const nameAttemptedRef = useRef(new Set());
   useEffect(() => {
-    const current = locations.find((item) => item.id === "current");
-    if (!current) return;
-    if (current.nameLocale === settings.locale && current.name !== "現在地" && current.name !== "Current location") return;
+    const targets = locations.filter((item) => {
+      const generic = item.name === "現在地" || item.name === "Current location";
+      if (!generic && item.nameLocale === settings.locale) return false;
+      const key = `${item.id}:${settings.locale}:${item.latitude},${item.longitude}`;
+      if (nameAttemptedRef.current.has(key)) return false;
+      nameAttemptedRef.current.add(key);
+      return true;
+    });
+    if (targets.length === 0) return undefined;
     let alive = true;
-    reverseGeocode(current.latitude, current.longitude, settings.locale)
-      .then((place) => {
-        if (alive && place) rename("current", { ...place, nameLocale: settings.locale });
-      })
-      .catch(() => {});
+    (async () => {
+      for (const item of targets) {
+        try {
+          const place = await reverseGeocode(item.latitude, item.longitude, settings.locale);
+          if (alive && place) rename(item.id, { ...place, nameLocale: settings.locale });
+        } catch {
+          // 失敗したら従来の名前のまま（次回起動時に再試行）
+        }
+      }
+    })();
     return () => {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [locations.length, settings.locale]);
+  }, [locations, settings.locale]);
 
   const current = weather?.current ?? null;
   const today = weather?.daily?.[0] ?? null;
@@ -698,7 +720,13 @@ export default function HomeTab({ t, settings, locationActions }) {
         <span className="home-place-chevron" aria-hidden="true">▾</span>
       </button>
 
-      <WarningBanner t={t} locale={locale} location={location} />
+      <WarningBanner
+        t={t}
+        locale={locale}
+        location={location}
+        settings={settings}
+        onCityResolved={(id, city) => rename(id, { cityCode: city.code, cityNameJa: city.nameJa })}
+      />
 
       {!location ? (
         <p className="home-note">{t.home.noLocations}</p>

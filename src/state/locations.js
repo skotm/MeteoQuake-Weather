@@ -6,7 +6,7 @@ const SELECTED_KEY = "mqw.selectedLocationId";
 
 export function sanitizeLocation(raw) {
   if (!raw || typeof raw !== "object") return null;
-  const { id, name, admin1, country, latitude, longitude, timezone, nameLocale } = raw;
+  const { id, name, admin1, country, latitude, longitude, timezone, nameLocale, cityCode, cityNameJa } = raw;
   if (typeof name !== "string" || !name) return null;
   if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) return null;
   if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) return null;
@@ -19,6 +19,9 @@ export function sanitizeLocation(raw) {
     longitude,
     timezone: typeof timezone === "string" ? timezone : "",
     nameLocale: typeof nameLocale === "string" ? nameLocale : "",
+    // 警報の市区町村照合結果。再取得を避けるため地点に保存する。
+    cityCode: typeof cityCode === "string" && /^\d{7}$/.test(cityCode) ? cityCode : "",
+    cityNameJa: typeof cityNameJa === "string" ? cityNameJa : "",
   };
 }
 
@@ -89,18 +92,19 @@ export async function searchPlaces(query, language, signal) {
       latitude: item.latitude,
       longitude: item.longitude,
       timezone: item.timezone ?? "",
+      nameLocale: language,
     }),
   ).filter(Boolean);
 }
 
 // 現在地の地名解決。BigDataCloud の無料クライアントAPI（キー不要）。
 // 失敗したら null を返し、呼び出し側で「現在地」表示に留める。
-export async function reverseGeocode(latitude, longitude, language) {
+export async function reverseGeocode(latitude, longitude, language, signal) {
   const url = new URL("https://api.bigdatacloud.net/data/reverse-geocode-client");
   url.searchParams.set("latitude", latitude);
   url.searchParams.set("longitude", longitude);
   url.searchParams.set("localityLanguage", language);
-  const response = await fetch(url);
+  const response = await fetch(url, { signal });
   if (!response.ok) throw new Error(`reverse-geocode ${response.status}`);
   const data = await response.json();
   const name = data.city || data.locality || data.principalSubdivision || "";

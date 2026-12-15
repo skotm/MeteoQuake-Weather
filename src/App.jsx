@@ -262,9 +262,12 @@ export default function App() {
       }
     },
     rename: (id, patch) => {
-      const next = locations.map((item) => (item.id === id ? { ...item, ...patch } : item));
-      setLocations(next);
-      saveLocations(next);
+      // 複数地点を連続で更新しても上書きし合わないよう関数型更新にする。
+      setLocations((prev) => {
+        const next = prev.map((item) => (item.id === id ? { ...item, ...patch } : item));
+        saveLocations(next);
+        return next;
+      });
     },
     remove: (id) => {
       const next = removeLocation(locations, id);

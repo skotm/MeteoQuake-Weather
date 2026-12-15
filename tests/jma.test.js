@@ -63,3 +63,11 @@ test("matchCityCode matches name within prefecture", () => {
   assert.equal(matchCityCode(class20s, { name: "中央区" }, "13").code, "1310200");
   assert.equal(matchCityCode(class20s, { name: "東京" }, "13"), null);
 });
+
+test("matchCityCode matches English name without suffix and saved Japanese name", () => {
+  const class20s = { "9900100": { name: "青空市", enName: "Aozora City" }, "9900200": { name: "白雲区", enName: "Shirokumo Ward" } };
+  assert.equal(matchCityCode(class20s, { name: "Aozora" }, "99").code, "9900100");
+  assert.equal(matchCityCode(class20s, { name: "Shirokumo" }, "99").code, "9900200");
+  assert.equal(matchCityCode(class20s, { name: "Aozora", cityNameJa: "白雲区" }, "99").code, "9900200");
+  assert.equal(matchCityCode(class20s, { name: "Nowhere" }, "99"), null);
+});

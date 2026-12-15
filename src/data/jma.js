@@ -1,6 +1,7 @@
 // 気象庁 bosai の警報・注意報とアメダス（ホーム用）。
 // bosai の JSON は画面表示用データで公式APIではない（DATA_SOURCES.md）。
 // 取得失敗時は呼び出し側で「未確認」と表示し、正常に見せない。
+import { reverseGeocode } from "../state/locations.js";
 
 export const WARNING_TTL_MS = 5 * 60 * 1000;
 export const AMEDAS_TTL_MS = 10 * 60 * 1000;
@@ -148,18 +149,38 @@ const warningCache = new Map();
 
 // 地点名（市区町村名）→ 市区町村コード。area.json は一度だけ取得して保持。
 let areaConstCache = null;
+
+// 英語名は接尾辞（City/Ward/Town/Village）の有無で食い違うため落として比べる。
+function normalizeEnName(name) {
+  return (name ?? "")
+    .toLowerCase()
+    .replace(/[\s-]+/g, " ")
+    .trim()
+    .replace(/ (city|ward|town|village)$/, "");
+}
+
 export function matchCityCode(class20s, location, prefCode) {
-  const name = (location.name ?? "").trim();
-  if (!name) return null;
-  const lower = name.toLowerCase();
-  for (const [code, info] of Object.entries(class20s ?? {})) {
-    if (prefCode && !code.startsWith(prefCode)) continue;
-    if (info.name === name || (info.enName ?? "").toLowerCase() === lower) {
-      return { code, nameJa: info.name, nameEn: info.enName ?? info.name };
+  const candidates = [location.cityNameJa, location.name]
+    .map((name) => (name ?? "").trim())
+    .filter(Boolean);
+  if (candidates.length === 0) return null;
+  // 保存済みの日本語名（先頭候補）を地点名より優先して照合する。
+  for (const candidate of candidates) {
+    const lowered = normalizeEnName(candidate);
+    for (const [code, info] of Object.entries(class20s ?? {})) {
+      if (prefCode && !code.startsWith(prefCode)) continue;
+      if (info.name === candidate || normalizeEnName(info.enName) === lowered) {
+        return { code, nameJa: info.name, nameEn: info.enName ?? info.name };
+      }
     }
   }
   return null;
 }
+
+// 座標→日本語市区町村名の逆ジオコーディング結果（失敗含む）を保持し、
+// 警報の再取得のたびに叩かない。特定できた結果は呼び出し側が地点に保存する。
+const cityNameCache = new Map();
+
 async function resolveCity(location, office, signal) {
   try {
     if (!areaConstCache) {
@@ -167,7 +188,29 @@ async function resolveCity(location, office, signal) {
       if (!r.ok) return null;
       areaConstCache = (await r.json()).class20s ?? {};
     }
-    return matchCityCode(areaConstCache, location, office.code.slice(0, 2));
+    const prefCode = office.code.slice(0, 2);
+    // 保存済みの市区町村コードがあればそれを使う。
+    const saved = location.cityCode ? areaConstCache[location.cityCode] : null;
+    if (saved && location.cityCode.startsWith(prefCode)) {
+      return { code: location.cityCode, nameJa: saved.name, nameEn: saved.enName ?? saved.name };
+    }
+    const byName = matchCityCode(areaConstCache, location, prefCode);
+    if (byName) return byName;
+    // 地点名が表示言語側の表記で照合できない場合は、座標から
+    // 日本語で逆ジオコーディングして市区町村名を得て照合する。
+    const key = `${location.latitude.toFixed(3)},${location.longitude.toFixed(3)}`;
+    if (!cityNameCache.has(key)) {
+      let place = null;
+      try {
+        place = await reverseGeocode(location.latitude, location.longitude, "ja", signal);
+      } catch {
+        place = null;
+      }
+      cityNameCache.set(key, place?.name ?? "");
+    }
+    const cityNameJa = cityNameCache.get(key);
+    if (!cityNameJa) return null;
+    return matchCityCode(areaConstCache, { name: cityNameJa }, prefCode);
   } catch { return null; }
 }
 
