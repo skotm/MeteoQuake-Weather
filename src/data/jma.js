@@ -93,9 +93,22 @@ export const OFFICES = [
   ["沖縄県", "Okinawa", "473000", 24.8, 125.3], ["沖縄県", "Okinawa", "474000", 24.3, 124.2],
 ];
 
+// admin1 の表記ゆれ（"〜 Prefecture"、都/道/府/県の有無等）を吸収する。
+// 外れると代表座標の最寄りで官署が決まり、県境近くでは隣県になるため。
+export function normalizeAdmin1(name) {
+  const normalized = (name ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, " ")
+    .replace(/ (prefecture|metropolis)$/, "")
+    .trim();
+  // 都/道/府/県は接尾辞のときだけ落とす（2文字の地名自体を削らない）
+  return normalized.length >= 3 ? normalized.replace(/(都|道|府|県)$/, "") : normalized;
+}
+
 export function officeForLocation(location) {
-  const admin1 = (location.admin1 ?? "").trim();
-  const named = OFFICES.filter(([ja, en]) => admin1 && (admin1 === ja || admin1.toLowerCase() === en.toLowerCase()));
+  const admin1 = normalizeAdmin1(location.admin1);
+  const named = OFFICES.filter(([ja, en]) => admin1 && (admin1 === normalizeAdmin1(ja) || admin1 === normalizeAdmin1(en)));
   const pool = named.length > 0 ? named : OFFICES;
   let best = null;
   let bestDist = Infinity;
@@ -159,20 +172,47 @@ function normalizeEnName(name) {
     .replace(/ (city|ward|town|village)$/, "");
 }
 
+// 同名市区町村が複数ある場合の優先順位: admin1 が合う県 →
+// 官署代表座標が地点に近い県。class20s 自体に座標は無い。
+function cityMatchRank(code, location) {
+  const pref = code.slice(0, 2);
+  const offices = OFFICES.filter(([, , officeCode]) => officeCode.startsWith(pref));
+  const admin1 = normalizeAdmin1(location.admin1);
+  const adminMatch = admin1 && offices.some(([ja, en]) => admin1 === normalizeAdmin1(ja) || admin1 === normalizeAdmin1(en));
+  let dist = Infinity;
+  for (const [, , , lat, lon] of offices) {
+    if (location.latitude != null && location.longitude != null) {
+      dist = Math.min(dist, (lat - location.latitude) ** 2 + (lon - location.longitude) ** 2);
+    }
+  }
+  return [adminMatch ? 0 : 1, dist];
+}
+
 export function matchCityCode(class20s, location, prefCode) {
   const candidates = [location.cityNameJa, location.name]
     .map((name) => (name ?? "").trim())
     .filter(Boolean);
   if (candidates.length === 0) return null;
   // 保存済みの日本語名（先頭候補）を地点名より優先して照合する。
+  // まず官署の県内で探し、無ければ県で絞らず全市区町村から探す
+  // （県境近くで隣県の官署が選ばれると候補が全部除外されるため）。
   for (const candidate of candidates) {
     const lowered = normalizeEnName(candidate);
+    const matches = [];
     for (const [code, info] of Object.entries(class20s ?? {})) {
-      if (prefCode && !code.startsWith(prefCode)) continue;
       if (info.name === candidate || normalizeEnName(info.enName) === lowered) {
-        return { code, nameJa: info.name, nameEn: info.enName ?? info.name };
+        matches.push({ code, nameJa: info.name, nameEn: info.enName ?? info.name });
       }
     }
+    if (matches.length === 0) continue;
+    const inPref = prefCode ? matches.filter((m) => m.code.startsWith(prefCode)) : [];
+    const pool = inPref.length > 0 ? inPref : matches;
+    pool.sort((a, b) => {
+      const [aAdmin, aDist] = cityMatchRank(a.code, location);
+      const [bAdmin, bDist] = cityMatchRank(b.code, location);
+      return aAdmin - bAdmin || aDist - bDist;
+    });
+    return pool[0];
   }
   return null;
 }
@@ -191,7 +231,7 @@ async function resolveCity(location, office, signal) {
     const prefCode = office.code.slice(0, 2);
     // 保存済みの市区町村コードがあればそれを使う。
     const saved = location.cityCode ? areaConstCache[location.cityCode] : null;
-    if (saved && location.cityCode.startsWith(prefCode)) {
+    if (saved) {
       return { code: location.cityCode, nameJa: saved.name, nameEn: saved.enName ?? saved.name };
     }
     const byName = matchCityCode(areaConstCache, location, prefCode);
@@ -210,14 +250,30 @@ async function resolveCity(location, office, signal) {
     }
     const cityNameJa = cityNameCache.get(key);
     if (!cityNameJa) return null;
-    return matchCityCode(areaConstCache, { name: cityNameJa }, prefCode);
+    return matchCityCode(areaConstCache, { ...location, name: cityNameJa }, prefCode);
   } catch { return null; }
 }
 
 export async function fetchWarnings(location, { signal } = {}) {
-  const office = officeForLocation(location);
+  let office = officeForLocation(location);
   if (!office) return null;
   const city = await resolveCity(location, office, signal);
+  // 市区町村が官署と別の県で特定できた場合は、その県の官署から取得する
+  // （隣県の官署のデータにはその市区町村が入っていないため）。
+  if (city && !city.code.startsWith(office.code.slice(0, 2))) {
+    const pref = city.code.slice(0, 2);
+    let best = null;
+    let bestDist = Infinity;
+    for (const [ja, en, code, lat, lon] of OFFICES) {
+      if (!code.startsWith(pref)) continue;
+      const d = (lat - location.latitude) ** 2 + (lon - location.longitude) ** 2;
+      if (d < bestDist) {
+        bestDist = d;
+        best = { nameJa: ja, nameEn: en, code };
+      }
+    }
+    if (best) office = best;
+  }
   const cacheKey = `${office.code}:${city?.code ?? ""}`;
   const cached = warningCache.get(cacheKey);
   if (cached && Date.now() - cached.fetchedAt < WARNING_TTL_MS) {

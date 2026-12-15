@@ -64,6 +64,25 @@ test("matchCityCode matches name within prefecture", () => {
   assert.equal(matchCityCode(class20s, { name: "東京" }, "13"), null);
 });
 
+test("officeForLocation absorbs admin1 suffix variants", () => {
+  // 代表座標は隣県の方が近くても、admin1 が合えばその県の官署を選ぶ
+  assert.equal(officeForLocation({ admin1: "Saitama Prefecture", latitude: 35.7, longitude: 139.7 }).code, "110000");
+  assert.equal(officeForLocation({ admin1: "埼玉", latitude: 35.7, longitude: 139.7 }).code, "110000");
+  assert.equal(officeForLocation({ admin1: "Tokyo Metropolis", latitude: 35.9, longitude: 139.6 }).code, "130000");
+  assert.equal(officeForLocation({ admin1: "京都", latitude: 34.7, longitude: 135.5 }).code, "260000");
+});
+
+test("matchCityCode falls back across prefecture border", () => {
+  const class20s = { "1400100": { name: "青空市", enName: "Aozora City" }, "1300100": { name: "白雲区", enName: "Shirokumo Ward" } };
+  // 官署が隣県（13）でも、市区町村（14）を特定できる
+  assert.equal(matchCityCode(class20s, { name: "青空市", latitude: 35.5, longitude: 139.6 }, "13").code, "1400100");
+  // 同名市区町村は admin1 が合う県を優先する
+  const sameName = { "1300100": { name: "青空市", enName: "Aozora City" }, "1400100": { name: "青空市", enName: "Aozora City" } };
+  assert.equal(matchCityCode(sameName, { name: "青空市", admin1: "Kanagawa Prefecture", latitude: 35.7, longitude: 139.7 }, null).code, "1400100");
+  // admin1 が無ければ代表座標の近い県を優先する
+  assert.equal(matchCityCode(sameName, { name: "青空市", latitude: 35.4, longitude: 139.6 }, null).code, "1400100");
+});
+
 test("matchCityCode matches English name without suffix and saved Japanese name", () => {
   const class20s = { "9900100": { name: "青空市", enName: "Aozora City" }, "9900200": { name: "白雲区", enName: "Shirokumo Ward" } };
   assert.equal(matchCityCode(class20s, { name: "Aozora" }, "99").code, "9900100");
