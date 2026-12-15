@@ -19,21 +19,23 @@ function cacheKey(location) {
 export function normalizeHomeWeather(data, fetchedAt) {
   const current = data.current ?? {};
   const hourlyTimes = data.hourly?.time ?? [];
+  const allHourly = hourlyTimes.map((time, i) => ({
+    time,
+    temperature: data.hourly.temperature_2m?.[i] ?? null,
+    precipitationProbability: data.hourly.precipitation_probability?.[i] ?? null,
+    precipitation: data.hourly.precipitation?.[i] ?? null,
+    weatherCode: data.hourly.weather_code?.[i] ?? null,
+    windSpeed: data.hourly.wind_speed_10m?.[i] ?? null,
+    uvIndex: data.hourly.uv_index?.[i] ?? null,
+    visibility: data.hourly.visibility?.[i] ?? null,
+    dewPoint: data.hourly.dew_point_2m?.[i] ?? null,
+    isDay: data.hourly.is_day?.[i] == null ? null : data.hourly.is_day[i] === 1,
+  }));
   const nowIndex = Math.max(0, hourlyTimes.findIndex((time) => time >= (current.time ?? "")));
-  const hourly = hourlyTimes.slice(nowIndex, nowIndex + 48).map((time, offset) => {
-    const i = nowIndex + offset;
-    return {
-      time,
-      temperature: data.hourly.temperature_2m?.[i] ?? null,
-      precipitationProbability: data.hourly.precipitation_probability?.[i] ?? null,
-      precipitation: data.hourly.precipitation?.[i] ?? null,
-      weatherCode: data.hourly.weather_code?.[i] ?? null,
-      windSpeed: data.hourly.wind_speed_10m?.[i] ?? null,
-      uvIndex: data.hourly.uv_index?.[i] ?? null,
-      visibility: data.hourly.visibility?.[i] ?? null,
-      dewPoint: data.hourly.dew_point_2m?.[i] ?? null,
-    };
-  });
+  const hourly = allHourly.slice(nowIndex, nowIndex + 48);
+  // 一日の帯用に、今日0時〜23時の分をそのまま残す。
+  const todayDate = (current.time ?? hourlyTimes[0] ?? "").slice(0, 10);
+  const todayHourly = allHourly.filter((hour) => hour.time.slice(0, 10) === todayDate);
   const daily = (data.daily?.time ?? []).map((date, i) => ({
     date,
     weatherCode: data.daily.weather_code?.[i] ?? null,
@@ -60,6 +62,7 @@ export function normalizeHomeWeather(data, fetchedAt) {
       isDay: current.is_day === 1,
     },
     hourly,
+    todayHourly,
     daily,
   };
 }
@@ -79,7 +82,7 @@ export async function fetchHomeWeather(location, { signal, force = false } = {})
   );
   url.searchParams.set(
     "hourly",
-    "temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,uv_index,visibility,dew_point_2m",
+    "temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,uv_index,visibility,dew_point_2m,is_day",
   );
   url.searchParams.set(
     "daily",

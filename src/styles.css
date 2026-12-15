@@ -358,7 +358,7 @@ button { font: inherit; }
 .home-warning-band .warning-chip { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18); }
 .home-hero { text-align: center; padding: 6px 0 2px; text-shadow: 0 1px 16px rgba(0, 0, 0, 0.22); }
 .home-hero-main { display: flex; align-items: center; justify-content: center; gap: 14px; }
-.home-hero-temp { font-size: 88px; font-weight: 200; line-height: 1; letter-spacing: -0.03em; }
+.home-hero-temp { font-size: 64px; font-weight: 200; line-height: 1; letter-spacing: -0.03em; }
 .home-hero-label { font-size: 19px; font-weight: 600; margin-top: 6px; }
 .home-hero-sub { font-size: 15px; color: rgba(255, 255, 255, 0.88); margin-top: 4px; }
 .home-conclusion {
@@ -382,7 +382,38 @@ button { font: inherit; }
   color: rgba(255, 255, 255, 0.88);
   margin-bottom: 10px;
 }
-.home-hourly { margin-bottom: 0; padding-bottom: 2px; }
+.home-band-card { padding-bottom: 12px; }
+.home-band { touch-action: pan-y; cursor: ew-resize; outline: none; border-radius: 14px; }
+.home-band:focus-visible { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85); }
+.home-band-icons { position: relative; height: 30px; }
+.home-band-icon { position: absolute; top: 2px; transform: translateX(-50%); line-height: 0; }
+.home-band-svg { display: block; width: 100%; height: auto; }
+.home-band-tick { font-size: 19px; fill: rgba(255, 255, 255, 0.92); }
+.home-band-now-label { font-size: 19px; font-weight: 700; fill: #fff; }
+.home-band-temp-label {
+  font-size: 22px;
+  font-weight: 700;
+  fill: #fff;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.4);
+  stroke-width: 4px;
+}
+.home-band-sun-label {
+  font-size: 19px;
+  font-weight: 700;
+  fill: #ffe3a3;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.4);
+  stroke-width: 4px;
+}
+.home-band-readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 6px;
+  font-size: 15px;
+}
 .home-dim { color: rgba(255, 255, 255, 0.9); }
 .home-precip { color: #c9ebff; font-size: 12px; }
 .home-daily { list-style: none; margin: 0; padding: 0; }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { skyGradient, sunPhase } from "../src/data/sky.js";
+import { bandSkyColor, skyGradient, sunPhase } from "../src/data/sky.js";
 
 const daily = [{ sunrise: "2026-12-15T06:45", sunset: "2026-12-15T16:30" }];
 
@@ -26,4 +26,15 @@ test("朝焼け・夕焼けは晴れ・一部曇りだけに適用し、夜判�
     assert.equal(skyGradient(code, true, "sunset"), skyGradient(code, true));
   }
   assert.equal(skyGradient(null, true, "sunrise"), skyGradient(null, true));
+});
+
+test("一日の帯の空の色は時刻と天気で変わる", () => {
+  assert.equal(bandSkyColor(0, false), "#142344"); // 夜
+  assert.equal(bandSkyColor(0, true), "#2b66ad"); // 晴れ昼
+  assert.equal(bandSkyColor(3, true), "#525f6a"); // 曇り
+  assert.equal(bandSkyColor(61, true), "#3d4f5c"); // 雨
+  assert.notEqual(bandSkyColor(0, false, "sunrise"), bandSkyColor(0, false));
+  assert.notEqual(bandSkyColor(0, true, "sunset"), bandSkyColor(0, true));
+  // 雨・曇りでは朝焼け・夕焼けを適用しない
+  assert.equal(bandSkyColor(61, true, "sunset"), bandSkyColor(61, true));
 });

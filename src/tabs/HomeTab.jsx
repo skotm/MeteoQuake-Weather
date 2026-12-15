@@ -8,7 +8,7 @@ import { weatherCodeLabel } from "../data/weatherCodes.js";
 import { startVisiblePolling } from "../data/visiblePolling.js";
 import { convertTemp, convertWind, windUnitLabel } from "../data/units.js";
 import { clothingAdvice, dryingIndex, dryingLabel, moonPhase, rainCountdown } from "../data/indices.js";
-import { skyGradient, sunPhase } from "../data/sky.js";
+import { bandSkyColor, skyGradient, sunPhase } from "../data/sky.js";
 
 function fmt(value, unit = "", digits = 0) {
   return value == null || !Number.isFinite(value) ? "—" : `${value.toFixed(digits)}${unit}`;
@@ -155,6 +155,249 @@ function AmedasCard({ t, locale, location, settings }) {
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+// "YYYY-MM-DDTHH:MM" の時刻部分を小数時間にする。
+function hourOf(time) {
+  if (typeof time !== "string" || time.length < 16) return null;
+  const hour = Number(time.slice(11, 13));
+  const minute = Number(time.slice(14, 16));
+  return Number.isFinite(hour) && Number.isFinite(minute) ? hour + minute / 60 : null;
+}
+
+// 点列をなめらかな曲線パスにする（Catmull-Rom → ベジェ）。
+function smoothPath(points) {
+  if (points.length < 2) return "";
+  let d = `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const p0 = points[Math.max(0, i - 1)];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[Math.min(points.length - 1, i + 2)];
+    const c1x = p1.x + (p2.x - p0.x) / 6;
+    const c1y = p1.y + (p2.y - p0.y) / 6;
+    const c2x = p2.x - (p3.x - p1.x) / 6;
+    const c2y = p2.y - (p3.y - p1.y) / 6;
+    d += ` C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+  }
+  return d;
+}
+
+// 主役の「一日の帯」。0時〜24時の空の色・気温曲線・降水・日の出入りを1本に重ねる。
+function DayBand({ t, locale, settings, weather }) {
+  const hours = weather.todayHourly ?? [];
+  const today = weather.daily?.[0] ?? null;
+  const nowHour = hourOf(weather.current?.time);
+  const [selected, setSelected] = useState(null);
+  const bandRef = useRef(null);
+  if (hours.length === 0) return null;
+
+  const W = 720;
+  const bandTop = 26;
+  const bandBottom = 166;
+  const xOf = (hour) => (hour / 24) * W;
+  const nowInt = nowHour == null ? null : Math.min(23, Math.floor(nowHour));
+  const selectedHour = selected ?? nowInt ?? 12;
+  const entry =
+    hours.reduce((best, hour) => {
+      const h = hourOf(hour.time);
+      if (h == null) return best;
+      return best == null || Math.abs(h - selectedHour) < Math.abs(hourOf(best.time) - selectedHour) ? hour : best;
+    }, null) ?? hours[0];
+
+  const sunriseHour = hourOf(today?.sunrise);
+  const sunsetHour = hourOf(today?.sunset);
+  const isDayAt = (hour) => {
+    if (hour.isDay != null) return hour.isDay;
+    const h = hourOf(hour.time);
+    if (h == null || sunriseHour == null || sunsetHour == null) return true;
+    return h >= sunriseHour && h < sunsetHour;
+  };
+  const stops = hours
+    .map((hour) => {
+      const h = hourOf(hour.time);
+      if (h == null) return null;
+      return {
+        offset: Math.min(100, Math.max(0, ((h + 0.5) / 24) * 100)),
+        color: bandSkyColor(hour.weatherCode, isDayAt(hour), sunPhase(hour.time, weather.daily)),
+      };
+    })
+    .filter(Boolean);
+
+  const temps = hours.filter((hour) => hour.temperature != null && hourOf(hour.time) != null);
+  const tempMin = temps.length ? Math.min(...temps.map((hour) => hour.temperature)) : 0;
+  const tempMax = temps.length ? Math.max(...temps.map((hour) => hour.temperature)) : 1;
+  const span = Math.max(2, tempMax - tempMin);
+  const yOf = (temp) => 138 - ((temp - tempMin) / span) * 84;
+  const points = temps.map((hour) => ({ x: xOf(hourOf(hour.time) + 0.5), y: yOf(hour.temperature), hour }));
+  const maxPoint = points.reduce((best, p) => (best == null || p.hour.temperature > best.hour.temperature ? p : best), null);
+  const minPoint = points.reduce((best, p) => (best == null || p.hour.temperature < best.hour.temperature ? p : best), null);
+  const entryPoint = points.find((p) => p.hour === entry) ?? null;
+
+  const pickFromClientX = (clientX) => {
+    const rect = bandRef.current?.getBoundingClientRect();
+    if (!rect || rect.width === 0) return;
+    const fraction = Math.min(0.999, Math.max(0, (clientX - rect.left) / rect.width));
+    setSelected(Math.floor(fraction * 24));
+  };
+  const onPointerDown = (event) => {
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    pickFromClientX(event.clientX);
+  };
+  const onPointerMove = (event) => {
+    if (event.buttons > 0) pickFromClientX(event.clientX);
+  };
+  const onKeyDown = (event) => {
+    if (event.key === "ArrowLeft") setSelected(Math.max(0, selectedHour - 1));
+    if (event.key === "ArrowRight") setSelected(Math.min(23, selectedHour + 1));
+  };
+
+  const sunMarker = (hour, label, time) => {
+    if (hour == null) return null;
+    const x = xOf(hour);
+    const anchorEnd = x > W - 150;
+    return (
+      <g key={label}>
+        <line x1={x} y1={bandTop} x2={x} y2={bandBottom} stroke="rgba(255,255,255,0.85)" strokeWidth="2" strokeDasharray="5 5" />
+        <circle cx={x} cy={bandTop} r="6" fill="#ffd166" stroke="rgba(0,0,0,0.35)" strokeWidth="2" />
+        <text
+          x={anchorEnd ? x - 10 : x + 10}
+          y={bandTop + 24}
+          textAnchor={anchorEnd ? "end" : "start"}
+          className="home-band-sun-label"
+        >
+          {label} {time?.slice(11, 16)}
+        </text>
+      </g>
+    );
+  };
+
+  return (
+    <div className="home-card home-band-card">
+      <div className="home-card-label">{t.weather.dayBand}</div>
+      <div
+        className="home-band"
+        ref={bandRef}
+        role="slider"
+        tabIndex={0}
+        aria-label={t.weather.dayBand}
+        aria-valuemin={0}
+        aria-valuemax={23}
+        aria-valuenow={selectedHour}
+        aria-valuetext={`${selectedHour}:00`}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onKeyDown={onKeyDown}
+      >
+        <div className="home-band-icons" aria-hidden="true">
+          {hours
+            .filter((hour) => hourOf(hour.time) % 3 === 0)
+            .map((hour) => (
+              <span
+                key={hour.time}
+                className="home-band-icon"
+                style={{ left: `${((hourOf(hour.time) + 0.5) / 24) * 100}%` }}
+              >
+                <WeatherIcon code={hour.weatherCode} isDay={isDayAt(hour)} size={24} alt="" />
+              </span>
+            ))}
+        </div>
+        <svg className="home-band-svg" viewBox={`0 0 ${W} 200`} role="img" aria-label={t.weather.dayBand}>
+          <defs>
+            <linearGradient id="home-band-sky" x1="0" y1="0" x2="1" y2="0">
+              {stops.length > 0 && <stop offset="0%" stopColor={stops[0].color} />}
+              {stops.map((stop, i) => (
+                <stop key={i} offset={`${stop.offset}%`} stopColor={stop.color} />
+              ))}
+              {stops.length > 0 && <stop offset="100%" stopColor={stops[stops.length - 1].color} />}
+            </linearGradient>
+          </defs>
+          <rect x="0" y={bandTop} width={W} height={bandBottom - bandTop} rx="18" fill="url(#home-band-sky)" />
+          {hours.map((hour) => {
+            const h = hourOf(hour.time);
+            if (h == null) return null;
+            const prob = hour.precipitationProbability ?? (hour.precipitation > 0 ? 60 : 0);
+            if (!prob) return null;
+            const height = Math.max(4, (prob / 100) * 32);
+            return (
+              <rect
+                key={hour.time}
+                x={xOf(h + 0.5) - 9}
+                y={bandBottom - height}
+                width="18"
+                height={height}
+                rx="3"
+                fill="#a8dcff"
+                opacity={0.45 + (prob / 100) * 0.5}
+              />
+            );
+          })}
+          {points.length > 1 && (
+            <>
+              <path d={smoothPath(points)} fill="none" stroke="rgba(0,0,0,0.35)" strokeWidth="7" strokeLinecap="round" />
+              <path d={smoothPath(points)} fill="none" stroke="#fff" strokeWidth="3.5" strokeLinecap="round" />
+            </>
+          )}
+          {sunMarker(sunriseHour, t.weather.sunrise, today?.sunrise)}
+          {sunMarker(sunsetHour, t.weather.sunset, today?.sunset)}
+          {maxPoint && (
+            <text x={Math.min(W - 30, Math.max(30, maxPoint.x))} y={Math.max(bandTop + 20, maxPoint.y - 14)} textAnchor="middle" className="home-band-temp-label">
+              {fmt(convertTemp(maxPoint.hour.temperature, settings.tempUnit), "°")}
+            </text>
+          )}
+          {minPoint && minPoint !== maxPoint && (
+            <text x={Math.min(W - 30, Math.max(30, minPoint.x))} y={Math.min(bandBottom - 40, minPoint.y + 28)} textAnchor="middle" className="home-band-temp-label">
+              {fmt(convertTemp(minPoint.hour.temperature, settings.tempUnit), "°")}
+            </text>
+          )}
+          {nowHour != null && (
+            <g>
+              <line x1={xOf(nowHour)} y1={bandTop - 6} x2={xOf(nowHour)} y2={bandBottom} stroke="#fff" strokeWidth="3" />
+              <text x={Math.min(W - 24, Math.max(24, xOf(nowHour)))} y={bandTop - 12} textAnchor="middle" className="home-band-now-label">
+                {t.weather.now}
+              </text>
+            </g>
+          )}
+          <line
+            x1={xOf(selectedHour + 0.5)}
+            y1={bandTop}
+            x2={xOf(selectedHour + 0.5)}
+            y2={bandBottom}
+            stroke="#ffd166"
+            strokeWidth="3"
+            strokeDasharray="7 6"
+          />
+          {entryPoint && <circle cx={entryPoint.x} cy={entryPoint.y} r="8" fill="#ffd166" stroke="rgba(0,0,0,0.4)" strokeWidth="2.5" />}
+          {[0, 3, 6, 9, 12, 15, 18, 21, 24].map((h) => (
+            <text
+              key={h}
+              x={Math.min(W - 16, Math.max(16, xOf(h)))}
+              y={bandBottom + 28}
+              textAnchor="middle"
+              className="home-band-tick"
+            >
+              {h}
+            </text>
+          ))}
+        </svg>
+      </div>
+      <div className="home-band-readout">
+        <strong>
+          {entry.time.slice(11, 16)}
+          {selectedHour === nowInt ? ` · ${t.weather.now}` : ""}
+        </strong>
+        <WeatherIcon code={entry.weatherCode} isDay={isDayAt(entry)} size={26} alt={weatherCodeLabel(entry.weatherCode, locale)} />
+        <span>{weatherCodeLabel(entry.weatherCode, locale)}</span>
+        <strong>{fmt(convertTemp(entry.temperature, settings.tempUnit), "°")}</strong>
+        <span className="home-precip">
+          {t.weather.precipitationProbability} {fmt(entry.precipitationProbability, "%")}
+        </span>
+        <span>
+          {t.weather.wind} {fmt(convertWind(entry.windSpeed, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}
+        </span>
+      </div>
     </div>
   );
 }
@@ -441,7 +684,7 @@ export default function HomeTab({ t, settings, locationActions }) {
         <>
           <div className="home-hero">
             <div className="home-hero-main">
-              <WeatherIcon code={current.weatherCode} isDay={current.isDay} size={72} alt={weatherCodeLabel(current.weatherCode, locale)} />
+              <WeatherIcon code={current.weatherCode} isDay={current.isDay} size={54} alt={weatherCodeLabel(current.weatherCode, locale)} />
               <div className="home-hero-temp">{fmt(convertTemp(current.temperature, settings.tempUnit), "°")}</div>
             </div>
             <div className="home-hero-label">{weatherCodeLabel(current.weatherCode, locale)}</div>
@@ -452,6 +695,14 @@ export default function HomeTab({ t, settings, locationActions }) {
             </div>
           </div>
 
+          <DayBand
+            key={`${location.id}:${weather.todayHourly?.[0]?.time?.slice(0, 10) ?? ""}`}
+            t={t}
+            locale={locale}
+            settings={settings}
+            weather={weather}
+          />
+
           <p className="home-conclusion">
             {rainText}
             {advice.length > 0 && (
@@ -461,20 +712,6 @@ export default function HomeTab({ t, settings, locationActions }) {
               </>
             )}
           </p>
-
-          <div className="home-card">
-            <div className="home-card-label">{t.weather.hourly}</div>
-            <div className="hourly-row home-hourly">
-              {weather.hourly.slice(0, 24).map((hour, index) => (
-                <div key={hour.time} className="hourly-cell">
-                  <span className="home-dim">{index === 0 ? t.weather.now : hour.time.slice(11, 16)}</span>
-                  <WeatherIcon code={hour.weatherCode} size={26} alt={weatherCodeLabel(hour.weatherCode, locale)} />
-                  <strong>{fmt(convertTemp(hour.temperature, settings.tempUnit), "°")}</strong>
-                  <span className="home-precip">{fmt(hour.precipitationProbability, "%")}</span>
-                </div>
-              ))}
-            </div>
-          </div>
 
           <div className="home-card">
             <div className="home-card-label">{t.weather.daily}</div>

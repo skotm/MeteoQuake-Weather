@@ -31,6 +31,18 @@ export function sunPhase(currentTime, daily) {
   return best?.phase ?? null;
 }
 
+// 一日の帯の時刻ごとの空の色（単色）。白文字で4.5:1以上になる濃さに揃える。
+export function bandSkyColor(code, isDay, phase = null) {
+  if (phase && code != null && code <= 2) return phase === "sunrise" ? "#8a5a72" : "#6e3a5c";
+  if (isDay === 0 || isDay === false) return "#142344";
+  if (code == null || code <= 1) return "#2b66ad";
+  if (code === 2) return "#3d6d9e";
+  if (code === 3 || code === 45 || code === 48) return "#525f6a";
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return "#56748d";
+  if (code >= 95) return "#343b49";
+  return "#3d4f5c";
+}
+
 export function skyGradient(code, isDay, phase = null) {
   // 朝焼け・夕焼けは夜判定より優先する（日の出前・日の入り後は isDay=0 のため）。
   // 雨・雪・雷・曇りでは従来の空を優先し、晴れ・一部曇り（code 0〜2）だけ適用。

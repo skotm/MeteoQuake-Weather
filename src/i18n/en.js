@@ -35,6 +35,10 @@ export default {
     high: "H",
     low: "L",
     now: "Now",
+    dayBand: "Today",
+    sunrise: "Sunrise",
+    sunset: "Sunset",
+    precipitationProbability: "Rain chance",
   },
   tiles: {
     drying: "Laundry",

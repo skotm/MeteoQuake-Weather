@@ -35,6 +35,10 @@ export default {
     high: "最高",
     low: "最低",
     now: "今",
+    dayBand: "今日の一日",
+    sunrise: "日の出",
+    sunset: "日の入り",
+    precipitationProbability: "降水確率",
   },
   tiles: {
     drying: "洗濯物",

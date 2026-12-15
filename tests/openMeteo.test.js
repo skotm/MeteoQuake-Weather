@@ -33,6 +33,9 @@ test("ホーム用に正規化できる", () => {
   assert.equal(value.current.temperature, 8.4);
   assert.equal(value.hourly.length, 2);
   assert.equal(value.hourly[0].time, "2026-12-15T09:00");
+  // 一日の帯用に今日の分は0時から残る
+  assert.equal(value.todayHourly.length, 3);
+  assert.equal(value.todayHourly[0].time, "2026-12-15T08:00");
   assert.equal(value.daily[0].tempMax, 12);
   assert.equal(value.fetchedAt, 123);
 });
