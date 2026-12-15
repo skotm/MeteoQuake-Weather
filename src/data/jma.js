@@ -426,19 +426,11 @@ export function warningAreaLevels(data) {
 }
 
 export async function fetchWarningAreaLevels({ signal } = {}) {
-  let ok = 0;
-  const merged = {};
-  await Promise.all(OFFICES.map(async ([, , code]) => {
-    try {
-      const response = await fetch(`https://www.jma.go.jp/bosai/warning/data/r8/${code}.json`, { signal });
-      if (!response.ok) return;
-      ok += 1;
-      for (const [areaCode, level] of Object.entries(warningAreaLevels(await response.json()))) {
-        merged[areaCode] = Math.max(merged[areaCode] ?? 0, level);
-      }
-    } catch { /* 個別失敗は他で補う */ }
-  }));
-  if (ok === 0) throw new Error("warning fetch failed");
+  // 全国分が1ファイルに集約された map.json を使う（官署ごと58取得の代替）。
+  // 形式は官署別ファイルと同じ電文配列で、class20Items まで入っている。
+  const response = await fetch("https://www.jma.go.jp/bosai/warning/data/r8/map.json", { signal });
+  if (!response.ok) throw new Error(`warning map ${response.status}`);
+  const merged = warningAreaLevels(await response.json());
   try {
     const flood = await fetch("https://www.jma.go.jp/bosai/flood/data/r8/flood_xml.json", { signal });
     if (flood.ok) {
@@ -453,4 +445,99 @@ export async function fetchWarningAreaLevels({ signal } = {}) {
     }
   } catch { /* 氾濫情報の失敗は警報本体を妨げない */ }
   return merged;
+}
+
+// ---- 今日の全国の記録（アメダス極値CSV） ----
+// 気象庁の統計ページ用CSV（Shift_JIS）。公式APIではないため、
+// 列名に日付が埋め込まれる前提で列位置ベース＋ヘッダ検証で読む。
+export const RECORDS_TTL_MS = 30 * 60 * 1000;
+
+const EXTREME_CSVS = {
+  maxTemp: {
+    url: "https://www.data.jma.go.jp/stats/data/mdrr/tem_rct/alltable/mxtemsadext00_rct.csv",
+    headerWord: "最高気温", valueCol: 9, timeCols: [11, 12], flagCol: 18, pickMax: true,
+  },
+  minTemp: {
+    url: "https://www.data.jma.go.jp/stats/data/mdrr/tem_rct/alltable/mntemsadext00_rct.csv",
+    headerWord: "最低気温", valueCol: 9, timeCols: [11, 12], flagCol: 18, pickMax: false,
+  },
+  precip24h: {
+    url: "https://www.data.jma.go.jp/stats/data/mdrr/pre_rct/alltable/pre24h00_rct.csv",
+    headerWord: "最大値", valueCol: 11, timeCols: [13, 14], flagCol: 16, pickMax: true,
+  },
+};
+
+// 地点名の読み仮名（括弧内）を落とす。入れ子括弧にも対応する。
+function stripKana(name) {
+  let result = name ?? "";
+  let prev;
+  do {
+    prev = result;
+    result = result.replace(/（[^（）]*）/g, "");
+  } while (result !== prev);
+  return result.trim();
+}
+
+export function parseExtremeCsv(text, kind) {
+  const spec = EXTREME_CSVS[kind];
+  if (!spec) throw new Error(`unknown extreme kind ${kind}`);
+  const lines = text.split(/\r?\n/).filter((line) => line.length > 0);
+  if (lines.length < 2) throw new Error("extreme csv empty");
+  const header = lines[0].split(",");
+  if (header[0] !== "観測所番号" || header[2] !== "地点" || !(header[spec.valueCol] ?? "").includes(spec.headerWord)) {
+    throw new Error("extreme csv header mismatch");
+  }
+  let best = null;
+  const flagged = [];
+  let time = null;
+  for (const line of lines.slice(1)) {
+    const cols = line.split(",");
+    const value = Number(cols[spec.valueCol]);
+    if (!Number.isFinite(value)) continue;
+    if (!time && cols[4]) {
+      time = `${cols[4]}-${cols[5].padStart(2, "0")}-${cols[6].padStart(2, "0")} ${cols[7].padStart(2, "0")}:${cols[8].padStart(2, "0")}`;
+    }
+    const [hour, minute] = spec.timeCols.map((i) => cols[i]);
+    const entry = {
+      value,
+      pref: (cols[1] ?? "").replace(/\s+/g, ""),
+      name: stripKana(cols[2]),
+      time: hour ? `${hour.padStart(2, "0")}:${(minute ?? "00").padStart(2, "0")}` : null,
+      record: Boolean(cols[spec.flagCol]?.trim()),
+    };
+    if (!best || (spec.pickMax ? value > best.value : value < best.value)) best = entry;
+    if (entry.record) flagged.push({ kind, ...entry });
+  }
+  if (!best) throw new Error("extreme csv no values");
+  return { best, flagged, time };
+}
+
+let recordsCache = null;
+
+export async function fetchTodayRecords({ signal } = {}) {
+  if (recordsCache && Date.now() - recordsCache.fetchedAt < RECORDS_TTL_MS) {
+    return { ...recordsCache.value, stale: false };
+  }
+  try {
+    const kinds = Object.keys(EXTREME_CSVS);
+    const results = await Promise.all(kinds.map(async (kind) => {
+      const response = await fetch(EXTREME_CSVS[kind].url, { signal });
+      if (!response.ok) throw new Error(`extreme csv ${response.status}`);
+      const text = new TextDecoder("shift-jis").decode(await response.arrayBuffer());
+      return parseExtremeCsv(text, kind);
+    }));
+    const value = {
+      maxTemp: results[0].best,
+      minTemp: results[1].best,
+      precip24h: results[2].best,
+      flagged: results.flatMap((r) => r.flagged).slice(0, 6),
+      time: results[0].time ?? results[2].time,
+      fetchedAt: Date.now(),
+    };
+    recordsCache = { fetchedAt: value.fetchedAt, value };
+    return { ...value, stale: false };
+  } catch (error) {
+    if (recordsCache) return { ...recordsCache.value, stale: true };
+    throw error;
+  }
 }

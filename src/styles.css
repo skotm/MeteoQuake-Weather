@@ -673,3 +673,20 @@ button { font: inherit; }
   padding: 4px;
   cursor: pointer;
 }
+.home-records { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.home-records li { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.home-records-label { font-size: 13px; font-weight: 700; letter-spacing: 0.04em; color: rgba(255, 255, 255, 0.88); min-width: 76px; }
+.home-records strong { font-size: 22px; font-weight: 600; }
+.home-records-place { font-size: 13px; color: rgba(255, 255, 255, 0.92); }
+.home-records-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #ffef00;
+  color: #000;
+  font-size: 11px;
+  font-weight: 700;
+}
+.home-records-flagged { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
+.home-records-flagged .home-records-badge { margin-left: 0; }

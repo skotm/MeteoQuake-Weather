@@ -4,7 +4,7 @@ import { ThemeContext } from "../ui/theme.js";
 import { useGlassSurface } from "../ui/glass.jsx";
 import { MAX_LOCATIONS, reverseGeocode, searchPlaces } from "../state/locations.js";
 import { aqiLabel, fetchAirQuality, fetchHomeWeather, isJapanLocation } from "../data/openMeteo.js";
-import { fetchNearestAmedas, fetchWarnings, WARNING_LEVEL_COLOR, WARNING_LEVEL_TEXT, windDirName } from "../data/jma.js";
+import { fetchNearestAmedas, fetchTodayRecords, fetchWarnings, WARNING_LEVEL_COLOR, WARNING_LEVEL_TEXT, windDirName } from "../data/jma.js";
 import { WeatherIcon } from "../ui/weatherIcon.jsx";
 import { weatherCodeLabel } from "../data/weatherCodes.js";
 import { startVisiblePolling } from "../data/visiblePolling.js";
@@ -183,6 +183,61 @@ function AmedasCard({ t, locale, location, settings }) {
             <button type="button" className="home-text-button" onClick={() => setOpen(!open)}>
               {open ? t.home.showLess : t.home.showMore}
             </button>
+          </div>
+        </>
+      )}
+    </HomeGlass>
+  );
+}
+
+
+function RecordsCard({ t, locale, location, settings }) {
+  const japan = location && isJapanLocation(location);
+  const { value, failed } = usePolled(
+    () => (japan ? fetchTodayRecords() : Promise.resolve(null)),
+    [location?.id],
+    30 * 60 * 1000,
+  );
+  if (!japan) return null;
+  const rows = value ? [
+    { label: t.records.maxTemp, entry: value.maxTemp, text: fmt(convertTemp(value.maxTemp.value, settings.tempUnit), "°", 1) },
+    { label: t.records.minTemp, entry: value.minTemp, text: fmt(convertTemp(value.minTemp.value, settings.tempUnit), "°", 1) },
+    { label: t.records.precip24h, entry: value.precip24h, text: fmt(value.precip24h.value, " mm", 1) },
+  ] : [];
+  return (
+    <HomeGlass settings={settings} className="home-card">
+      <div className="home-card-label">{t.records.title}</div>
+      {!value ? (
+        <p className="home-note" style={{ margin: 0 }}>{failed ? t.records.unconfirmed : t.weather.loading}</p>
+      ) : (
+        <>
+          <ul className="home-records">
+            {rows.map(({ label, entry, text }) => (
+              <li key={label}>
+                <span className="home-records-label">{label}</span>
+                <strong>{text}</strong>
+                <span className="home-records-place">
+                  {entry.pref} {entry.name}
+                  {entry.time ? ` · ${entry.time}` : ""}
+                  {entry.record ? <span className="home-records-badge">{t.records.recordUpdated}</span> : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {value.flagged.length > 0 && (
+            <p className="home-records-flagged">
+              {value.flagged.map((entry) => (
+                <span key={`${entry.kind}-${entry.name}`} className="home-records-badge">
+                  {t.records[entry.kind]} {entry.pref} {entry.name} {t.records.recordUpdated}
+                </span>
+              ))}
+            </p>
+          )}
+          <div className="home-card-foot">
+            <span>
+              {value.time ?? ""} · {locale === "ja" ? "気象庁" : "JMA"}
+              {failed || value.stale ? ` · ${t.warnings.stale}` : ""}
+            </span>
           </div>
         </>
       )}
@@ -872,6 +927,8 @@ export default function HomeTab({ t, settings, locationActions }) {
           </div>
 
           <AmedasCard t={t} locale={locale} location={location} settings={settings} />
+
+          <RecordsCard t={t} locale={locale} location={location} settings={settings} />
 
           <p className="home-source">
             {t.weather.source} · {t.weather.fetchedAt} {fetched}

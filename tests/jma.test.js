@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { matchCityCode, nearestStation, normalizeWarnings, officeForLocation, warningAreaLevels } from "../src/data/jma.js";
+import { matchCityCode, nearestStation, normalizeWarnings, officeForLocation, parseExtremeCsv, warningAreaLevels } from "../src/data/jma.js";
 import { aqiLabel } from "../src/data/openMeteo.js";
 
 test("officeForLocation matches admin1 and nearest office", () => {
@@ -89,4 +89,19 @@ test("matchCityCode matches English name without suffix and saved Japanese name"
   assert.equal(matchCityCode(class20s, { name: "Shirokumo" }, "99").code, "9900200");
   assert.equal(matchCityCode(class20s, { name: "Aozora", cityNameJa: "白雲区" }, "99").code, "9900200");
   assert.equal(matchCityCode(class20s, { name: "Nowhere" }, "99"), null);
+});
+
+test("parseExtremeCsv picks national extreme and flagged records by column position", () => {
+  const header = ["観測所番号", "都道府県", "地点", "国際地点番号", "現在時刻(年)", "現在時刻(月)", "現在時刻(日)", "現在時刻(時)", "現在時刻(分)",
+    "15日の最高気温(℃)", "品質", "起時（時）", "起時（分）", "品質", "平年差", "前日差", "旬（月）", "旬", "極値更新"];
+  const row = (pref, name, value, flag) => ["1", pref, name, "", "2026", "12", "15", "19", "00", value, "4", "11", "44", "4", "", "", "12", "1", flag].join(",");
+  const text = [header.join(","), row("沖縄県", "南大東（ミナミダイトウ）", "26.7", ""), row("東京都", "青ヶ島（アオガシマ）", "25.0", "12"), row("北海道", "欠測（ケッソク）", "///", "")].join("\n");
+  const { best, flagged, time } = parseExtremeCsv(text, "maxTemp");
+  assert.equal(best.value, 26.7);
+  assert.equal(best.name, "南大東");
+  assert.equal(best.time, "11:44");
+  assert.equal(flagged.length, 1);
+  assert.equal(flagged[0].name, "青ヶ島");
+  assert.equal(time, "2026-12-15 19:00");
+  assert.throws(() => parseExtremeCsv("a,b,c\n1,2,3", "maxTemp"));
 });

@@ -88,6 +88,14 @@ export default {
     minTemp: "Min temp",
     distance: (km) => `about ${km} km`,
   },
+  records: {
+    title: "Today's records across Japan",
+    unconfirmed: "Could not fetch national records (unconfirmed)",
+    maxTemp: "Highest temp",
+    minTemp: "Lowest temp",
+    precip24h: "Rain (24 h)",
+    recordUpdated: "Record updated",
+  },
   models: {
     noLocation: "Save a place on the Home tab first.",
     agreement: "Model agreement (our estimate)",

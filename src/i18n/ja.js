@@ -88,6 +88,14 @@ export default {
     minTemp: "最低気温",
     distance: (km) => `約${km} km`,
   },
+  records: {
+    title: "今日の全国の記録",
+    unconfirmed: "全国の記録を取得できませんでした（未確認）",
+    maxTemp: "最高気温",
+    minTemp: "最低気温",
+    precip24h: "24時間降水量",
+    recordUpdated: "極値更新",
+  },
   models: {
     noLocation: "先にホームで地点を登録してください。",
     agreement: "モデル一致度（独自目安）",
