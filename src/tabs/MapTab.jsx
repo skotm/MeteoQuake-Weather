@@ -429,7 +429,7 @@ export default function MapTab({ t, settings, locationActions }) {
             id: "world-line",
             type: "line",
             source: "world",
-            "source-layer": "world",
+            "source-layer": "world-line",
             paint: { "line-color": "#c3ccd4", "line-width": ["interpolate", ["linear"], ["zoom"], 2, 0.5, 6, 0.9, 10, 1.2] },
           },
           {
@@ -443,7 +443,7 @@ export default function MapTab({ t, settings, locationActions }) {
             id: "pref-line",
             type: "line",
             source: "prefectures",
-            "source-layer": "prefectures",
+            "source-layer": "prefectures-line",
             paint: { "line-color": "#b9c4ce", "line-width": ["interpolate", ["linear"], ["zoom"], 2, 0.5, 6, 0.9, 10, 1.2] },
           },
         ],
