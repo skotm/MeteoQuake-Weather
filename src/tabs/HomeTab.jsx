@@ -219,7 +219,9 @@ function DayBand({ t, locale, settings, weather }) {
   const W = 720;
   const bandTop = 26;
   const bandBottom = 226;
-  const xOf = (hour) => (hour / 24) * W;
+  const plotLeft = 18;
+  const plotWidth = W - plotLeft * 2;
+  const xOf = (hour) => plotLeft + (hour / 24) * plotWidth;
   const nowInt = nowHour == null ? null : Math.min(23, Math.floor(nowHour));
   const selectedHour = selected ?? nowInt ?? 12;
   const entry =
@@ -242,7 +244,7 @@ function DayBand({ t, locale, settings, weather }) {
       const h = hourOf(hour.time);
       if (h == null) return null;
       return {
-        offset: Math.min(100, Math.max(0, ((h + 0.5) / 24) * 100)),
+        offset: Math.min(100, Math.max(0, (xOf(h) / W) * 100)),
         color: bandSkyColor(hour.weatherCode, isDayAt(hour), sunPhase(hour.time, weather.daily)),
       };
     })
@@ -253,7 +255,7 @@ function DayBand({ t, locale, settings, weather }) {
   const tempMax = temps.length ? Math.max(...temps.map((hour) => hour.temperature)) : 1;
   const span = Math.max(2, tempMax - tempMin);
   const yOf = (temp) => 196 - ((temp - tempMin) / span) * 124;
-  const points = temps.map((hour) => ({ x: xOf(hourOf(hour.time) + 0.5), y: yOf(hour.temperature), hour }));
+  const points = temps.map((hour) => ({ x: xOf(hourOf(hour.time)), y: yOf(hour.temperature), hour }));
   const maxPoint = points.reduce((best, p) => (best == null || p.hour.temperature > best.hour.temperature ? p : best), null);
   const minPoint = points.reduce((best, p) => (best == null || p.hour.temperature < best.hour.temperature ? p : best), null);
   const entryPoint = points.find((p) => p.hour === entry) ?? null;
@@ -261,8 +263,8 @@ function DayBand({ t, locale, settings, weather }) {
   const pickFromClientX = (clientX) => {
     const rect = bandRef.current?.getBoundingClientRect();
     if (!rect || rect.width === 0) return;
-    const fraction = Math.min(0.999, Math.max(0, (clientX - rect.left) / rect.width));
-    setSelected(Math.floor(fraction * 24));
+    const svgX = ((clientX - rect.left) / rect.width) * W;
+    setSelected(Math.min(23, Math.max(0, Math.round(((svgX - plotLeft) / plotWidth) * 24))));
   };
   const onPointerDown = (event) => {
     event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -320,7 +322,7 @@ function DayBand({ t, locale, settings, weather }) {
               <span
                 key={hour.time}
                 className="home-band-icon"
-                style={{ left: `${((hourOf(hour.time) + 0.5) / 24) * 100}%` }}
+                style={{ left: `${(xOf(hourOf(hour.time)) / W) * 100}%` }}
               >
                 <WeatherIcon code={hour.weatherCode} isDay={isDayAt(hour)} size={24} alt="" />
               </span>
@@ -346,7 +348,7 @@ function DayBand({ t, locale, settings, weather }) {
             return (
               <rect
                 key={hour.time}
-                x={xOf(h + 0.5) - 9}
+                x={xOf(h) - 9}
                 y={bandBottom - height}
                 width="18"
                 height={height}
@@ -365,12 +367,12 @@ function DayBand({ t, locale, settings, weather }) {
           {sunMarker(sunriseHour, t.weather.sunrise, today?.sunrise)}
           {sunMarker(sunsetHour, t.weather.sunset, today?.sunset)}
           {maxPoint && (
-            <text x={Math.min(W - 30, Math.max(30, maxPoint.x))} y={Math.max(bandTop + 20, maxPoint.y - 14)} textAnchor="middle" className="home-band-temp-label">
+            <text x={Math.min(W - 24, Math.max(24, maxPoint.x))} y={Math.max(bandTop + 20, maxPoint.y - 14)} textAnchor="middle" className="home-band-temp-label">
               {fmt(convertTemp(maxPoint.hour.temperature, settings.tempUnit), "°")}
             </text>
           )}
           {minPoint && minPoint !== maxPoint && (
-            <text x={Math.min(W - 30, Math.max(30, minPoint.x))} y={Math.min(bandBottom - 40, minPoint.y + 28)} textAnchor="middle" className="home-band-temp-label">
+            <text x={Math.min(W - 24, Math.max(24, minPoint.x))} y={Math.min(bandBottom - 6, minPoint.y + 28)} textAnchor="middle" className="home-band-temp-label">
               {fmt(convertTemp(minPoint.hour.temperature, settings.tempUnit), "°")}
             </text>
           )}
@@ -383,9 +385,9 @@ function DayBand({ t, locale, settings, weather }) {
             </g>
           )}
           <line
-            x1={xOf(selectedHour + 0.5)}
+            x1={xOf(selectedHour)}
             y1={bandTop}
-            x2={xOf(selectedHour + 0.5)}
+            x2={xOf(selectedHour)}
             y2={bandBottom}
             stroke="#ffd166"
             strokeWidth="3"
@@ -395,7 +397,7 @@ function DayBand({ t, locale, settings, weather }) {
           {[0, 3, 6, 9, 12, 15, 18, 21, 24].map((h) => (
             <text
               key={h}
-              x={Math.min(W - 16, Math.max(16, xOf(h)))}
+              x={xOf(h)}
               y={bandBottom + 28}
               textAnchor="middle"
               className="home-band-tick"
