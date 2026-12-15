@@ -408,7 +408,6 @@ export default function MapTab({ t, settings, locationActions }) {
           world: {
             type: "vector",
             url: `pmtiles://${import.meta.env.BASE_URL}map/world.pmtiles`,
-            maxzoom: 6,
           },
           prefectures: {
             type: "vector",
@@ -428,7 +427,6 @@ export default function MapTab({ t, settings, locationActions }) {
           {
             id: "world-line",
             type: "line",
-            maxzoom: 6,
             source: "world",
             "source-layer": "world-line",
             paint: { "line-color": "#c3ccd4", "line-width": ["interpolate", ["linear"], ["zoom"], 2, 0.5, 6, 0.9, 10, 1.2] },
