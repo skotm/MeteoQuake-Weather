@@ -1,6 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agreementScore, normalizeModelSeries } from "../src/data/models.js";
+import {
+  agreementScore,
+  normalizeModelSeries,
+  normalizeModelGrid,
+  precip3h,
+  precipColor,
+  seriesStats,
+  contourSegments,
+  GRID_POINTS,
+  GRID_API_COST,
+} from "../src/data/models.js";
 
 test("モデル系列を正規化できる", () => {
   const value = normalizeModelSeries(
@@ -28,4 +38,42 @@ test("一致度はモデルが近いほど高い", () => {
     "temperature_2m",
   );
   assert.ok(close > far);
+});
+
+test("格子データをモデルごとに正規化できる", () => {
+  const value = normalizeModelGrid(
+    [
+      { hourly: { time: ["2026-12-15T09:00"], precipitation_gfs_seamless: [1], temperature_850hPa_gfs_seamless: [2] } },
+      { hourly: { time: ["2026-12-15T09:00"], precipitation_gfs_seamless: [3], temperature_850hPa_gfs_seamless: [4] } },
+    ],
+    ["gfs_seamless"],
+  );
+  assert.equal(value.models[0].precip[1][0], 3);
+  assert.equal(value.models[0].temp850[0][0], 2);
+  assert.equal(GRID_POINTS, 270);
+  assert.equal(GRID_API_COST, 378);
+});
+
+test("3時間積算と降水色", () => {
+  assert.equal(precip3h([1, 2, 3, 4], 2), 6);
+  assert.equal(precip3h([1, null, 3], 2), null);
+  assert.equal(precip3h([1, 2, 3], 1), null);
+  assert.equal(precipColor(0.05), null);
+  assert.equal(precipColor(0.1), "#9ca3af");
+  assert.equal(precipColor(120), "#312e81");
+});
+
+test("平均とばらつき帯", () => {
+  const stats = seriesStats([{ values: [10, null] }, { values: [14, 20] }]);
+  assert.deepEqual(stats.mean, [12, 20]);
+  assert.deepEqual(stats.min, [10, 20]);
+  assert.deepEqual(stats.max, [14, 20]);
+});
+
+test("等値線の線分を引ける", () => {
+  const field = [[-3, 3], [-3, 3]];
+  const segments = contourSegments(field, [35, 36], [139, 140], 0);
+  assert.equal(segments.length, 1);
+  assert.ok(Math.abs(segments[0][0] - 139.5) < 1e-9);
+  assert.equal(contourSegments([[null, 3], [-3, 3]], [35, 36], [139, 140], 0).length, 0);
 });

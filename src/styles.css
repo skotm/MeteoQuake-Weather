@@ -525,3 +525,81 @@ button { font: inherit; }
   padding: 6px;
   cursor: pointer;
 }
+
+.models-panel { margin-bottom: 14px; }
+.models-hero {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 6px;
+}
+.models-hero .agreement strong { font-size: 56px; }
+.models-cursor-time {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  margin-top: 10px;
+}
+.model-legend-rows { display: flex; flex-direction: column; margin: 6px 0 12px; }
+.model-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  appearance: none;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid;
+  padding: 9px 2px;
+  font-size: 13px;
+  text-align: left;
+}
+.model-legend-row:not(.is-on) { opacity: 0.5; }
+.model-legend-name { font-weight: 700; min-width: 52px; }
+.model-legend-detail { flex: 1; font-size: 12px; }
+.model-legend-value { font-variant-numeric: tabular-nums; font-weight: 600; }
+.models-map-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.models-map-head h2 { margin: 0; }
+.models-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0;
+}
+.models-slider-time { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.models-slider-row input[type="range"] { flex: 1; min-width: 0; }
+.model-map-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (min-width: 640px) {
+  .model-map-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.model-map-cell { margin: 0; min-width: 0; }
+.model-map-cell figcaption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+.model-map-cell figcaption span:last-child { font-weight: 400; font-size: 11px; }
+.model-map-canvas { display: block; border-radius: 10px; }
+.precip-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 11px;
+  margin: 12px 0 8px;
+}
+.precip-legend-item { display: inline-flex; align-items: center; gap: 3px; }
+.precip-legend-swatch { width: 12px; height: 10px; border-radius: 2px; display: inline-block; }
