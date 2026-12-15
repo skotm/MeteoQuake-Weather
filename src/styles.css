@@ -370,10 +370,16 @@ button { font: inherit; }
   text-shadow: 0 1px 10px rgba(0, 0, 0, 0.2);
 }
 .home-card {
-  background: rgba(8, 18, 36, 0.32);
-  border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 20px;
   padding: 14px 16px;
+}
+/* ガラス面(ぼかしと背景色はHomeGlass側で付ける)。縁の光と影だけここで持つ。 */
+.home-glass {
+  border-radius: 20px;
+  box-shadow:
+    inset 0 0 0 0.75px rgba(255, 255, 255, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 8px 24px rgba(0, 0, 0, 0.18);
 }
 .home-card-label {
   font-size: 12px;
@@ -446,8 +452,6 @@ button { font: inherit; }
   .home-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 .home-tile {
-  background: rgba(8, 18, 36, 0.32);
-  border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 20px;
   padding: 14px 16px;
   display: flex;

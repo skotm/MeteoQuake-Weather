@@ -1,5 +1,6 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { ThemeContext } from "../ui/theme.js";
+import { useGlassSurface } from "../ui/glass.jsx";
 import { MAX_LOCATIONS, reverseGeocode, searchPlaces } from "../state/locations.js";
 import { aqiLabel, fetchAirQuality, fetchHomeWeather, isJapanLocation } from "../data/openMeteo.js";
 import { fetchNearestAmedas, fetchWarnings, WARNING_LEVEL_COLOR, WARNING_LEVEL_TEXT, windDirName } from "../data/jma.js";
@@ -37,13 +38,34 @@ function usePolled(loader, deps, intervalMs) {
   return state;
 }
 
-function Tile({ label, value, sub }) {
+// ホームのカード面。空グラデーションの上にぼかしを効かせるガラス面で、
+// 白文字が読めるよう色味は濃紺に固定する。設定のガラスぼかしOFF時は
+// 不透明に、パネル濃さは背景の濃さに反映する(文字は薄めない)。
+function HomeGlass({ settings, className = "", children }) {
+  const surface = useGlassSurface({ blur: 16, tintColor: "#081224" });
+  const panelOpacity = settings?.panelOpacity ?? 0.82;
+  const alpha = surface.glassOpaque ? Math.max(0.9, panelOpacity) : 0.2 + panelOpacity * 0.45;
   return (
-    <div className="home-tile">
+    <div
+      className={`home-glass ${className}`}
+      style={{
+        backdropFilter: surface.backdropFilter,
+        WebkitBackdropFilter: surface.backdropFilter,
+        background: `rgba(8, 18, 36, ${alpha.toFixed(3)})`,
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+function Tile({ label, value, sub, settings }) {
+  return (
+    <HomeGlass settings={settings} className="home-tile">
       <span className="home-tile-label">{label}</span>
       <strong className="home-tile-value">{value}</strong>
       {sub ? <span className="home-tile-sub">{sub}</span> : null}
-    </div>
+    </HomeGlass>
   );
 }
 
@@ -111,7 +133,7 @@ function AmedasCard({ t, locale, location, settings }) {
     ? `${windDirName(value.windDirection, locale) ?? ""} ${fmt(convertWind(value.wind, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}`
     : "";
   return (
-    <div className="home-card">
+    <HomeGlass settings={settings} className="home-card">
       <div className="home-card-label">{t.amedas.title}</div>
       {!value ? (
         <p className="home-note" style={{ margin: 0 }}>{failed ? t.amedas.unconfirmed : t.weather.loading}</p>
@@ -155,7 +177,7 @@ function AmedasCard({ t, locale, location, settings }) {
           </div>
         </>
       )}
-    </div>
+    </HomeGlass>
   );
 }
 
@@ -275,7 +297,7 @@ function DayBand({ t, locale, settings, weather }) {
   };
 
   return (
-    <div className="home-card home-band-card">
+    <HomeGlass settings={settings} className="home-card home-band-card">
       <div className="home-card-label">{t.weather.dayBand}</div>
       <div
         className="home-band"
@@ -398,7 +420,7 @@ function DayBand({ t, locale, settings, weather }) {
           {t.weather.wind} {fmt(convertWind(entry.windSpeed, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}
         </span>
       </div>
-    </div>
+    </HomeGlass>
   );
 }
 
@@ -713,7 +735,7 @@ export default function HomeTab({ t, settings, locationActions }) {
             )}
           </p>
 
-          <div className="home-card">
+          <HomeGlass settings={settings} className="home-card">
             <div className="home-card-label">{t.weather.daily}</div>
             <ul className="home-daily">
               {weather.daily.map((day) => (
@@ -735,32 +757,37 @@ export default function HomeTab({ t, settings, locationActions }) {
                 </li>
               ))}
             </ul>
-          </div>
+          </HomeGlass>
 
           <div className="home-tiles">
             <Tile
+              settings={settings}
               label={t.weather.wind}
               value={fmt(convertWind(current.windSpeed, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}
             />
-            <Tile label={t.weather.humidity} value={fmt(current.humidity, "%")} />
-            <Tile label={t.weather.pressure} value={fmt(current.pressure, " hPa")} />
-            <Tile label={t.tiles.uv} value={fmt(weather.hourly[0]?.uvIndex, "", 1)} />
+            <Tile settings={settings} label={t.weather.humidity} value={fmt(current.humidity, "%")} />
+            <Tile settings={settings} label={t.weather.pressure} value={fmt(current.pressure, " hPa")} />
+            <Tile settings={settings} label={t.tiles.uv} value={fmt(weather.hourly[0]?.uvIndex, "", 1)} />
             <Tile
+              settings={settings}
               label={t.tiles.visibility}
               value={weather.hourly[0]?.visibility == null ? "—" : `${(weather.hourly[0].visibility / 1000).toFixed(1)} km`}
             />
             <Tile
+              settings={settings}
               label={t.tiles.aqi}
               value={air?.usAqi == null ? "—" : `${Math.round(air.usAqi)}`}
               sub={air?.usAqi == null ? "" : `${aqiLabel(air.usAqi, locale)}${air.pm25 == null ? "" : ` · PM2.5 ${air.pm25.toFixed(1)}`}`}
             />
-            <Tile label={t.tiles.drying} value={dryingLabel(drying, locale)} sub={drying == null ? "" : `${drying} / 100`} />
+            <Tile settings={settings} label={t.tiles.drying} value={dryingLabel(drying, locale)} sub={drying == null ? "" : `${drying} / 100`} />
             <Tile
+              settings={settings}
               label={t.tiles.moon}
               value={locale === "ja" ? moon.nameJa : `${Math.round(moon.illumination * 100)}%`}
               sub={`${t.tiles.moonAge} ${moon.age.toFixed(1)}`}
             />
             <Tile
+              settings={settings}
               label={t.tiles.sun}
               value={today ? `${today.sunrise?.slice(11, 16) ?? "—"} / ${today.sunset?.slice(11, 16) ?? "—"}` : "—"}
             />
