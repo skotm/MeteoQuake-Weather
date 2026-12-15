@@ -1,22 +1,19 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ThemeContext } from "../ui/theme.js";
+import { useGlassSurface } from "../ui/glass.jsx";
 import { MAX_LOCATIONS, reverseGeocode, searchPlaces } from "../state/locations.js";
 import { aqiLabel, fetchAirQuality, fetchHomeWeather, isJapanLocation } from "../data/openMeteo.js";
-import { fetchNearestAmedas, fetchTodayRecords, fetchWarnings, WARNING_LEVEL_COLOR, windDirName } from "../data/jma.js";
+import { fetchNearestAmedas, fetchTodayRecords, fetchWarnings, WARNING_LEVEL_COLOR, WARNING_LEVEL_TEXT, windDirName } from "../data/jma.js";
 import { WeatherIcon } from "../ui/weatherIcon.jsx";
 import { weatherCodeLabel } from "../data/weatherCodes.js";
 import { startVisiblePolling } from "../data/visiblePolling.js";
-import { convertTemp, convertWind, tempUnitLabel, windUnitLabel } from "../data/units.js";
+import { convertTemp, convertWind, windUnitLabel } from "../data/units.js";
 import { clothingAdvice, dryingIndex, dryingLabel, moonPhase, rainCountdown } from "../data/indices.js";
-import { bandSkyColor, sunPhase } from "../data/sky.js";
+import { bandSkyColor, skyGradient, sunPhase } from "../data/sky.js";
 
 function fmt(value, unit = "", digits = 0) {
   return value == null || !Number.isFinite(value) ? "—" : `${value.toFixed(digits)}${unit}`;
-}
-
-function clamp01(value) {
-  return Math.min(1, Math.max(0, value));
 }
 
 function usePolled(loader, deps, intervalMs) {
@@ -42,157 +39,39 @@ function usePolled(loader, deps, intervalMs) {
   return state;
 }
 
-// ホームの面。計器盤として、不透明寄りの面＋細い罫線＋小さな角丸に統一する。
-// 色はテーマ別のCSS変数（.home-page側で設定）から取る。
-function Panel({ className = "", style, children }) {
+// ホームのカード面。空グラデーションの上にぼかしを効かせるガラス面で、
+// 白文字が読めるよう色味は濃紺に固定する。設定のガラスぼかしOFF時は
+// 不透明に、パネル濃さは背景の濃さに反映する(文字は薄めない)。
+function HomeGlass({ settings, className = "", style, children }) {
+  const surface = useGlassSurface({ blur: 16, tintColor: "#081224" });
+  const panelOpacity = settings?.panelOpacity ?? 0.82;
+  const alpha = surface.glassOpaque ? Math.max(0.9, panelOpacity) : 0.2 + panelOpacity * 0.45;
   return (
-    <div className={`home-panel ${className}`} style={style}>
+    <div
+      className={`home-glass ${className}`}
+      style={{
+        backdropFilter: surface.backdropFilter,
+        WebkitBackdropFilter: surface.backdropFilter,
+        background: `rgba(8, 18, 36, ${alpha.toFixed(3)})`,
+        ...style,
+      }}
+    >
       {children}
     </div>
   );
 }
 
-// 英字キャップスの小ラベル＋日本語ラベル（英語表示ではキャップスのみ）。
-function CapsLabel({ caps, label, locale }) {
+function Tile({ label, value, sub, settings }) {
   return (
-    <div className="home-label">
-      {caps}
-      {locale === "ja" && label ? <span className="home-label-jp">{label}</span> : null}
-    </div>
+    <HomeGlass settings={settings} className="home-tile">
+      <span className="home-tile-label">{label}</span>
+      <strong className="home-tile-value">{value}</strong>
+      {sub ? <span className="home-tile-sub">{sub}</span> : null}
+    </HomeGlass>
   );
 }
 
-// 目盛り刻み付きの横ゲージ。
-function GaugeRow({ name, valueText, ratio, tone = "" }) {
-  return (
-    <div className="home-gauge">
-      <div className="home-gauge-row">
-        <span className="home-gauge-name">{name}</span>
-        <span className="home-gauge-value mono">{valueText}</span>
-      </div>
-      <div className="home-gauge-track">
-        {ratio != null && (
-          <div className={`home-gauge-fill ${tone}`} style={{ width: `${clamp01(ratio) * 100}%` }} />
-        )}
-      </div>
-    </div>
-  );
-}
-
-// 風の方位盤。direction は風の吹いてくる向き（度、北=0）。矢印は吹いていく向きを指す。
-function Compass({ direction }) {
-  const ticks = [];
-  for (let i = 0; i < 8; i += 1) {
-    const angle = (i * 45 * Math.PI) / 180;
-    const inner = i % 2 === 0 ? 24 : 26;
-    ticks.push(
-      <line
-        key={i}
-        x1={36 + inner * Math.sin(angle)}
-        y1={36 - inner * Math.cos(angle)}
-        x2={36 + 30 * Math.sin(angle)}
-        y2={36 - 30 * Math.cos(angle)}
-      />,
-    );
-  }
-  let arrow = null;
-  if (direction != null && Number.isFinite(direction)) {
-    const toward = ((direction + 180) % 360) * (Math.PI / 180);
-    const dx = Math.sin(toward);
-    const dy = -Math.cos(toward);
-    const tipX = 36 + 17 * dx;
-    const tipY = 36 + 17 * dy;
-    const tailX = 36 - 15 * dx;
-    const tailY = 36 - 15 * dy;
-    const px = -dy;
-    const py = dx;
-    arrow = (
-      <g className="home-compass-arrow">
-        <line x1={tailX} y1={tailY} x2={tipX} y2={tipY} strokeWidth="2" />
-        <path
-          d={`M ${tipX} ${tipY} L ${tipX - 8 * dx + 3.5 * px} ${tipY - 8 * dy + 3.5 * py} L ${tipX - 8 * dx - 3.5 * px} ${tipY - 8 * dy - 3.5 * py} Z`}
-        />
-      </g>
-    );
-  }
-  return (
-    <svg className="home-compass" viewBox="0 0 72 72" aria-hidden="true">
-      <circle cx="36" cy="36" r="30" className="home-compass-ring" />
-      <circle cx="36" cy="36" r="21" className="home-compass-ring-sub" />
-      <g className="home-compass-ticks">{ticks}</g>
-      <g className="home-compass-cardinal">
-        <text x="36" y="15">N</text>
-        <text x="62" y="39">E</text>
-        <text x="36" y="66">S</text>
-        <text x="10" y="39">W</text>
-      </g>
-      {arrow}
-      <circle cx="36" cy="36" r="2.2" className="home-compass-center" />
-    </svg>
-  );
-}
-
-// 気圧計（980〜1040 hPa の半円針ゲージ）。
-function PressureGauge({ pressure }) {
-  const ratio = pressure == null ? null : clamp01((pressure - 980) / 60);
-  const angle = ratio == null ? null : Math.PI * (1 - ratio);
-  const needle =
-    angle == null ? null : (
-      <line
-        x1="36"
-        y1="46"
-        x2={36 + 24 * Math.cos(angle)}
-        y2={46 - 24 * Math.sin(angle)}
-        className="home-pressure-needle"
-        strokeWidth="2"
-      />
-    );
-  return (
-    <svg className="home-pressure-gauge" viewBox="0 0 72 54" aria-hidden="true">
-      <path d="M8 46 A30 30 0 0 1 64 46" className="home-pressure-arc" strokeWidth="5" />
-      <g className="home-compass-ticks">
-        <path d="M8 46h6M14 26l5 3M36 16v6M58 26l-5 3M64 46h-6" />
-      </g>
-      {needle}
-      <circle cx="36" cy="46" r="2.6" className="home-compass-center" />
-      <g className="home-gauge-scale">
-        <text x="0" y="53">980</text>
-        <text x="48" y="53">1040</text>
-      </g>
-    </svg>
-  );
-}
-
-// 太陽の弧。日の出〜日の入りのうち現在位置までを橙で描く。
-function SunArc({ sunriseHour, sunsetHour, nowHour }) {
-  const cx = 75;
-  const cy = 52;
-  const r = 46;
-  const pointAt = (ratio) => {
-    const angle = Math.PI * (1 - clamp01(ratio));
-    return { x: cx + r * Math.cos(angle), y: cy - r * Math.sin(angle) };
-  };
-  const ratio =
-    sunriseHour != null && sunsetHour != null && nowHour != null && sunsetHour > sunriseHour
-      ? (nowHour - sunriseHour) / (sunsetHour - sunriseHour)
-      : null;
-  const sun = ratio == null ? null : pointAt(ratio);
-  const arcPath = (from, to) => {
-    const a = pointAt(from);
-    const b = pointAt(to);
-    return `M ${a.x.toFixed(1)} ${a.y.toFixed(1)} A ${r} ${r} 0 0 1 ${b.x.toFixed(1)} ${b.y.toFixed(1)}`;
-  };
-  return (
-    <svg className="home-sun-arc" viewBox="0 0 150 58" aria-hidden="true">
-      <path d={arcPath(0, 1)} className="home-sun-arc-track" strokeDasharray="3 3" />
-      {ratio != null && ratio > 0 && <path d={arcPath(0, Math.min(1, ratio))} className="home-sun-arc-done" />}
-      <line x1="2" y1={cy} x2="148" y2={cy} className="home-sun-horizon" />
-      {sun && <circle cx={sun.x} cy={sun.y} r="4" className="home-sun-dot" />}
-    </svg>
-  );
-}
-
-function WarningBanner({ t, locale, location, onCityResolved }) {
+function WarningBanner({ t, locale, location, settings, onCityResolved }) {
   const japan = location && isJapanLocation(location);
   const { value, failed } = usePolled(
     async () => (japan ? (await fetchWarnings(location)) ?? false : false),
@@ -225,7 +104,8 @@ function WarningBanner({ t, locale, location, onCityResolved }) {
   }
   const maxLevel = Math.max(...value.warnings.map((warning) => warning.level));
   return (
-    <Panel
+    <HomeGlass
+      settings={settings}
       className="home-warning-band"
       style={{ borderLeft: `5px solid ${WARNING_LEVEL_COLOR[maxLevel]}` }}
     >
@@ -234,19 +114,18 @@ function WarningBanner({ t, locale, location, onCityResolved }) {
         {note}
         {value.stale || failed ? ` · ${t.warnings.stale}` : ""}
       </span>
-      <span className="home-warning-items">
+      <span className="warning-chips">
         {value.warnings.map((warning) => (
-          <span key={warning.code} className="home-warning-item">
-            <span
-              className="home-warning-dot"
-              style={{ background: WARNING_LEVEL_COLOR[warning.level] }}
-              aria-hidden="true"
-            />
+          <span
+            key={warning.code}
+            className="warning-chip"
+            style={{ background: WARNING_LEVEL_COLOR[warning.level], color: WARNING_LEVEL_TEXT[warning.level] }}
+          >
             {locale === "ja" ? warning.ja : warning.en}
           </span>
         ))}
       </span>
-    </Panel>
+    </HomeGlass>
   );
 }
 
@@ -263,24 +142,23 @@ function AmedasCard({ t, locale, location, settings }) {
     ? `${windDirName(value.windDirection, locale) ?? ""} ${fmt(convertWind(value.wind, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}`
     : "";
   return (
-    <Panel className="home-card">
-      <CapsLabel caps="AMEDAS" label={t.amedas.title} locale={locale} />
+    <HomeGlass settings={settings} className="home-card">
+      <div className="home-card-label">{t.amedas.title}</div>
       {!value ? (
-        <p className="home-note home-note-left">{failed ? t.amedas.unconfirmed : t.weather.loading}</p>
+        <p className="home-note" style={{ margin: 0 }}>{failed ? t.amedas.unconfirmed : t.weather.loading}</p>
       ) : (
         <>
           <div className="home-amedas-summary">
             <span>
               {locale === "ja" ? value.nameJa : value.nameEn}（{t.amedas.distance(value.distanceKm.toFixed(1))}）
             </span>
-            <strong className="mono">{fmt(convertTemp(value.temp, settings.tempUnit), "°", 1)}</strong>
+            <strong>{fmt(convertTemp(value.temp, settings.tempUnit), "°", 1)}</strong>
             <span>
-              {t.amedas.precipitation1h} <span className="mono">{fmt(value.precipitation1h, " mm", 1)}</span> · {t.amedas.wind}{" "}
-              <span className="mono">{windText}</span>
+              {t.amedas.precipitation1h} {fmt(value.precipitation1h, " mm", 1)} · {t.amedas.wind} {windText}
             </span>
           </div>
           {open && (
-            <div className="home-amedas-grid mono">
+            <div className="home-amedas-grid">
               {value.precipitation10m != null && <span>{t.amedas.precipitation10m} {fmt(value.precipitation10m, " mm", 1)}</span>}
               {value.precipitation24h != null && <span>{t.amedas.precipitation24h} {fmt(value.precipitation24h, " mm", 1)}</span>}
               {value.gust != null && (
@@ -298,7 +176,7 @@ function AmedasCard({ t, locale, location, settings }) {
             </div>
           )}
           <div className="home-card-foot">
-            <span className="mono">
+            <span>
               {value.time.slice(0, 16).replace("T", " ")} · {locale === "ja" ? "気象庁" : "JMA"}
               {failed ? ` · ${t.warnings.stale}` : ""}
             </span>
@@ -308,9 +186,10 @@ function AmedasCard({ t, locale, location, settings }) {
           </div>
         </>
       )}
-    </Panel>
+    </HomeGlass>
   );
 }
+
 
 function RecordsCard({ t, locale, location, settings }) {
   const japan = location && isJapanLocation(location);
@@ -326,26 +205,21 @@ function RecordsCard({ t, locale, location, settings }) {
     { label: t.records.precip24h, entry: value.precip24h, text: fmt(value.precip24h.value, " mm", 1) },
   ] : [];
   return (
-    <Panel className="home-card">
-      <CapsLabel caps="RECORDS" label={t.records.title} locale={locale} />
+    <HomeGlass settings={settings} className="home-card">
+      <div className="home-card-label">{t.records.title}</div>
       {!value ? (
-        <p className="home-note home-note-left">{failed ? t.records.unconfirmed : t.weather.loading}</p>
+        <p className="home-note" style={{ margin: 0 }}>{failed ? t.records.unconfirmed : t.weather.loading}</p>
       ) : (
         <>
           <ul className="home-records">
             {rows.map(({ label, entry, text }) => (
               <li key={label}>
                 <span className="home-records-label">{label}</span>
-                <strong className="mono">{text}</strong>
+                <strong>{text}</strong>
                 <span className="home-records-place">
                   {entry.pref} {entry.name}
-                  {entry.time ? <span className="mono"> · {entry.time}</span> : ""}
-                  {entry.record ? (
-                    <span className="home-records-flag">
-                      <span className="home-records-dot" aria-hidden="true" />
-                      {t.records.recordUpdated}
-                    </span>
-                  ) : null}
+                  {entry.time ? ` · ${entry.time}` : ""}
+                  {entry.record ? <span className="home-records-badge">{t.records.recordUpdated}</span> : null}
                 </span>
               </li>
             ))}
@@ -353,22 +227,21 @@ function RecordsCard({ t, locale, location, settings }) {
           {value.flagged.length > 0 && (
             <p className="home-records-flagged">
               {value.flagged.map((entry) => (
-                <span key={`${entry.kind}-${entry.name}`} className="home-records-flag">
-                  <span className="home-records-dot" aria-hidden="true" />
+                <span key={`${entry.kind}-${entry.name}`} className="home-records-badge">
                   {t.records[entry.kind]} {entry.pref} {entry.name} {t.records.recordUpdated}
                 </span>
               ))}
             </p>
           )}
           <div className="home-card-foot">
-            <span className="mono">
+            <span>
               {value.time ?? ""} · {locale === "ja" ? "気象庁" : "JMA"}
               {failed || value.stale ? ` · ${t.warnings.stale}` : ""}
             </span>
           </div>
         </>
       )}
-    </Panel>
+    </HomeGlass>
   );
 }
 
@@ -475,7 +348,7 @@ function DayBand({ t, locale, settings, weather }) {
     const anchorEnd = x > W - 150;
     return (
       <g key={label}>
-        <line x1={x} y1={bandTop} x2={x} y2={bandBottom} stroke="rgba(255,255,255,0.8)" strokeWidth="2" strokeDasharray="5 5" />
+        <line x1={x} y1={bandTop} x2={x} y2={bandBottom} stroke="rgba(255,255,255,0.85)" strokeWidth="2" strokeDasharray="5 5" />
         <circle cx={x} cy={bandTop} r="6" fill="#ffd166" stroke="rgba(0,0,0,0.35)" strokeWidth="2" />
         <text
           x={anchorEnd ? x - 10 : x + 10}
@@ -490,8 +363,8 @@ function DayBand({ t, locale, settings, weather }) {
   };
 
   return (
-    <Panel className="home-card home-band-card">
-      <CapsLabel caps="TODAY" label={t.weather.dayBand} locale={locale} />
+    <HomeGlass settings={settings} className="home-card home-band-card">
+      <div className="home-card-label">{t.weather.dayBand}</div>
       <div
         className="home-band"
         ref={bandRef}
@@ -529,7 +402,7 @@ function DayBand({ t, locale, settings, weather }) {
               {stops.length > 0 && <stop offset="100%" stopColor={stops[stops.length - 1].color} />}
             </linearGradient>
           </defs>
-          <rect x="0" y={bandTop} width={W} height={bandBottom - bandTop} rx="6" fill="url(#home-band-sky)" />
+          <rect x="0" y={bandTop} width={W} height={bandBottom - bandTop} rx="18" fill="url(#home-band-sky)" />
           {hours.map((hour) => {
             const h = hourOf(hour.time);
             if (h == null) return null;
@@ -543,8 +416,8 @@ function DayBand({ t, locale, settings, weather }) {
                 y={bandBottom - height}
                 width="18"
                 height={height}
-                rx="2"
-                fill="#7fb2d9"
+                rx="3"
+                fill="#a8dcff"
                 opacity={0.45 + (prob / 100) * 0.5}
               />
             );
@@ -569,7 +442,7 @@ function DayBand({ t, locale, settings, weather }) {
           )}
           {nowHour != null && (
             <g>
-              <line x1={xOf(nowHour)} y1={bandTop - 6} x2={xOf(nowHour)} y2={bandBottom} className="home-band-now-line" strokeWidth="3" />
+              <line x1={xOf(nowHour)} y1={bandTop - 6} x2={xOf(nowHour)} y2={bandBottom} stroke="#fff" strokeWidth="3" />
               <text x={Math.min(W - 24, Math.max(24, xOf(nowHour)))} y={bandTop - 12} textAnchor="middle" className="home-band-now-label">
                 {t.weather.now}
               </text>
@@ -580,11 +453,11 @@ function DayBand({ t, locale, settings, weather }) {
             y1={bandTop}
             x2={xOf(selectedHour)}
             y2={bandBottom}
-            className="home-band-cursor-line"
+            stroke="#ffd166"
             strokeWidth="3"
             strokeDasharray="7 6"
           />
-          {entryPoint && <circle cx={entryPoint.x} cy={entryPoint.y} r="8" className="home-band-cursor-dot" strokeWidth="2.5" />}
+          {entryPoint && <circle cx={entryPoint.x} cy={entryPoint.y} r="8" fill="#ffd166" stroke="rgba(0,0,0,0.4)" strokeWidth="2.5" />}
           {[0, 3, 6, 9, 12, 15, 18, 21].map((h) => (
             <text
               key={h}
@@ -599,21 +472,21 @@ function DayBand({ t, locale, settings, weather }) {
         </svg>
       </div>
       <div className="home-band-readout">
-        <strong className="mono">
+        <strong>
           {entry.time.slice(11, 16)}
           {selectedHour === nowInt ? ` · ${t.weather.now}` : ""}
         </strong>
         <WeatherIcon code={entry.weatherCode} isDay={isDayAt(entry)} size={26} alt={weatherCodeLabel(entry.weatherCode, locale)} />
         <span>{weatherCodeLabel(entry.weatherCode, locale)}</span>
-        <strong className="mono">{fmt(convertTemp(entry.temperature, settings.tempUnit), "°")}</strong>
+        <strong>{fmt(convertTemp(entry.temperature, settings.tempUnit), "°")}</strong>
         <span className="home-precip">
-          {t.weather.precipitationProbability} <span className="mono">{fmt(entry.precipitationProbability, "%")}</span>
+          {t.weather.precipitationProbability} {fmt(entry.precipitationProbability, "%")}
         </span>
         <span>
-          {t.weather.wind} <span className="mono">{fmt(convertWind(entry.windSpeed, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}</span>
+          {t.weather.wind} {fmt(convertWind(entry.windSpeed, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}
         </span>
       </div>
-    </Panel>
+    </HomeGlass>
   );
 }
 
@@ -801,7 +674,7 @@ function FirstLocationPanel({ t, settings, locationActions }) {
   const { query, setQuery, results, status, useCurrentLocation, addPlace } =
     useLocationRegistration(t, settings, locationActions, null);
   return (
-    <Panel className="home-card home-first">
+    <HomeGlass settings={settings} className="home-card home-first">
       <h2 className="home-first-title">{t.home.firstTitle}</h2>
       <p className="home-first-note">{t.home.firstNote}</p>
       <button type="button" className="home-first-current" onClick={useCurrentLocation}>
@@ -830,54 +703,11 @@ function FirstLocationPanel({ t, settings, locationActions }) {
           ))}
         </ul>
       )}
-    </Panel>
+    </HomeGlass>
   );
 }
 
-// 計器盤の色。テーマ素地の上に、不透明寄りの面と細い罫線を置く。
-const INSTRUMENT_VARS = {
-  dark: {
-    "--h-surface": "#171c22",
-    "--h-border": "#2a323c",
-    "--h-text": "#e8ecef",
-    "--h-dim": "#93a0ad",
-    "--h-track": "#232b34",
-    "--h-accent": "#e8a33d",
-    "--h-steel": "#7fa6c4",
-    "--h-bar": "#3d5a73",
-    "--h-precip": "#8fc3e8",
-    "--h-green": "#6fa287",
-  },
-  light: {
-    "--h-surface": "#ffffff",
-    "--h-border": "#d3dae2",
-    "--h-text": "#15161a",
-    "--h-dim": "#5b6572",
-    "--h-track": "#e6eaef",
-    "--h-accent": "#b96f12",
-    "--h-steel": "#2f6ea3",
-    "--h-bar": "#7fa6c4",
-    "--h-precip": "#2f6ea3",
-    "--h-green": "#3d7a5c",
-  },
-};
-
-// 風向（度、吹いてくる向き）→ 16方位の名前。
-function windNameFromDegrees(degrees, locale) {
-  if (degrees == null || !Number.isFinite(degrees)) return "";
-  let idx = ((Math.round(degrees / 22.5) % 16) + 16) % 16;
-  if (idx === 0) idx = 16; // 北
-  return windDirName(idx, locale) ?? "";
-}
-
-function formatClock(hour) {
-  if (hour == null || !Number.isFinite(hour)) return "—";
-  const total = Math.round(hour * 60);
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
-}
-
 export default function HomeTab({ t, settings, locationActions }) {
-  const { mode } = useContext(ThemeContext);
   const { locations, selectedId, rename } = locationActions;
   const [sheetOpen, setSheetOpen] = useState(false);
   const location = locations.find((item) => item.id === selectedId) ?? locations[0] ?? null;
@@ -981,63 +811,23 @@ export default function HomeTab({ t, settings, locationActions }) {
   const weekMax = weather ? Math.max(...weather.daily.map((day) => day.tempMax ?? -Infinity)) : 1;
   const weekSpan = Math.max(1, weekMax - weekMin);
 
-  // ヒーローの温度スケール（今日の最低〜最高の中の現在位置）。
-  const scaleRatio =
-    current?.temperature != null && today?.tempMin != null && today?.tempMax != null && today.tempMax > today.tempMin
-      ? clamp01((current.temperature - today.tempMin) / (today.tempMax - today.tempMin))
-      : null;
-  const skyStrip = bandSkyColor(current?.weatherCode, current?.isDay, sunPhase(current?.time, weather?.daily));
-
-  // 露点・UV・視程は現在時刻に最も近い時間値を使う（hourly[0]は次の正時）。
-  const nowHour = hourOf(current?.time);
-  const hourNow =
-    nowHour == null
-      ? weather?.hourly[0] ?? null
-      : (weather?.todayHourly ?? []).reduce(
-          (best, hour) =>
-            best == null || Math.abs((hourOf(hour.time) ?? 99) - nowHour) < Math.abs((hourOf(best.time) ?? 99) - nowHour)
-              ? hour
-              : best,
-          null,
-        ) ?? weather?.hourly[0] ?? null;
-  const dewPoint = hourNow?.dewPoint ?? null;
-
-  // 気圧の3時間変化（今日の時間値から3時間前を引く）。
-  const pressure3hAgo =
-    nowHour == null
-      ? null
-      : (weather?.todayHourly ?? []).find((hour) => Math.abs((hourOf(hour.time) ?? -99) - (nowHour - 3)) < 0.51)?.pressure ?? null;
-  const pressureTrend =
-    current?.pressure != null && pressure3hAgo != null ? current.pressure - pressure3hAgo : null;
-
-  const sunriseHour = hourOf(today?.sunrise);
-  const sunsetHour = hourOf(today?.sunset);
-  const dayLength =
-    sunriseHour != null && sunsetHour != null && sunsetHour > sunriseHour ? sunsetHour - sunriseHour : null;
-  const solarNoon = dayLength == null ? null : sunriseHour + dayLength / 2;
-
-  const uv = hourNow?.uvIndex ?? null;
-  const visibilityKm = hourNow?.visibility == null ? null : hourNow.visibility / 1000;
-  const coordText = location
-    ? `${Math.abs(location.latitude).toFixed(2)}${location.latitude >= 0 ? "N" : "S"} ${Math.abs(location.longitude).toFixed(2)}${location.longitude >= 0 ? "E" : "W"}`
-    : "";
-  const obsText = current?.time ? `${current.time.slice(5, 10).replace("-", "/")} ${current.time.slice(11, 16)}` : "";
-
   return (
-    <section className="home-page" style={INSTRUMENT_VARS[mode] ?? INSTRUMENT_VARS.dark}>
-      <div className="home-header">
-        <button type="button" className="home-place" onClick={() => setSheetOpen(true)}>
-          {placeName}
-          <span className="home-place-chevron" aria-hidden="true">▾</span>
-          {coordText && <span className="home-coord mono">{coordText}</span>}
-        </button>
-        {obsText && <span className="home-obs mono">{obsText}</span>}
-      </div>
+    <section className="home-page">
+      <div
+        className="home-sky"
+        style={{ background: skyGradient(current?.weatherCode, current?.isDay, sunPhase(current?.time, weather?.daily)) }}
+        aria-hidden="true"
+      />
+      <button type="button" className="home-place" onClick={() => setSheetOpen(true)}>
+        {placeName}
+        <span className="home-place-chevron" aria-hidden="true">▾</span>
+      </button>
 
       <WarningBanner
         t={t}
         locale={locale}
         location={location}
+        settings={settings}
         onCityResolved={(id, city) => rename(id, { cityCode: city.code, cityNameJa: city.nameJa })}
       />
 
@@ -1047,48 +837,18 @@ export default function HomeTab({ t, settings, locationActions }) {
         <p className="home-note">{failed ? t.weather.unconfirmed : t.weather.loading}</p>
       ) : (
         <>
-          <Panel className="home-hero-panel">
-            <div className="home-sky-strip" style={{ background: skyStrip }} aria-hidden="true" />
-            <div className="home-hero-body">
-              <CapsLabel caps="TEMP" label={locale === "ja" ? "気温" : ""} locale={locale} />
-              <div className="home-hero">
-                <div className="home-hero-temp mono">
-                  {fmt(convertTemp(current.temperature, settings.tempUnit), "", 1)}
-                  <span className="home-hero-unit">{tempUnitLabel(settings.tempUnit)}</span>
-                </div>
-                <div className="home-hero-cond">
-                  <div className="home-hero-label">
-                    <WeatherIcon code={current.weatherCode} isDay={current.isDay} size={30} alt={weatherCodeLabel(current.weatherCode, locale)} />
-                    {weatherCodeLabel(current.weatherCode, locale)}
-                  </div>
-                  <div className="home-hero-sub mono">
-                    {t.weather.feelsLike} {fmt(convertTemp(current.apparentTemperature, settings.tempUnit), "°", 1)}
-                    {dewPoint != null && (
-                      <>
-                        <br />
-                        {t.weather.dewPoint} {fmt(convertTemp(dewPoint, settings.tempUnit), "°", 1)}
-                      </>
-                    )}
-                  </div>
-                </div>
-              </div>
-              {scaleRatio != null && (
-                <div className="home-scale">
-                  <div className="home-scale-track">
-                    <div className="home-scale-fill" style={{ width: `${scaleRatio * 100}%` }} />
-                    <div className="home-scale-marker" style={{ left: `${scaleRatio * 100}%` }} />
-                  </div>
-                  <div className="home-scale-ticks mono">
-                    <span>{t.weather.low} {fmt(convertTemp(today.tempMin, settings.tempUnit), "°", 1)}</span>
-                    <span className="home-scale-now">
-                      {t.weather.currentTemp} {fmt(convertTemp(current.temperature, settings.tempUnit), "°", 1)}
-                    </span>
-                    <span>{t.weather.high} {fmt(convertTemp(today.tempMax, settings.tempUnit), "°", 1)}</span>
-                  </div>
-                </div>
-              )}
+          <div className="home-hero">
+            <div className="home-hero-main">
+              <WeatherIcon code={current.weatherCode} isDay={current.isDay} size={54} alt={weatherCodeLabel(current.weatherCode, locale)} />
+              <div className="home-hero-temp">{fmt(convertTemp(current.temperature, settings.tempUnit), "°")}</div>
             </div>
-          </Panel>
+            <div className="home-hero-label">{weatherCodeLabel(current.weatherCode, locale)}</div>
+            <div className="home-hero-sub">
+              {t.weather.high} {fmt(convertTemp(today?.tempMax, settings.tempUnit), "°")} · {t.weather.low}{" "}
+              {fmt(convertTemp(today?.tempMin, settings.tempUnit), "°")} · {t.weather.feelsLike}{" "}
+              {fmt(convertTemp(current.apparentTemperature, settings.tempUnit), "°")}
+            </div>
+          </div>
 
           <DayBand
             key={`${location.id}:${weather.todayHourly?.[0]?.time?.slice(0, 10) ?? ""}`}
@@ -1108,139 +868,9 @@ export default function HomeTab({ t, settings, locationActions }) {
             )}
           </p>
 
-          <div className="home-instruments">
-            <Panel className="home-inst">
-              <CapsLabel caps="WIND" label={t.weather.wind} locale={locale} />
-              <div className="home-inst-body">
-                <Compass direction={current.windDirection} />
-                <div>
-                  <div className="home-inst-value mono">
-                    {fmt(convertWind(current.windSpeed, settings.windUnit), "", 1)}
-                    <span className="home-unit"> {windUnitLabel(settings.windUnit)}</span>
-                  </div>
-                  <div className="home-inst-sub">
-                    {windNameFromDegrees(current.windDirection, locale)}
-                    {current.windGusts != null && (
-                      <>
-                        <br />
-                        {t.tiles.gustShort}{" "}
-                        <span className="mono">
-                          {fmt(convertWind(current.windGusts, settings.windUnit), "", 1)}
-                        </span>
-                      </>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </Panel>
-
-            <Panel className="home-inst">
-              <CapsLabel caps="PRESSURE" label={t.weather.pressure} locale={locale} />
-              <div className="home-inst-body">
-                <PressureGauge pressure={current.pressure} />
-                <div>
-                  <div className="home-inst-value mono">{fmt(current.pressure, "", 1)}</div>
-                  <div className="home-inst-sub">
-                    hPa
-                    {pressureTrend != null && (
-                      <>
-                        <br />
-                        {t.tiles.trend3h}{" "}
-                        <span className="mono">
-                          {pressureTrend >= 0 ? "+" : ""}{pressureTrend.toFixed(1)} {pressureTrend > 0.2 ? "↑" : pressureTrend < -0.2 ? "↓" : "→"}
-                        </span>
-                      </>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </Panel>
-
-            <Panel className="home-inst">
-              <CapsLabel caps="GAUGES" label={t.tiles.gauges} locale={locale} />
-              <GaugeRow
-                name={locale === "ja" ? "湿度 HUM" : "HUM"}
-                valueText={fmt(current.humidity, " %")}
-                ratio={current.humidity == null ? null : current.humidity / 100}
-              />
-              <GaugeRow
-                name="UV"
-                valueText={fmt(uv, "", 1)}
-                ratio={uv == null ? null : uv / 11}
-                tone="is-accent"
-              />
-              <GaugeRow
-                name="AQI"
-                valueText={air?.usAqi == null ? "—" : `${Math.round(air.usAqi)}`}
-                ratio={air?.usAqi == null ? null : air.usAqi / 200}
-                tone="is-green"
-              />
-              {air?.usAqi != null && (
-                <div className="home-inst-sub">
-                  {aqiLabel(air.usAqi, locale)}
-                  {air.pm25 == null ? "" : <span className="mono"> · PM2.5 {air.pm25.toFixed(1)}</span>}
-                </div>
-              )}
-            </Panel>
-
-            <Panel className="home-inst">
-              <CapsLabel caps="SUN" label={t.tiles.sun} locale={locale} />
-              <SunArc sunriseHour={sunriseHour} sunsetHour={sunsetHour} nowHour={nowHour} />
-              <div className="home-sun-times mono">
-                <span>{today?.sunrise?.slice(11, 16) ?? "—"}</span>
-                <span>{today?.sunset?.slice(11, 16) ?? "—"}</span>
-              </div>
-              <div className="home-inst-sub">
-                {t.tiles.dayLength} <span className="mono">{formatClock(dayLength)}</span>
-                {solarNoon != null && (
-                  <>
-                    {"　"}{t.tiles.solarNoon} <span className="mono">{formatClock(solarNoon)}</span>
-                  </>
-                )}
-              </div>
-            </Panel>
-          </div>
-
-          <div className="home-mini-row">
-            <Panel className="home-mini">
-              <CapsLabel caps="VISIBILITY" label={t.tiles.visibility} locale={locale} />
-              <div className="home-mini-value mono">
-                {visibilityKm == null ? "—" : visibilityKm.toFixed(1)}
-                <span className="home-unit"> km</span>
-              </div>
-              <div className="home-gauge-track">
-                {visibilityKm != null && (
-                  <div className="home-gauge-fill" style={{ width: `${clamp01(visibilityKm / 24) * 100}%` }} />
-                )}
-              </div>
-            </Panel>
-            <Panel className="home-mini">
-              <CapsLabel caps="DRYING" label={t.tiles.drying} locale={locale} />
-              <div className="home-mini-value">
-                {dryingLabel(drying, locale)}
-                {drying != null && <span className="home-unit mono"> {drying}/100</span>}
-              </div>
-              <div className="home-gauge-track">
-                {drying != null && (
-                  <div className="home-gauge-fill is-accent" style={{ width: `${clamp01(drying / 100) * 100}%` }} />
-                )}
-              </div>
-            </Panel>
-            <Panel className="home-mini">
-              <CapsLabel caps="MOON" label={t.tiles.moon} locale={locale} />
-              <div className="home-mini-value">
-                {locale === "ja" ? moon.nameJa : `${Math.round(moon.illumination * 100)}%`}
-              </div>
-              <div className="home-inst-sub mono">{t.tiles.moonAge} {moon.age.toFixed(1)}</div>
-              <div className="home-gauge-track">
-                <div className="home-gauge-fill" style={{ width: `${clamp01(moon.illumination) * 100}%` }} />
-              </div>
-            </Panel>
-          </div>
-
-          <Panel className="home-card">
-            <CapsLabel caps="WEEK" label={t.weather.daily} locale={locale} />
-            <ul className="home-daily mono">
+          <HomeGlass settings={settings} className="home-card">
+            <div className="home-card-label">{t.weather.daily}</div>
+            <ul className="home-daily">
               {weather.daily.map((day) => (
                 <li key={day.date}>
                   <span className="home-daily-date">{day.date.slice(5).replace("-", "/")}</span>
@@ -1260,13 +890,47 @@ export default function HomeTab({ t, settings, locationActions }) {
                 </li>
               ))}
             </ul>
-          </Panel>
+          </HomeGlass>
+
+          <div className="home-tiles">
+            <Tile
+              settings={settings}
+              label={t.weather.wind}
+              value={fmt(convertWind(current.windSpeed, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}
+            />
+            <Tile settings={settings} label={t.weather.humidity} value={fmt(current.humidity, "%")} />
+            <Tile settings={settings} label={t.weather.pressure} value={fmt(current.pressure, " hPa")} />
+            <Tile settings={settings} label={t.tiles.uv} value={fmt(weather.hourly[0]?.uvIndex, "", 1)} />
+            <Tile
+              settings={settings}
+              label={t.tiles.visibility}
+              value={weather.hourly[0]?.visibility == null ? "—" : `${(weather.hourly[0].visibility / 1000).toFixed(1)} km`}
+            />
+            <Tile
+              settings={settings}
+              label={t.tiles.aqi}
+              value={air?.usAqi == null ? "—" : `${Math.round(air.usAqi)}`}
+              sub={air?.usAqi == null ? "" : `${aqiLabel(air.usAqi, locale)}${air.pm25 == null ? "" : ` · PM2.5 ${air.pm25.toFixed(1)}`}`}
+            />
+            <Tile settings={settings} label={t.tiles.drying} value={dryingLabel(drying, locale)} sub={drying == null ? "" : `${drying} / 100`} />
+            <Tile
+              settings={settings}
+              label={t.tiles.moon}
+              value={locale === "ja" ? moon.nameJa : `${Math.round(moon.illumination * 100)}%`}
+              sub={`${t.tiles.moonAge} ${moon.age.toFixed(1)}`}
+            />
+            <Tile
+              settings={settings}
+              label={t.tiles.sun}
+              value={today ? `${today.sunrise?.slice(11, 16) ?? "—"} / ${today.sunset?.slice(11, 16) ?? "—"}` : "—"}
+            />
+          </div>
 
           <AmedasCard t={t} locale={locale} location={location} settings={settings} />
 
           <RecordsCard t={t} locale={locale} location={location} settings={settings} />
 
-          <p className="home-source mono">
+          <p className="home-source">
             {t.weather.source} · {t.weather.fetchedAt} {fetched}
             {weather.stale || failed ? ` · ${t.weather.stale}` : ""}
           </p>

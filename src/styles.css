@@ -296,6 +296,8 @@ button { font: inherit; }
 .settings-back, .settings-reset { border: 1px solid; border-radius: 999px; padding: 6px 14px; font: inherit; font-size: 14px; cursor: pointer; }
 .settings-reset:disabled { opacity: 0.45; cursor: default; }
 
+.warning-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.warning-chip { color: #fff; border-radius: 999px; padding: 4px 12px; font-size: 14px; font-weight: 600; }
 
 .attribution-footer { text-align: center; font-size: 11px; margin: 18px 0 0; line-height: 1.6; }
 .attribution-footer a { color: inherit; }
@@ -307,148 +309,99 @@ button { font: inherit; }
 .tab-order-row { display: flex; align-items: center; gap: 8px; padding: 10px 4px; }
 .tab-order-row span { flex: 1; }
 
-/* ホーム: 計器盤。不透明寄りの面＋細い罫線＋小さな角丸、等幅数字、橙1色のアクセント。
-   色は HomeTab がテーマ別にCSS変数（--h-*）で渡す。空の色は一日の帯と
-   ヒーロー上部の細い色帯だけに絞る。 */
+/* ホーム: 空グラデーション＋薄いカード面（ガラスぼかしなし） */
+.home-sky {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  transition: background 700ms ease;
+}
 .home-page {
   position: relative;
-  color: var(--h-text);
+  z-index: 1;
+  color: #fff;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 14px;
 }
-.home-page .mono {
-  font-family: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
-  font-variant-numeric: tabular-nums;
-}
-.home-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 12px;
-  padding: 2px 2px 10px;
-  border-bottom: 1px solid var(--h-border);
+.app-main:has(.home-page) .attribution-footer {
+  position: relative;
+  z-index: 1;
+  color: rgba(255, 255, 255, 0.9) !important;
 }
 .home-place {
   appearance: none;
   border: 0;
   background: transparent;
-  color: var(--h-text);
-  font-size: 18px;
+  color: #fff;
+  font-size: 26px;
   font-weight: 700;
-  letter-spacing: 0.04em;
-  text-align: left;
-  padding: 4px 0;
+  letter-spacing: 0.01em;
+  text-align: center;
+  padding: 10px 8px 0;
   cursor: pointer;
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.25);
 }
-.home-place-chevron { font-size: 12px; color: var(--h-dim); margin-left: 6px; vertical-align: 2px; }
-.home-coord { font-size: 10px; font-weight: 400; color: var(--h-dim); margin-left: 8px; letter-spacing: 0.04em; }
-.home-obs { font-size: 11px; color: var(--h-dim); white-space: nowrap; }
-.home-note { font-size: 13px; color: var(--h-dim); margin: 0; }
-.home-note-left { text-align: left; }
-.home-panel {
-  background: var(--h-surface);
-  border: 1px solid var(--h-border);
-  border-radius: 6px;
-}
-.home-card { padding: 10px 12px; }
-.home-label {
-  font-size: 9px;
-  letter-spacing: 0.18em;
-  color: var(--h-dim);
-  margin-bottom: 8px;
-}
-.home-label-jp { letter-spacing: 0.08em; margin-left: 6px; font-size: 10px; }
-.home-unit { font-size: 11px; color: var(--h-dim); font-weight: 400; }
-
-/* 警報バナー: レベル色は左の細い帯と色点だけ */
+.home-place-chevron { font-size: 16px; opacity: 0.75; margin-left: 6px; vertical-align: 3px; }
+.home-note { text-align: center; font-size: 13px; color: rgba(255, 255, 255, 0.92); margin: 0; }
+/* 警報バナー: レベル色は左の細い帯だけ。見出し・範囲・チップを1〜2行に収める */
 .home-warning-band {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px 10px;
+  gap: 5px 9px;
   padding: 8px 12px;
+  border-radius: 14px;
+  color: #fff;
 }
 .home-warning-title { font-size: 13px; white-space: nowrap; }
-.home-warning-note { font-size: 12px; color: var(--h-dim); }
-.home-warning-items { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; }
-.home-warning-item { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 600; }
-.home-warning-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex: none;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+.home-warning-note { font-size: 12px; color: rgba(255, 255, 255, 0.88); }
+.home-warning-band .warning-chips { gap: 6px; }
+.home-warning-band .warning-chip {
+  padding: 2px 9px;
+  font-size: 12px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
 }
-
-/* ヒーロー: 上部の細い空色帯＋等幅の大きな気温＋今日の範囲スケール */
-.home-hero-panel { overflow: hidden; }
-.home-sky-strip { height: 5px; }
-.home-hero-body { padding: 10px 14px 12px; }
-.home-hero { display: flex; align-items: flex-end; gap: 16px; }
-.home-hero-temp { font-size: 52px; line-height: 1; font-weight: 700; letter-spacing: -0.02em; }
-.home-hero-unit { font-size: 24px; color: var(--h-dim); font-weight: 400; margin-left: 2px; }
-.home-hero-cond { padding-bottom: 4px; min-width: 0; }
-.home-hero-label { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 700; }
-.home-hero-sub { font-size: 11px; color: var(--h-dim); margin-top: 4px; line-height: 1.6; }
-.home-scale { margin-top: 14px; }
-.home-scale-track {
-  position: relative;
-  height: 6px;
-  background: var(--h-track);
-  border: 1px solid var(--h-border);
-  background-image: repeating-linear-gradient(90deg, transparent 0 24px, var(--h-border) 24px 25px);
-}
-.home-scale-fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--h-bar); }
-.home-scale-marker {
-  position: absolute;
-  top: -5px;
-  width: 2px;
-  height: 14px;
-  margin-left: -1px;
-  background: var(--h-accent);
-}
-.home-scale-marker::after {
-  content: "";
-  position: absolute;
-  left: -3px;
-  top: -5px;
-  border: 4px solid transparent;
-  border-top: 5px solid var(--h-accent);
-}
-.home-scale-ticks {
-  display: flex;
-  justify-content: space-between;
-  font-size: 10px;
-  color: var(--h-dim);
-  margin-top: 6px;
-}
-.home-scale-now { color: var(--h-accent); font-weight: 700; }
-
+.home-hero { text-align: center; padding: 6px 0 2px; text-shadow: 0 1px 16px rgba(0, 0, 0, 0.22); }
+.home-hero-main { display: flex; align-items: center; justify-content: center; gap: 14px; }
+.home-hero-temp { font-size: 64px; font-weight: 200; line-height: 1; letter-spacing: -0.03em; }
+.home-hero-label { font-size: 19px; font-weight: 600; margin-top: 6px; }
+.home-hero-sub { font-size: 15px; color: rgba(255, 255, 255, 0.88); margin-top: 4px; }
 .home-conclusion {
-  font-size: 14px;
+  text-align: center;
+  font-size: 15px;
   line-height: 1.65;
-  margin: 2px 0;
-  padding-left: 10px;
-  border-left: 2px solid var(--h-accent);
+  margin: 0;
+  color: rgba(255, 255, 255, 0.95);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.2);
 }
-
-/* 一日の帯 */
-.home-band-card { padding-bottom: 10px; }
-.home-band { touch-action: pan-y; cursor: ew-resize; outline: none; border-radius: 6px; }
-.home-band:focus-visible { box-shadow: 0 0 0 2px var(--h-accent); }
+.home-card {
+  border-radius: 20px;
+  padding: 14px 16px;
+}
+/* ガラス面(ぼかしと背景色はHomeGlass側で付ける)。縁の光と影だけここで持つ。 */
+.home-glass {
+  border-radius: 20px;
+  box-shadow:
+    inset 0 0 0 0.75px rgba(255, 255, 255, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 8px 24px rgba(0, 0, 0, 0.18);
+}
+.home-card-label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.88);
+  margin-bottom: 10px;
+}
+.home-band-card { padding-bottom: 12px; }
+.home-band { touch-action: pan-y; cursor: ew-resize; outline: none; border-radius: 14px; }
+.home-band:focus-visible { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85); }
 .home-band-icons { position: relative; height: 30px; }
 .home-band-icon { position: absolute; top: 2px; transform: translateX(-50%); line-height: 0; }
 .home-band-svg { display: block; width: 100%; height: auto; }
-.home-band-tick {
-  font-size: 19px;
-  fill: var(--h-dim);
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-}
-.home-band-now-line { stroke: var(--h-accent); }
-.home-band-now-label { font-size: 19px; font-weight: 700; fill: var(--h-accent); }
-.home-band-cursor-line { stroke: var(--h-accent); opacity: 0.75; }
-.home-band-cursor-dot { fill: var(--h-accent); stroke: rgba(0, 0, 0, 0.4); }
+.home-band-tick { font-size: 19px; fill: rgba(255, 255, 255, 0.92); }
+.home-band-now-label { font-size: 19px; font-weight: 700; fill: #fff; }
 .home-band-temp-label {
   font-size: 22px;
   font-weight: 700;
@@ -456,7 +409,6 @@ button { font: inherit; }
   paint-order: stroke;
   stroke: rgba(0, 0, 0, 0.4);
   stroke-width: 4px;
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 .home-band-sun-label {
   font-size: 19px;
@@ -472,73 +424,10 @@ button { font: inherit; }
   align-items: center;
   gap: 4px 12px;
   margin-top: 6px;
-  font-size: 14px;
+  font-size: 15px;
 }
-.home-precip { color: var(--h-precip); font-size: 12px; }
-
-/* 計器グリッド */
-.home-instruments { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.home-inst { padding: 10px 12px; min-height: 124px; }
-.home-inst-body { display: flex; align-items: center; gap: 8px; }
-.home-inst-value { font-size: 20px; white-space: nowrap; font-weight: 700; line-height: 1.15; }
-.home-inst-sub { font-size: 10px; color: var(--h-dim); line-height: 1.6; margin-top: 2px; }
-.home-compass { width: 64px; height: 64px; flex: none; }
-.home-compass-ring { fill: none; stroke: var(--h-border); }
-.home-compass-ring-sub { fill: none; stroke: var(--h-track); }
-.home-compass-ticks { stroke: var(--h-dim); opacity: 0.7; }
-.home-compass-cardinal {
-  fill: var(--h-dim);
-  font-size: 9px;
-  text-anchor: middle;
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-}
-.home-compass-arrow line { stroke: var(--h-accent); }
-.home-compass-arrow path { fill: var(--h-accent); }
-.home-compass-center { fill: var(--h-text); }
-.home-pressure-gauge { width: 64px; height: 48px; flex: none; }
-.home-pressure-arc { fill: none; stroke: var(--h-track); }
-.home-pressure-needle { stroke: var(--h-accent); }
-.home-gauge-scale {
-  fill: var(--h-dim);
-  font-size: 7.5px;
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-}
-.home-gauge { margin-top: 6px; }
-.home-gauge:first-of-type { margin-top: 0; }
-.home-gauge-row { display: flex; justify-content: space-between; align-items: baseline; }
-.home-gauge-name { font-size: 10px; color: var(--h-dim); letter-spacing: 0.1em; }
-.home-gauge-value { font-size: 15px; font-weight: 700; }
-.home-gauge-track {
-  position: relative;
-  height: 5px;
-  background: var(--h-track);
-  background-image: repeating-linear-gradient(90deg, transparent 0 16px, var(--h-surface) 16px 17px);
-  margin: 4px 0 2px;
-}
-.home-gauge-fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--h-steel); }
-.home-gauge-fill.is-accent { background: var(--h-accent); }
-.home-gauge-fill.is-green { background: var(--h-green); }
-.home-sun-arc { display: block; width: 100%; height: auto; }
-.home-sun-arc-track { fill: none; stroke: var(--h-border); }
-.home-sun-arc-done { fill: none; stroke: var(--h-accent); stroke-width: 1.6; }
-.home-sun-horizon { stroke: var(--h-border); }
-.home-sun-dot { fill: var(--h-accent); }
-.home-sun-times {
-  display: flex;
-  justify-content: space-between;
-  font-size: 10px;
-  color: var(--h-dim);
-  margin-top: 2px;
-  padding: 0 17%;
-}
-
-/* 小計器（視程・洗濯物・月） */
-.home-mini-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.home-mini { padding: 10px 12px; min-width: 0; }
-.home-mini .home-label { letter-spacing: 0.1em; }
-.home-mini-value { font-size: 15px; font-weight: 700; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-/* 週間: 罫線区切り＋温度範囲バー */
+.home-dim { color: rgba(255, 255, 255, 0.9); }
+.home-precip { color: #c9ebff; font-size: 12px; }
 .home-daily { list-style: none; margin: 0; padding: 0; }
 .home-daily li {
   display: grid;
@@ -546,24 +435,47 @@ button { font: inherit; }
   align-items: center;
   gap: 8px;
   padding: 6px 0;
-  font-size: 14px;
+  font-size: 15px;
 }
-.home-daily li + li { border-top: 1px solid var(--h-track); }
-.home-daily-date { color: var(--h-dim); }
-.home-daily-low { text-align: right; color: var(--h-steel); }
-.home-daily-high { text-align: right; font-weight: 700; }
-.home-temp-track { position: relative; height: 5px; background: var(--h-track); }
-.home-temp-bar { position: absolute; top: 0; height: 100%; background: var(--h-bar); }
-
-/* アメダス・全国の記録 */
-.home-amedas-summary { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; font-size: 14px; }
-.home-amedas-summary strong { font-size: 24px; font-weight: 700; }
+.home-daily li + li { border-top: 1px solid rgba(255, 255, 255, 0.14); }
+.home-daily-low { text-align: right; color: rgba(255, 255, 255, 0.9); }
+.home-daily-high { text-align: right; font-weight: 600; }
+.home-temp-track {
+  position: relative;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+}
+.home-temp-bar {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #6ec1ff, #ffd166, #ff9f5a);
+}
+.home-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (min-width: 640px) {
+  .home-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.home-tile {
+  border-radius: 20px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.home-tile-label { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; color: rgba(255, 255, 255, 0.88); }
+.home-tile-value { font-size: 24px; font-weight: 600; line-height: 1.25; }
+.home-tile-sub { font-size: 13px; color: rgba(255, 255, 255, 0.9); }
+.home-amedas-summary { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; font-size: 15px; }
+.home-amedas-summary strong { font-size: 26px; font-weight: 600; }
 .home-amedas-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 6px 14px;
   margin-top: 12px;
-  font-size: 13px;
+  font-size: 14px;
 }
 .home-card-foot {
   display: flex;
@@ -572,31 +484,20 @@ button { font: inherit; }
   gap: 10px;
   margin-top: 12px;
   font-size: 11px;
-  color: var(--h-dim);
+  color: rgba(255, 255, 255, 0.88);
 }
 .home-text-button {
   appearance: none;
   border: 0;
   background: transparent;
-  color: var(--h-accent);
+  color: #fff;
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
   padding: 4px 2px;
   cursor: pointer;
   flex: none;
 }
-.home-records { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.home-records li { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.home-records-label { font-size: 12px; font-weight: 700; letter-spacing: 0.04em; color: var(--h-dim); min-width: 76px; }
-.home-records strong { font-size: 21px; font-weight: 700; }
-.home-records-place { font-size: 13px; }
-.home-records-flag { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; font-size: 11px; font-weight: 700; color: var(--h-accent); }
-.home-records-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--h-accent); flex: none; }
-.home-records-flagged { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 10px 0 0; }
-.home-records-flagged .home-records-flag { margin-left: 0; }
-.home-source { font-size: 10px; color: var(--h-dim); margin: 2px 0 0; letter-spacing: 0.04em; }
-
-/* 地点シート */
+.home-source { text-align: center; font-size: 11px; color: rgba(255, 255, 255, 0.88); margin: 2px 0 0; }
 .home-sheet-backdrop {
   position: fixed;
   inset: 0;
@@ -610,7 +511,7 @@ button { font: inherit; }
   width: min(560px, 100%);
   max-height: 86dvh;
   overflow-y: auto;
-  border-radius: 12px 12px 0 0;
+  border-radius: 24px 24px 0 0;
   padding: 18px 18px calc(18px + env(safe-area-inset-bottom));
 }
 .home-sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
@@ -703,21 +604,21 @@ button { font: inherit; }
 .precip-legend-item { display: inline-flex; align-items: center; gap: 3px; }
 .precip-legend-swatch { width: 12px; height: 10px; border-radius: 2px; display: inline-block; }
 
-.home-first { margin-top: 10px; padding: 16px; }
-.home-first-title { margin: 0 0 6px; font-size: 19px; }
-.home-first-note { margin: 0 0 16px; font-size: 13px; line-height: 1.6; color: var(--h-dim); }
+.home-first { margin-top: 18px; color: #fff; }
+.home-first-title { margin: 0 0 6px; font-size: 20px; }
+.home-first-note { margin: 0 0 16px; font-size: 13px; line-height: 1.6; color: rgba(255,255,255,0.88); }
 .home-first-current {
-  appearance: none; border: 0; width: 100%; padding: 14px 16px; border-radius: 6px;
-  background: var(--h-accent); color: #171207; font-size: 16px; font-weight: 700; cursor: pointer;
+  appearance: none; border: 0; width: 100%; padding: 15px 16px; border-radius: 16px;
+  background: #fff; color: #123; font-size: 16px; font-weight: 700; cursor: pointer;
 }
-.home-first-or { display: flex; align-items: center; gap: 12px; margin: 16px 0 12px; color: var(--h-dim); font-size: 12px; }
-.home-first-or::before, .home-first-or::after { content: ""; flex: 1; height: 1px; background: var(--h-border); }
-.home-first-input { color: var(--h-text); border-color: var(--h-border); background: var(--h-track); border-radius: 6px; }
-.home-first-input::placeholder { color: var(--h-dim); }
-.home-first-status { color: var(--h-dim); }
-.home-first-results li { background: var(--h-track); margin-bottom: 6px; border-radius: 6px; }
-.home-first-results .location-main { color: var(--h-text); }
-.home-first-sub { color: var(--h-dim); }
+.home-first-or { display: flex; align-items: center; gap: 12px; margin: 16px 0 12px; color: rgba(255,255,255,0.85); font-size: 12px; }
+.home-first-or::before, .home-first-or::after { content: ""; flex: 1; height: 1px; background: rgba(255,255,255,0.35); }
+.home-first-input { color: #fff; border-color: rgba(255,255,255,0.45); background: rgba(255,255,255,0.14); }
+.home-first-input::placeholder { color: rgba(255,255,255,0.75); }
+.home-first-status { color: rgba(255,255,255,0.9); }
+.home-first-results li { background: rgba(255,255,255,0.12); margin-bottom: 6px; }
+.home-first-results .location-main { color: #fff; }
+.home-first-sub { color: rgba(255,255,255,0.8); }
 
 .tab-error { padding: 32px 16px; text-align: center; }
 .map-failed {
@@ -772,3 +673,20 @@ button { font: inherit; }
   padding: 4px;
   cursor: pointer;
 }
+.home-records { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.home-records li { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.home-records-label { font-size: 13px; font-weight: 700; letter-spacing: 0.04em; color: rgba(255, 255, 255, 0.88); min-width: 76px; }
+.home-records strong { font-size: 22px; font-weight: 600; }
+.home-records-place { font-size: 13px; color: rgba(255, 255, 255, 0.92); }
+.home-records-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #ffef00;
+  color: #000;
+  font-size: 11px;
+  font-weight: 700;
+}
+.home-records-flagged { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
+.home-records-flagged .home-records-badge { margin-left: 0; }

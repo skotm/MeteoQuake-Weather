@@ -51,7 +51,6 @@ export function normalizeHomeWeather(data, fetchedAt) {
     uvIndex: data.hourly.uv_index?.[i] ?? null,
     visibility: data.hourly.visibility?.[i] ?? null,
     dewPoint: data.hourly.dew_point_2m?.[i] ?? null,
-    pressure: data.hourly.pressure_msl?.[i] ?? null,
     isDay: data.hourly.is_day?.[i] == null ? null : data.hourly.is_day[i] === 1,
   }));
   const nowIndex = Math.max(0, hourlyTimes.findIndex((time) => time >= (current.time ?? "")));
@@ -80,7 +79,6 @@ export function normalizeHomeWeather(data, fetchedAt) {
       weatherCode: current.weather_code ?? null,
       windSpeed: current.wind_speed_10m ?? null,
       windDirection: current.wind_direction_10m ?? null,
-      windGusts: current.wind_gusts_10m ?? null,
       pressure: current.pressure_msl ?? null,
       precipitation: current.precipitation ?? null,
       isDay: current.is_day === 1,
@@ -102,11 +100,11 @@ export async function fetchHomeWeather(location, { signal, force = false } = {})
   url.searchParams.set("longitude", location.longitude);
   url.searchParams.set(
     "current",
-    "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m",
+    "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,pressure_msl,wind_speed_10m,wind_direction_10m",
   );
   url.searchParams.set(
     "hourly",
-    "temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,uv_index,visibility,dew_point_2m,is_day,pressure_msl",
+    "temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,uv_index,visibility,dew_point_2m,is_day",
   );
   url.searchParams.set(
     "daily",
