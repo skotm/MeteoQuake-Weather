@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nearestStation, normalizeWarnings, officeForLocation } from "../src/data/jma.js";
+import { nearestStation, normalizeWarnings, officeForLocation, warningAreaLevels } from "../src/data/jma.js";
 import { aqiLabel } from "../src/data/openMeteo.js";
 
 test("officeForLocation matches admin1 and nearest office", () => {
@@ -9,16 +9,21 @@ test("officeForLocation matches admin1 and nearest office", () => {
   assert.equal(officeForLocation({ admin1: "", latitude: 51.5, longitude: -0.12 }), null);
 });
 
-test("normalizeWarnings drops cleared and none, sorts by level", () => {
-  const data = {
-    reportDatetime: "2026-01-01T00:00:00+09:00",
-    areaTypes: [{ areas: [
-      { code: "1", warnings: [{ status: "発表警報・注意報はなし" }] },
-      { code: "2", warnings: [{ code: "14", status: "継続" }, { code: "03", status: "発表" }, { code: "20", status: "解除" }] },
-    ] }],
-  };
+test("normalizeWarnings reads r8 entries, drops cleared and none, sorts by level", () => {
+  const data = [
+    { reportDatetime: "2026-12-15T11:45:00+09:00", headlineText: "強風に注意。",
+      warning: { class10Items: [
+        { areaCode: "1", kinds: [{ status: "発表警報・注意報はなし" }] },
+        { areaCode: "2", kinds: [{ code: "15", status: "継続" }, { code: "20", status: "解除" }] },
+      ] } },
+    { reportDatetime: "2026-12-15T10:00:00+09:00", headlineText: "大雨警報。",
+      warning: { class10Items: [
+        { areaCode: "2", kinds: [{ code: "03", status: "発表" }, { code: "43", status: "発表" }] },
+      ] } },
+  ];
   const result = normalizeWarnings(data);
-  assert.deepEqual(result.warnings.map((w) => w.code), ["03", "14"]);
+  assert.deepEqual(result.warnings.map((w) => w.code), ["43", "03", "15"]);
+  assert.equal(result.reportDatetime, "2026-12-15T11:45:00+09:00");
 });
 
 test("nearestStation picks closest", () => {
@@ -33,4 +38,13 @@ test("aqiLabel bands", () => {
   assert.equal(aqiLabel(30, "ja"), "良い");
   assert.equal(aqiLabel(80, "en"), "Moderate");
   assert.equal(aqiLabel(null, "ja"), "");
+});
+
+test("warningAreaLevels maps class10 area codes to max level", () => {
+  const data = [{ warning: { class10Items: [
+    { areaCode: "130010", kinds: [{ code: "15", status: "継続" }] },
+    { areaCode: "130020", kinds: [{ code: "03", status: "発表" }, { code: "20", status: "解除" }] },
+    { areaCode: "130030", kinds: [{ status: "発表警報・注意報はなし" }] },
+  ] } }];
+  assert.deepEqual(warningAreaLevels(data), { "130010": 1, "130020": 2 });
 });

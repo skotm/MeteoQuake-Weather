@@ -64,7 +64,7 @@ function WarningPanel({ t, locale, location }) {
       </Glass>
     );
   }
-  const colors = { 3: "#7c3aed", 2: "#dc2626", 1: "#d97706" };
+  const colors = { 4: "#111827", 3: "#7c3aed", 2: "#dc2626", 1: "#d97706" };
   return (
     <Glass className="panel warning-panel" radius={20}>
       <h2>{t.warnings.title}</h2>

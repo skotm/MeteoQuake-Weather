@@ -93,7 +93,7 @@ export default {
     },
 
     warningFill: "警報区域",
-    warningFillLegend: "橙=注意報 赤=警報 紫=特別警報（気象台管区の代表点）",
+    warningFillLegend: "橙=注意報 赤=警報 紫=危険警報 黒=特別警報（気象台管区の代表点）",
     shortForecast: "降水短時間予報",
     shortForecastLegend: "1時間降水量の予報（気象庁）",
     globalRadar: "全球レーダー",

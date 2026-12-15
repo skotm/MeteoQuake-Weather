@@ -5,7 +5,7 @@
 export const WARNING_TTL_MS = 5 * 60 * 1000;
 export const AMEDAS_TTL_MS = 10 * 60 * 1000;
 
-// 警報・注意報コード（気象庁）。level: 3=特別警報 2=警報 1=注意報
+// 警報・注意報コード（気象庁）。level: 4=特別警報 3=危険警報 2=警報 1=注意報
 export const WARNING_CODES = {
   "02": { ja: "暴風雪警報", en: "Blizzard warning", level: 2 },
   "03": { ja: "大雨警報", en: "Heavy rain warning", level: 2 },
@@ -14,6 +14,7 @@ export const WARNING_CODES = {
   "06": { ja: "大雪警報", en: "Heavy snow warning", level: 2 },
   "07": { ja: "波浪警報", en: "High wave warning", level: 2 },
   "08": { ja: "高潮警報", en: "Storm surge warning", level: 2 },
+  "09": { ja: "土砂災害警報", en: "Landslide warning", level: 2 },
   "10": { ja: "大雨注意報", en: "Heavy rain advisory", level: 1 },
   "12": { ja: "大雪注意報", en: "Heavy snow advisory", level: 1 },
   "13": { ja: "風雪注意報", en: "Snowstorm advisory", level: 1 },
@@ -30,12 +31,18 @@ export const WARNING_CODES = {
   "24": { ja: "霜注意報", en: "Frost advisory", level: 1 },
   "25": { ja: "着氷注意報", en: "Icing advisory", level: 1 },
   "26": { ja: "着雪注意報", en: "Snow accretion advisory", level: 1 },
-  "32": { ja: "暴風雪特別警報", en: "Blizzard emergency warning", level: 3 },
-  "33": { ja: "大雨特別警報", en: "Heavy rain emergency warning", level: 3 },
-  "35": { ja: "暴風特別警報", en: "Storm emergency warning", level: 3 },
-  "36": { ja: "大雪特別警報", en: "Heavy snow emergency warning", level: 3 },
-  "37": { ja: "波浪特別警報", en: "High wave emergency warning", level: 3 },
-  "38": { ja: "高潮特別警報", en: "Storm surge emergency warning", level: 3 },
+  "27": { ja: "その他の注意報", en: "Other advisory", level: 1 },
+  "29": { ja: "土砂災害注意報", en: "Landslide advisory", level: 1 },
+  "43": { ja: "大雨危険警報", en: "Heavy rain danger warning", level: 3 },
+  "48": { ja: "高潮危険警報", en: "Storm surge danger warning", level: 3 },
+  "49": { ja: "土砂災害危険警報", en: "Landslide danger warning", level: 3 },
+  "32": { ja: "暴風雪特別警報", en: "Blizzard emergency warning", level: 4 },
+  "33": { ja: "大雨特別警報", en: "Heavy rain emergency warning", level: 4 },
+  "35": { ja: "暴風特別警報", en: "Storm emergency warning", level: 4 },
+  "36": { ja: "大雪特別警報", en: "Heavy snow emergency warning", level: 4 },
+  "37": { ja: "波浪特別警報", en: "High wave emergency warning", level: 4 },
+  "38": { ja: "高潮特別警報", en: "Storm surge emergency warning", level: 4 },
+  "39": { ja: "土砂災害特別警報", en: "Landslide emergency warning", level: 4 },
 };
 
 // 都道府県（北海道・鹿児島・沖縄は管区が複数）→ 気象台コードと代表座標。
@@ -43,7 +50,7 @@ export const WARNING_CODES = {
 export const OFFICES = [
   ["北海道", "Hokkaido", "011000", 45.4, 141.9], ["北海道", "Hokkaido", "012000", 43.9, 142.4],
   ["北海道", "Hokkaido", "013000", 44.0, 143.9], ["北海道", "Hokkaido", "014100", 43.2, 144.9],
-  ["北海道", "Hokkaido", "014300", 42.9, 143.2], ["北海道", "Hokkaido", "015000", 42.4, 141.4],
+  ["北海道", "Hokkaido", "014030", 42.9, 143.2], ["北海道", "Hokkaido", "015000", 42.4, 141.4],
   ["北海道", "Hokkaido", "016000", 43.1, 141.3], ["北海道", "Hokkaido", "017000", 41.9, 140.6],
   ["青森県", "Aomori", "020000", 40.8, 140.7], ["岩手県", "Iwate", "030000", 39.7, 141.2],
   ["宮城県", "Miyagi", "040000", 38.3, 140.9], ["秋田県", "Akita", "050000", 39.7, 140.1],
@@ -90,21 +97,34 @@ export function officeForLocation(location) {
   return best;
 }
 
-// areaTypes[0]（一次細分区域）の発表中（解除・なし以外）を集約する。
+// r8 形式（2026-05-29 運用開始）の配列を集約する。各要素は種別ごとの
+// 最新発表で、warning.class10Items（一次細分区域）の kinds を見る。
+// 旧 warning/{code}.json は 2026-05-28 で更新が止まっているため使わない。
 export function normalizeWarnings(data) {
-  const areas = data?.areaTypes?.[0]?.areas ?? [];
+  const entries = Array.isArray(data) ? data : [];
   const byCode = new Map();
-  for (const area of areas) {
-    for (const warning of area.warnings ?? []) {
-      if (!warning.code || warning.status === "解除") continue;
-      const info = WARNING_CODES[warning.code];
-      if (!info) continue;
-      byCode.set(warning.code, { code: warning.code, ...info });
+  let reportDatetime = null;
+  const headlines = [];
+  for (const entry of entries) {
+    if (entry?.reportDatetime && (!reportDatetime || entry.reportDatetime > reportDatetime)) {
+      reportDatetime = entry.reportDatetime;
     }
+    let active = false;
+    for (const area of entry?.warning?.class10Items ?? []) {
+      for (const kind of area.kinds ?? []) {
+        if (!kind.code || kind.status === "解除") continue;
+        const code = String(kind.code).padStart(2, "0");
+        const info = WARNING_CODES[code];
+        if (!info) continue;
+        active = true;
+        byCode.set(code, { code, ...info });
+      }
+    }
+    if (active && entry?.headlineText) headlines.push(entry.headlineText);
   }
   return {
-    reportDatetime: data?.reportDatetime ?? null,
-    headline: data?.headlineText ?? "",
+    reportDatetime,
+    headline: headlines.join(" "),
     warnings: [...byCode.values()].sort((a, b) => b.level - a.level || a.code.localeCompare(b.code)),
   };
 }
@@ -119,7 +139,7 @@ export async function fetchWarnings(location, { signal } = {}) {
     return { ...cached.value, office, stale: false };
   }
   try {
-    const response = await fetch(`https://www.jma.go.jp/bosai/warning/data/warning/${office.code}.json`, { signal });
+    const response = await fetch(`https://www.jma.go.jp/bosai/warning/data/r8/${office.code}.json`, { signal });
     if (!response.ok) throw new Error(`warning ${response.status}`);
     const value = { ...normalizeWarnings(await response.json()), fetchedAt: Date.now() };
     warningCache.set(office.code, { fetchedAt: value.fetchedAt, value });
@@ -183,25 +203,37 @@ export async function fetchNearestAmedas(location, { signal } = {}) {
   return nearest ? { ...nearest, time: amedasCache.time, fetchedAt: amedasCache.fetchedAt } : null;
 }
 
-// 地図の警報表示用: 全気象台の最大レベルを代表座標つきで返す。
-// 都道府県ポリゴンには属性が無いため、面塗りの代わりに代表点の円で示す。
-export async function fetchAllWarningLevels({ signal } = {}) {
-  const results = await Promise.all(OFFICES.map(async ([nameJa, nameEn, code, lat, lon]) => {
-    try {
-      const response = await fetch(`https://www.jma.go.jp/bosai/warning/data/warning/${code}.json`, { signal });
-      if (!response.ok) return null;
-      const { warnings } = normalizeWarnings(await response.json());
-      const level = warnings.reduce((max, w) => Math.max(max, w.level), 0);
-      return level > 0 ? { nameJa, nameEn, code, latitude: lat, longitude: lon, level } : null;
-    } catch {
-      return null;
+// 地図の警報面塗り用: 全気象台の一次細分区域コード→最大レベル（r8形式）。
+export function warningAreaLevels(data) {
+  const levels = {};
+  for (const entry of Array.isArray(data) ? data : []) {
+    for (const area of entry?.warning?.class10Items ?? []) {
+      if (!area.areaCode) continue;
+      let level = 0;
+      for (const kind of area.kinds ?? []) {
+        if (!kind.code || kind.status === "解除") continue;
+        const code = String(kind.code).padStart(2, "0");
+        level = Math.max(level, WARNING_CODES[code]?.level ?? 0);
+      }
+      if (level > 0) levels[area.areaCode] = Math.max(levels[area.areaCode] ?? 0, level);
     }
-  }));
-  const found = results.filter(Boolean);
-  if (found.length === 0) {
-    // 全滅と「発表なし」を区別するため、1件も取れなければ例外にする
-    const probe = await fetch(`https://www.jma.go.jp/bosai/warning/data/warning/${OFFICES[0][2]}.json`, { signal });
-    if (!probe.ok) throw new Error(`warning ${probe.status}`);
   }
-  return found;
+  return levels;
+}
+
+export async function fetchWarningAreaLevels({ signal } = {}) {
+  let ok = 0;
+  const merged = {};
+  await Promise.all(OFFICES.map(async ([, , code]) => {
+    try {
+      const response = await fetch(`https://www.jma.go.jp/bosai/warning/data/r8/${code}.json`, { signal });
+      if (!response.ok) return;
+      ok += 1;
+      for (const [areaCode, level] of Object.entries(warningAreaLevels(await response.json()))) {
+        merged[areaCode] = Math.max(merged[areaCode] ?? 0, level);
+      }
+    } catch { /* 個別失敗は他で補う */ }
+  }));
+  if (ok === 0) throw new Error("warning fetch failed");
+  return merged;
 }

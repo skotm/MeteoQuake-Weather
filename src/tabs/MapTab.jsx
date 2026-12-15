@@ -7,7 +7,7 @@ maplibregl.addProtocol("pmtiles", pmtilesProtocol.tile);
 import "maplibre-gl/dist/maplibre-gl.css";
 import { ThemeContext } from "../ui/theme.js";
 import { useGlassSurface } from "../ui/glass.jsx";
-import { fetchAllWarningLevels } from "../data/jma.js";
+import { fetchWarningAreaLevels } from "../data/jma.js";
 
 // MapLibre はこのタブを開くまで読み込まない（要件書§7）。
 // レイヤーは表示中だけ source/layer を持ち、消したら外す。
@@ -789,46 +789,53 @@ export default function MapTab({ t, settings, locationActions }) {
   }, [amedasOn, amedasElement, settings.locale]);
 
 
-  // 警報区域（代表点の円。面塗りの代わり）
+  // 警報区域（一次細分区域の面塗り、feature-state で色分け）
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return undefined;
     let alive = true;
-    const clear = () => removeLayerAndSource(map, "warning-areas", "warning-areas");
+    const clear = () => {
+      removeLayerAndSource(map, "warning-areas-line", "warning-areas");
+      removeLayerAndSource(map, "warning-areas", "warning-areas");
+    };
     if (!warningOn) {
       if (map.isStyleLoaded()) clear();
       setWarningState("idle");
       return undefined;
     }
     const load = () => {
-      fetchAllWarningLevels()
-        .then((areas) => {
+      fetchWarningAreaLevels()
+        .then((levels) => {
           if (!alive) return;
           setWarningState("ok");
           const apply = () => {
-            clear();
-            map.addSource("warning-areas", {
-              type: "geojson",
-              attribution: "気象庁",
-              data: {
-                type: "FeatureCollection",
-                features: areas.map((area) => ({
-                  type: "Feature",
-                  properties: { level: area.level, name: settings.locale === "ja" ? area.nameJa : area.nameEn },
-                  geometry: { type: "Point", coordinates: [area.longitude, area.latitude] },
-                })),
-              },
-            });
-            map.addLayer({
-              id: "warning-areas", type: "circle", source: "warning-areas",
-              paint: {
-                "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 14, 7, 34, 10, 60],
-                "circle-color": ["match", ["get", "level"], 3, "#7c3aed", 2, "#dc2626", "#d97706"],
-                "circle-opacity": 0.35,
-                "circle-stroke-color": ["match", ["get", "level"], 3, "#7c3aed", 2, "#dc2626", "#d97706"],
-                "circle-stroke-width": 1.5,
-              },
-            });
+            if (!map.getSource("warning-areas")) {
+              map.addSource("warning-areas", {
+                type: "vector",
+                url: `pmtiles://${import.meta.env.BASE_URL}map/areas.pmtiles`,
+                promoteId: "code",
+                attribution: "気象庁",
+              });
+              map.addLayer({
+                id: "warning-areas", type: "fill", source: "warning-areas", "source-layer": "areas",
+                paint: {
+                  "fill-color": ["match", ["feature-state", "level"], 3, "#7c3aed", 2, "#dc2626", 1, "#d97706", "rgba(0,0,0,0)"],
+                  "fill-opacity": ["match", ["feature-state", "level"], 3, 0.55, 2, 0.45, 1, 0.35, 0],
+                },
+              });
+              map.addLayer({
+                id: "warning-areas-line", type: "line", source: "warning-areas", "source-layer": "areas",
+                paint: {
+                  "line-color": ["match", ["feature-state", "level"], 3, "#7c3aed", 2, "#dc2626", 1, "#d97706", "rgba(0,0,0,0)"],
+                  "line-width": 1,
+                  "line-opacity": ["match", ["feature-state", "level"], 3, 0.9, 2, 0.9, 1, 0.9, 0],
+                },
+              });
+            }
+            map.removeFeatureState({ source: "warning-areas", sourceLayer: "areas" });
+            for (const [code, level] of Object.entries(levels)) {
+              map.setFeatureState({ source: "warning-areas", sourceLayer: "areas", id: code }, { level });
+            }
           };
           if (map.isStyleLoaded()) apply();
           else map.once("load", apply);
@@ -838,7 +845,7 @@ export default function MapTab({ t, settings, locationActions }) {
     load();
     const timer = setInterval(load, 5 * 60 * 1000);
     return () => { alive = false; clearInterval(timer); };
-  }, [warningOn, settings.locale]);
+  }, [warningOn]);
 
   // 降水短時間予報
   useEffect(() => {
@@ -902,12 +909,12 @@ export default function MapTab({ t, settings, locationActions }) {
           const apply = () => {
             clear();
             map.addSource("global-radar", {
-              type: "raster", tiles: [url], tileSize: 256, maxzoom: 7,
+              type: "raster", tiles: [url], tileSize: 256, maxzoom: 10,
               attribution: "RainViewer",
             });
             map.addLayer({
               id: "global-radar", type: "raster", source: "global-radar",
-              paint: { "raster-opacity": 0.72, "raster-fade-duration": 0 },
+              paint: { "raster-opacity": 0.85, "raster-fade-duration": 0 },
             });
           };
           if (map.isStyleLoaded()) apply();
@@ -915,9 +922,13 @@ export default function MapTab({ t, settings, locationActions }) {
         })
         .catch(() => { if (alive) setGlobalState("failed"); });
     };
+    const onError = (event) => {
+      if (alive && event.sourceId === "global-radar") setGlobalState("failed");
+    };
+    map.on("error", onError);
     load();
     const timer = setInterval(load, 10 * 60 * 1000);
-    return () => { alive = false; clearInterval(timer); };
+    return () => { alive = false; clearInterval(timer); map.off("error", onError); };
   }, [globalOn]);
 
   const frame = frameIndex != null ? frames[frameIndex] : null;
@@ -1011,7 +1022,7 @@ export default function MapTab({ t, settings, locationActions }) {
                 background: on ? tokens.cardBackground : "transparent",
                 fontWeight: on ? 600 : 400,
               }}
-              onClick={() => setOn((prev) => !prev)}
+              onClick={() => { if (key === "global" && !on) setRadarOn(false); setOn((prev) => !prev); }}
             >
               {label}
             </button>

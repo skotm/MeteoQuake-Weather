@@ -93,7 +93,7 @@ export default {
     },
 
     warningFill: "Warning areas",
-    warningFillLegend: "Orange=advisory, red=warning, purple=emergency (office representative points)",
+    warningFillLegend: "Orange=advisory, red=warning, purple=danger warning, black=emergency (office representative points)",
     shortForecast: "Short-range rain forecast",
     shortForecastLegend: "Forecast 1-hour rainfall (JMA)",
     globalRadar: "Global radar",
