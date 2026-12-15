@@ -1,4 +1,5 @@
 import { useContext, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ThemeContext } from "../ui/theme.js";
 import { useGlassSurface } from "../ui/glass.jsx";
 import { MAX_LOCATIONS, reverseGeocode, searchPlaces } from "../state/locations.js";
@@ -519,7 +520,7 @@ function LocationSheet({ t, settings, locationActions, onClose }) {
       ? t.home.currentLocation
       : location.name;
 
-  return (
+  return createPortal(
     <div className="home-sheet-backdrop" onClick={onClose}>
       <div
         className="home-sheet"
@@ -600,7 +601,8 @@ function LocationSheet({ t, settings, locationActions, onClose }) {
           {t.home.useCurrentLocation}
         </button>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
