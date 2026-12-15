@@ -357,6 +357,16 @@ async function fetchGlobalRadar() {
   };
 }
 
+// 現在地マーカー: 白フチ付きの青丸（半径7px・フチ3px）＋薄いハロー（半径16px・不透明度0.2）
+function createLocationMarkerElement() {
+  const el = document.createElement("div");
+  el.style.cssText = "width:32px;height:32px;border-radius:50%;background:rgba(10,132,255,0.2);display:flex;align-items:center;justify-content:center;pointer-events:none";
+  const dot = document.createElement("div");
+  dot.style.cssText = "width:14px;height:14px;border-radius:50%;background:#0A84FF;border:3px solid #ffffff;box-sizing:content-box";
+  el.appendChild(dot);
+  return el;
+}
+
 function removeLayerAndSource(map, layerId, sourceId) {
   if (map.getLayer(layerId)) map.removeLayer(layerId);
   if (map.getSource(sourceId)) map.removeSource(sourceId);
@@ -368,6 +378,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const radarRef = useRef(null);
+  const markerRef = useRef(null);
   const [frames, setFrames] = useState([]);
   const [frameIndex, setFrameIndex] = useState(null);
   const [radarOn, setRadarOn] = useState(true);
@@ -514,15 +525,15 @@ export default function MapTab({ t, settings, locationActions, visible = true })
     canvas.addEventListener("webglcontextlost", onContextLost);
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     mapRef.current = map;
-    let marker = null;
     if (location) {
-      marker = new maplibregl.Marker({ color: "#3b82f6" })
+      markerRef.current = new maplibregl.Marker({ element: createLocationMarkerElement(), anchor: "center" })
         .setLngLat([location.longitude, location.latitude])
         .addTo(map);
     }
     return () => {
       canvas.removeEventListener("webglcontextlost", onContextLost);
-      marker?.remove();
+      markerRef.current?.remove();
+      markerRef.current = null;
       map.remove();
       mapRef.current = null;
       radarRef.current = null;
@@ -561,7 +572,19 @@ export default function MapTab({ t, settings, locationActions, visible = true })
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !location) return;
+    if (!map) return;
+    if (!location) {
+      markerRef.current?.remove();
+      markerRef.current = null;
+      return;
+    }
+    if (!markerRef.current) {
+      markerRef.current = new maplibregl.Marker({ element: createLocationMarkerElement(), anchor: "center" })
+        .setLngLat([location.longitude, location.latitude])
+        .addTo(map);
+    } else {
+      markerRef.current.setLngLat([location.longitude, location.latitude]);
+    }
     map.easeTo({ center: [location.longitude, location.latitude], zoom: Math.max(map.getZoom(), 8) });
   }, [location]);
 
