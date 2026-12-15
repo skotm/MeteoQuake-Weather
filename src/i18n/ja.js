@@ -14,6 +14,10 @@ export default {
     currentLocation: "現在地",
     remove: "削除",
     maxReached: "登録できるのは12地点までです。",
+    chooseLocation: "地点を選ぶ",
+    close: "閉じる",
+    showMore: "詳しく見る",
+    showLess: "閉じる",
   },
   weather: {
     feelsLike: "体感",
@@ -28,6 +32,9 @@ export default {
     unconfirmed: "天気データを取得できませんでした（未確認）",
     loading: "読み込み中…",
     source: "データ: Open-Meteo",
+    high: "最高",
+    low: "最低",
+    now: "今",
   },
   tiles: {
     drying: "洗濯物",

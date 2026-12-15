@@ -1,6 +1,5 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { ThemeContext } from "../ui/theme.js";
-import { Glass } from "../ui/glass.jsx";
 import { MAX_LOCATIONS, reverseGeocode, searchPlaces } from "../state/locations.js";
 import { aqiLabel, fetchAirQuality, fetchHomeWeather, isJapanLocation } from "../data/openMeteo.js";
 import { fetchNearestAmedas, fetchWarnings, WARNING_LEVEL_COLOR, WARNING_LEVEL_TEXT, windDirName } from "../data/jma.js";
@@ -10,14 +9,16 @@ import { startVisiblePolling } from "../data/visiblePolling.js";
 import { convertTemp, convertWind, windUnitLabel } from "../data/units.js";
 import { clothingAdvice, dryingIndex, dryingLabel, moonPhase, rainCountdown } from "../data/indices.js";
 
-function Tile({ label, value, sub, tokens }) {
-  return (
-    <div className="bento-tile" style={{ background: tokens.cardBg, borderColor: tokens.cardBorder }}>
-      <span className="bento-label" style={{ color: tokens.textSecondary }}>{label}</span>
-      <strong className="bento-value">{value}</strong>
-      {sub && <span className="bento-sub" style={{ color: tokens.textSecondary }}>{sub}</span>}
-    </div>
-  );
+// 天気連動の空グラデーション。文字は白系で読める濃さに揃える。
+function skyGradient(code, isDay) {
+  if (isDay === 0 || isDay === false) return "linear-gradient(180deg, #0a0f24 0%, #16264a 55%, #27395f 100%)";
+  if (code == null) return "linear-gradient(180deg, #2c5f9e 0%, #5b93c9 60%, #93bede 100%)";
+  if (code <= 1) return "linear-gradient(180deg, #2563b8 0%, #5da2dd 55%, #a5d2f2 100%)";
+  if (code === 2) return "linear-gradient(180deg, #35679f 0%, #6f9cc4 60%, #a9c6dc 100%)";
+  if (code === 3 || code === 45 || code === 48) return "linear-gradient(180deg, #54626f 0%, #7d8b97 60%, #a7b2ba 100%)";
+  if (code >= 71 && code <= 77 || code === 85 || code === 86) return "linear-gradient(180deg, #6e8aa3 0%, #9db6c9 60%, #c9d9e4 100%)";
+  if (code >= 95) return "linear-gradient(180deg, #232733 0%, #3c4353 60%, #565f6e 100%)";
+  return "linear-gradient(180deg, #2f3f4c 0%, #4d5f6d 60%, #71828f 100%)"; // 雨系
 }
 
 function fmt(value, unit = "", digits = 0) {
@@ -47,8 +48,17 @@ function usePolled(loader, deps, intervalMs) {
   return state;
 }
 
-function WarningPanel({ t, locale, location }) {
-  const { tokens } = useContext(ThemeContext);
+function Tile({ label, value, sub }) {
+  return (
+    <div className="home-tile">
+      <span className="home-tile-label">{label}</span>
+      <strong className="home-tile-value">{value}</strong>
+      {sub ? <span className="home-tile-sub">{sub}</span> : null}
+    </div>
+  );
+}
+
+function WarningBanner({ t, locale, location }) {
   const japan = location && isJapanLocation(location);
   const { value, failed } = usePolled(
     async () => (japan ? (await fetchWarnings(location)) ?? false : false),
@@ -58,229 +68,111 @@ function WarningPanel({ t, locale, location }) {
   if (!japan || value === false) return null; // 日本国外・区域不明は出さない
   if (value === null) {
     // 取得中・失敗は明示し、正常に見せない。
-    return (
-      <Glass className="panel warning-panel" radius={20}>
-        <h2>{t.warnings.title}</h2>
-        <p style={{ color: tokens.textSecondary }}>{failed ? t.warnings.unconfirmed : t.warnings.loading}</p>
-      </Glass>
-    );
+    return <p className="home-note">{failed ? t.warnings.unconfirmed : t.warnings.loading}</p>;
   }
-  const colors = WARNING_LEVEL_COLOR;
-  return (
-    <Glass className="panel warning-panel" radius={20}>
-      <h2>{t.warnings.title}</h2>
-      {value.warnings.length === 0 ? (
-        <p style={{ color: tokens.textSecondary }}>{t.warnings.none}</p>
-      ) : (
-        <div className="warning-chips">
-          {value.warnings.map((warning) => (
-            <span key={warning.code} className="warning-chip" style={{ background: colors[warning.level], color: WARNING_LEVEL_TEXT[warning.level] }}>
-              {locale === "ja" ? warning.ja : warning.en}
-            </span>
-          ))}
-        </div>
-      )}
-      <p className="weather-foot" style={{ color: tokens.textTertiary }}>
-        {value.city ? t.warnings.cityNote(locale === "ja" ? value.city.nameJa : value.city.nameEn) : t.warnings.areaNote(locale === "ja" ? value.office.nameJa : value.office.nameEn)}
+  const note = value.city
+    ? t.warnings.cityNote(locale === "ja" ? value.city.nameJa : value.city.nameEn)
+    : t.warnings.areaNote(locale === "ja" ? value.office.nameJa : value.office.nameEn);
+  if (value.warnings.length === 0) {
+    return (
+      <p className="home-note">
+        {t.warnings.none} · {note}
         {value.stale || failed ? ` · ${t.warnings.stale}` : ""}
       </p>
-    </Glass>
+    );
+  }
+  const maxLevel = Math.max(...value.warnings.map((warning) => warning.level));
+  return (
+    <div
+      className="home-warning-band"
+      style={{ background: WARNING_LEVEL_COLOR[maxLevel], color: WARNING_LEVEL_TEXT[maxLevel] }}
+    >
+      <div className="home-warning-head">
+        <strong>{t.warnings.title}</strong>
+        <span>
+          {note}
+          {value.stale || failed ? ` · ${t.warnings.stale}` : ""}
+        </span>
+      </div>
+      <div className="warning-chips">
+        {value.warnings.map((warning) => (
+          <span
+            key={warning.code}
+            className="warning-chip"
+            style={{ background: WARNING_LEVEL_COLOR[warning.level], color: WARNING_LEVEL_TEXT[warning.level] }}
+          >
+            {locale === "ja" ? warning.ja : warning.en}
+          </span>
+        ))}
+      </div>
+    </div>
   );
 }
 
-function AmedasPanel({ t, locale, location, settings }) {
-  const { tokens } = useContext(ThemeContext);
+function AmedasCard({ t, locale, location, settings }) {
   const japan = location && isJapanLocation(location);
+  const [open, setOpen] = useState(false);
   const { value, failed } = usePolled(
     () => (japan ? fetchNearestAmedas(location) : Promise.resolve(null)),
     [location?.id, location?.latitude, location?.longitude],
     10 * 60 * 1000,
   );
   if (!japan) return null;
+  const windText = value
+    ? `${windDirName(value.windDirection, locale) ?? ""} ${fmt(convertWind(value.wind, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}`
+    : "";
   return (
-    <Glass className="panel amedas-panel" radius={20}>
-      <h2>{t.amedas.title}</h2>
+    <div className="home-card">
+      <div className="home-card-label">{t.amedas.title}</div>
       {!value ? (
-        <p style={{ color: tokens.textSecondary }}>{failed ? t.amedas.unconfirmed : t.weather.loading}</p>
+        <p className="home-note" style={{ margin: 0 }}>{failed ? t.amedas.unconfirmed : t.weather.loading}</p>
       ) : (
         <>
-          <div className="weather-grid">
-            <span>{locale === "ja" ? value.nameJa : value.nameEn}（{t.amedas.distance(value.distanceKm.toFixed(1))}）</span>
-            <span>{t.amedas.temp} {fmt(convertTemp(value.temp, settings.tempUnit), "°", 1)}</span>
-            <span>{t.amedas.precipitation1h} {fmt(value.precipitation1h, " mm", 1)}</span>
-            <span>{t.amedas.wind} {windDirName(value.windDirection, locale) ?? ""} {fmt(convertWind(value.wind, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}</span>
-            {value.precipitation10m != null && <span>{t.amedas.precipitation10m} {fmt(value.precipitation10m, " mm", 1)}</span>}
-            {value.precipitation24h != null && <span>{t.amedas.precipitation24h} {fmt(value.precipitation24h, " mm", 1)}</span>}
-            {value.gust != null && <span>{t.amedas.gust} {windDirName(value.gustDirection, locale) ?? ""} {fmt(convertWind(value.gust, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}</span>}
-            {value.humidity != null && <span>{t.amedas.humidity} {fmt(value.humidity, "%")}</span>}
-            {value.pressure != null && <span>{t.amedas.pressure} {fmt(value.pressure, " hPa", 1)}</span>}
-            {value.sun1h != null && <span>{t.amedas.sun1h} {fmt(value.sun1h, " h", 1)}</span>}
-            {value.snow != null && <span>{t.amedas.snow} {fmt(value.snow, " cm")}</span>}
-            {value.maxTemp != null && <span>{t.amedas.maxTemp} {fmt(convertTemp(value.maxTemp, settings.tempUnit), "°", 1)}</span>}
-            {value.minTemp != null && <span>{t.amedas.minTemp} {fmt(convertTemp(value.minTemp, settings.tempUnit), "°", 1)}</span>}
+          <div className="home-amedas-summary">
+            <span>
+              {locale === "ja" ? value.nameJa : value.nameEn}（{t.amedas.distance(value.distanceKm.toFixed(1))}）
+            </span>
+            <strong>{fmt(convertTemp(value.temp, settings.tempUnit), "°", 1)}</strong>
+            <span>
+              {t.amedas.precipitation1h} {fmt(value.precipitation1h, " mm", 1)} · {t.amedas.wind} {windText}
+            </span>
           </div>
-          <p className="weather-foot" style={{ color: tokens.textTertiary }}>
-            {value.time.slice(0, 16).replace("T", " ")} · {locale === "ja" ? "気象庁" : "JMA"}
-            {failed ? ` · ${t.warnings.stale}` : ""}
-          </p>
+          {open && (
+            <div className="home-amedas-grid">
+              {value.precipitation10m != null && <span>{t.amedas.precipitation10m} {fmt(value.precipitation10m, " mm", 1)}</span>}
+              {value.precipitation24h != null && <span>{t.amedas.precipitation24h} {fmt(value.precipitation24h, " mm", 1)}</span>}
+              {value.gust != null && (
+                <span>
+                  {t.amedas.gust} {windDirName(value.gustDirection, locale) ?? ""}{" "}
+                  {fmt(convertWind(value.gust, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}
+                </span>
+              )}
+              {value.humidity != null && <span>{t.amedas.humidity} {fmt(value.humidity, "%")}</span>}
+              {value.pressure != null && <span>{t.amedas.pressure} {fmt(value.pressure, " hPa", 1)}</span>}
+              {value.sun1h != null && <span>{t.amedas.sun1h} {fmt(value.sun1h, " h", 1)}</span>}
+              {value.snow != null && <span>{t.amedas.snow} {fmt(value.snow, " cm")}</span>}
+              {value.maxTemp != null && <span>{t.amedas.maxTemp} {fmt(convertTemp(value.maxTemp, settings.tempUnit), "°", 1)}</span>}
+              {value.minTemp != null && <span>{t.amedas.minTemp} {fmt(convertTemp(value.minTemp, settings.tempUnit), "°", 1)}</span>}
+            </div>
+          )}
+          <div className="home-card-foot">
+            <span>
+              {value.time.slice(0, 16).replace("T", " ")} · {locale === "ja" ? "気象庁" : "JMA"}
+              {failed ? ` · ${t.warnings.stale}` : ""}
+            </span>
+            <button type="button" className="home-text-button" onClick={() => setOpen(!open)}>
+              {open ? t.home.showLess : t.home.showMore}
+            </button>
+          </div>
         </>
       )}
-    </Glass>
+    </div>
   );
 }
 
-function WeatherPanel({ t, locale, location, settings }) {
+function LocationSheet({ t, settings, locationActions, onClose }) {
   const { tokens } = useContext(ThemeContext);
-  const [weather, setWeather] = useState(null);
-  const [failed, setFailed] = useState(false);
-  const { value: air } = usePolled(
-    () => (location ? fetchAirQuality(location) : Promise.resolve(null)),
-    [location?.id, location?.latitude, location?.longitude],
-    30 * 60 * 1000,
-  );
-
-  useEffect(() => {
-    if (!location) return undefined;
-    let alive = true;
-    const load = async () => {
-      try {
-        const value = await fetchHomeWeather(location);
-        if (alive) {
-          setWeather(value);
-          setFailed(false);
-        }
-      } catch {
-        if (alive) setFailed(true);
-      }
-    };
-    load();
-    const stop = startVisiblePolling(load, 10 * 60 * 1000);
-    return () => {
-      alive = false;
-      stop();
-    };
-  }, [location]);
-
-  if (!location) return null;
-  if (!weather) {
-    return (
-      <Glass className="panel weather-panel" radius={20}>
-        <p style={{ color: tokens.textSecondary }}>{failed ? t.weather.unconfirmed : t.weather.loading}</p>
-      </Glass>
-    );
-  }
-  const current = weather.current;
-  const fetched = new Date(weather.fetchedAt).toLocaleTimeString(locale === "ja" ? "ja-JP" : "en-GB", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  return (
-    <Glass className="panel weather-panel" radius={20}>
-      <div className="weather-head">
-        <div>
-          <div className="weather-place">{location.id === "current" && (location.name === "現在地" || location.name === "Current location") ? t.home.currentLocation : location.name}</div>
-          <div className="weather-label" style={{ color: tokens.textSecondary }}>
-            {weatherCodeLabel(current.weatherCode, locale)}
-          </div>
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <WeatherIcon code={current.weatherCode} isDay={current.isDay} size={52} alt={weatherCodeLabel(current.weatherCode, locale)} />
-          <div className="weather-temp">{fmt(convertTemp(current.temperature, settings.tempUnit), "°")}</div>
-        </div>
-      </div>
-      <div className="weather-grid">
-        <span>{t.weather.feelsLike} {fmt(convertTemp(current.apparentTemperature, settings.tempUnit), "°")}</span>
-        <span>{t.weather.humidity} {fmt(current.humidity, "%")}</span>
-        <span>{t.weather.wind} {fmt(convertWind(current.windSpeed, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}</span>
-        <span>{t.weather.pressure} {fmt(current.pressure, " hPa")}</span>
-      </div>
-      {(() => {
-        const drying = dryingIndex(current);
-        const moon = moonPhase();
-        const rain = rainCountdown(weather.hourly, current.precipitation);
-        const rainText =
-          rain.kind === "starts" ? t.tiles.rainStarts(Math.max(1, rain.hours))
-          : rain.kind === "stops" ? t.tiles.rainStops(Math.max(1, rain.hours))
-          : rain.kind === "continues" ? t.tiles.rainContinues
-          : t.tiles.rainNone;
-        const advice = clothingAdvice(
-          { ...current, precipitationProbability: weather.hourly[0]?.precipitationProbability, uvIndex: weather.hourly[0]?.uvIndex },
-          locale,
-        );
-        const today = weather.daily[0];
-        return (
-          <>
-            <div className="bento-grid">
-              <Tile tokens={tokens} label={t.tiles.rain} value={rainText} />
-              <Tile tokens={tokens} label={t.tiles.drying} value={dryingLabel(drying, locale)} sub={drying == null ? "" : `${drying} / 100`} />
-              <Tile
-                tokens={tokens}
-                label={t.tiles.moon}
-                value={locale === "ja" ? moon.nameJa : `${Math.round(moon.illumination * 100)}%`}
-                sub={`${t.tiles.moonAge} ${moon.age.toFixed(1)}`}
-              />
-              <Tile
-                tokens={tokens}
-                label={t.tiles.sun}
-                value={today ? `${today.sunrise?.slice(11, 16) ?? "—"} / ${today.sunset?.slice(11, 16) ?? "—"}` : "—"}
-              />
-              <Tile tokens={tokens} label={t.tiles.uv} value={fmt(weather.hourly[0]?.uvIndex, "", 1)} />
-              <Tile
-                tokens={tokens}
-                label={t.tiles.aqi}
-                value={air?.usAqi == null ? "—" : `${Math.round(air.usAqi)}`}
-                sub={air?.usAqi == null ? "" : `${aqiLabel(air.usAqi, locale)}${air.pm25 == null ? "" : ` · PM2.5 ${air.pm25.toFixed(1)}`}`}
-              />
-              <Tile
-                tokens={tokens}
-                label={t.tiles.visibility}
-                value={weather.hourly[0]?.visibility == null ? "—" : `${(weather.hourly[0].visibility / 1000).toFixed(1)} km`}
-              />
-            </div>
-            {advice.length > 0 && (
-              <p className="advice" style={{ color: tokens.textSecondary }}>
-                {t.tiles.advice}: {advice.join(locale === "ja" ? "、" : "; ")}
-              </p>
-            )}
-          </>
-        );
-      })()}
-      <h2>{t.weather.hourly}</h2>
-      <div className="hourly-row">
-        {weather.hourly.slice(0, 24).map((hour) => (
-          <div key={hour.time} className="hourly-cell">
-            <span style={{ color: tokens.textSecondary }}>{hour.time.slice(11, 16)}</span>
-            <WeatherIcon code={hour.weatherCode} size={22} alt={weatherCodeLabel(hour.weatherCode, locale)} />
-            <strong>{fmt(convertTemp(hour.temperature, settings.tempUnit), "°")}</strong>
-            <span style={{ color: "var(--mqw-accent-text)" }}>{fmt(hour.precipitationProbability, "%")}</span>
-          </div>
-        ))}
-      </div>
-      <h2>{t.weather.daily}</h2>
-      <ul className="daily-list">
-        {weather.daily.map((day) => (
-          <li key={day.date}>
-            <span>{day.date.slice(5).replace("-", "/")}</span>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: tokens.textSecondary }}>
-              <WeatherIcon code={day.weatherCode} size={24} alt="" />
-              {weatherCodeLabel(day.weatherCode, locale)}
-            </span>
-            <span>{fmt(convertTemp(day.tempMin, settings.tempUnit), "°")} / {fmt(convertTemp(day.tempMax, settings.tempUnit), "°")}</span>
-            <span style={{ color: "var(--mqw-accent-text)" }}>{fmt(day.precipitationProbability, "%")}</span>
-          </li>
-        ))}
-      </ul>
-      <p className="weather-foot" style={{ color: tokens.textTertiary }}>
-        {t.weather.source} · {t.weather.fetchedAt} {fetched}
-        {weather.stale ? ` · ${t.weather.stale}` : ""}
-      </p>
-    </Glass>
-  );
-}
-
-export default function HomeTab({ t, settings, locationActions }) {
-  const { tokens } = useContext(ThemeContext);
-  const { locations, selectedId, select, add, remove, rename } = locationActions;
+  const { locations, selectedId, select, add, remove } = locationActions;
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
   const [status, setStatus] = useState("");
@@ -317,22 +209,6 @@ export default function HomeTab({ t, settings, locationActions }) {
     };
   }, [query, settings.locale, t]);
 
-  useEffect(() => {
-    const current = locations.find((item) => item.id === "current");
-    if (!current) return;
-    if (current.nameLocale === settings.locale && current.name !== "現在地" && current.name !== "Current location") return;
-    let alive = true;
-    reverseGeocode(current.latitude, current.longitude, settings.locale)
-      .then((place) => {
-        if (alive && place) rename("current", { ...place, nameLocale: settings.locale });
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [locations.length, settings.locale]);
-
   const useCurrentLocation = () => {
     if (!navigator.geolocation) {
       setStatus(t.home.locationFailed);
@@ -361,11 +237,12 @@ export default function HomeTab({ t, settings, locationActions }) {
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? "",
         };
         if (existing) {
-          rename("current", entry);
+          locationActions.rename("current", entry);
           select("current");
         } else {
           add(entry);
         }
+        onClose();
       },
       () => setStatus(t.home.locationFailed),
       { timeout: 10000 },
@@ -373,37 +250,39 @@ export default function HomeTab({ t, settings, locationActions }) {
   };
 
   const full = locations.length >= MAX_LOCATIONS;
+  const placeName = (location) =>
+    location.id === "current" && (location.name === "現在地" || location.name === "Current location")
+      ? t.home.currentLocation
+      : location.name;
 
   return (
-    <section className="tab-page">
-      <h1>{t.tabs.home}</h1>
-      <WarningPanel
-        t={t}
-        locale={settings.locale}
-        location={locations.find((item) => item.id === selectedId) ?? locations[0] ?? null}
-      />
-      <WeatherPanel
-        t={t}
-        settings={settings}
-        locale={settings.locale}
-        location={locations.find((item) => item.id === selectedId) ?? locations[0] ?? null}
-      />
-      <AmedasPanel
-        t={t}
-        settings={settings}
-        locale={settings.locale}
-        location={locations.find((item) => item.id === selectedId) ?? locations[0] ?? null}
-      />
-      <Glass className="panel" radius={20}>
-        <h2>{t.home.locations}</h2>
+    <div className="home-sheet-backdrop" onClick={onClose}>
+      <div
+        className="home-sheet"
+        style={{ background: tokens.pageBg, color: tokens.text }}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="home-sheet-head">
+          <h2>{t.home.locations}</h2>
+          <button type="button" className="home-sheet-close" style={{ color: tokens.textSecondary }} onClick={onClose}>
+            {t.home.close}
+          </button>
+        </div>
         {locations.length === 0 ? (
           <p style={{ color: tokens.textSecondary }}>{t.home.noLocations}</p>
         ) : (
           <ul className="location-list">
             {locations.map((location) => (
               <li key={location.id} className={location.id === selectedId ? "is-selected" : ""}>
-                <button type="button" className="location-main" onClick={() => select(location.id)}>
-                  <span className="location-name">{location.id === "current" && (location.name === "現在地" || location.name === "Current location") ? t.home.currentLocation : location.name}</span>
+                <button
+                  type="button"
+                  className="location-main"
+                  onClick={() => {
+                    select(location.id);
+                    onClose();
+                  }}
+                >
+                  <span className="location-name">{placeName(location)}</span>
                   <span className="location-sub" style={{ color: tokens.textSecondary }}>
                     {[location.admin1, location.country].filter(Boolean).join(" / ")}
                   </span>
@@ -441,6 +320,7 @@ export default function HomeTab({ t, settings, locationActions }) {
                     add(place);
                     setQuery("");
                     setResults([]);
+                    onClose();
                   }}
                 >
                   <span className="location-name">{place.name}</span>
@@ -455,7 +335,219 @@ export default function HomeTab({ t, settings, locationActions }) {
         <button type="button" className="primary-button" onClick={useCurrentLocation}>
           {t.home.useCurrentLocation}
         </button>
-      </Glass>
+      </div>
+    </div>
+  );
+}
+
+export default function HomeTab({ t, settings, locationActions }) {
+  const { locations, selectedId, rename } = locationActions;
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const location = locations.find((item) => item.id === selectedId) ?? locations[0] ?? null;
+  const locale = settings.locale;
+
+  const [weather, setWeather] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const { value: air } = usePolled(
+    () => (location ? fetchAirQuality(location) : Promise.resolve(null)),
+    [location?.id, location?.latitude, location?.longitude],
+    30 * 60 * 1000,
+  );
+
+  useEffect(() => {
+    setWeather(null);
+    if (!location) return undefined;
+    let alive = true;
+    const load = async () => {
+      try {
+        const value = await fetchHomeWeather(location);
+        if (alive) {
+          setWeather(value);
+          setFailed(false);
+        }
+      } catch {
+        if (alive) setFailed(true);
+      }
+    };
+    load();
+    const stop = startVisiblePolling(load, 10 * 60 * 1000);
+    return () => {
+      alive = false;
+      stop();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location?.id, location?.latitude, location?.longitude]);
+
+  useEffect(() => {
+    const current = locations.find((item) => item.id === "current");
+    if (!current) return;
+    if (current.nameLocale === settings.locale && current.name !== "現在地" && current.name !== "Current location") return;
+    let alive = true;
+    reverseGeocode(current.latitude, current.longitude, settings.locale)
+      .then((place) => {
+        if (alive && place) rename("current", { ...place, nameLocale: settings.locale });
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locations.length, settings.locale]);
+
+  const current = weather?.current ?? null;
+  const today = weather?.daily?.[0] ?? null;
+  const placeName = location
+    ? location.id === "current" && (location.name === "現在地" || location.name === "Current location")
+      ? t.home.currentLocation
+      : location.name
+    : t.home.chooseLocation;
+
+  const drying = current ? dryingIndex(current) : null;
+  const moon = moonPhase();
+  const rain = weather ? rainCountdown(weather.hourly, current.precipitation) : null;
+  const rainText = !rain
+    ? ""
+    : rain.kind === "starts"
+      ? t.tiles.rainStarts(Math.max(1, rain.hours))
+      : rain.kind === "stops"
+        ? t.tiles.rainStops(Math.max(1, rain.hours))
+        : rain.kind === "continues"
+          ? t.tiles.rainContinues
+          : t.tiles.rainNone;
+  const advice = current
+    ? clothingAdvice(
+        { ...current, precipitationProbability: weather.hourly[0]?.precipitationProbability, uvIndex: weather.hourly[0]?.uvIndex },
+        locale,
+      )
+    : [];
+  const fetched = weather
+    ? new Date(weather.fetchedAt).toLocaleTimeString(locale === "ja" ? "ja-JP" : "en-GB", {
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "";
+  const weekMin = weather ? Math.min(...weather.daily.map((day) => day.tempMin ?? Infinity)) : 0;
+  const weekMax = weather ? Math.max(...weather.daily.map((day) => day.tempMax ?? -Infinity)) : 1;
+  const weekSpan = Math.max(1, weekMax - weekMin);
+
+  return (
+    <section className="home-page">
+      <div className="home-sky" style={{ background: skyGradient(current?.weatherCode, current?.isDay) }} aria-hidden="true" />
+      <button type="button" className="home-place" onClick={() => setSheetOpen(true)}>
+        {placeName}
+        <span className="home-place-chevron" aria-hidden="true">▾</span>
+      </button>
+
+      <WarningBanner t={t} locale={locale} location={location} />
+
+      {!location ? (
+        <p className="home-note">{t.home.noLocations}</p>
+      ) : !weather ? (
+        <p className="home-note">{failed ? t.weather.unconfirmed : t.weather.loading}</p>
+      ) : (
+        <>
+          <div className="home-hero">
+            <div className="home-hero-main">
+              <WeatherIcon code={current.weatherCode} isDay={current.isDay} size={72} alt={weatherCodeLabel(current.weatherCode, locale)} />
+              <div className="home-hero-temp">{fmt(convertTemp(current.temperature, settings.tempUnit), "°")}</div>
+            </div>
+            <div className="home-hero-label">{weatherCodeLabel(current.weatherCode, locale)}</div>
+            <div className="home-hero-sub">
+              {t.weather.high} {fmt(convertTemp(today?.tempMax, settings.tempUnit), "°")} · {t.weather.low}{" "}
+              {fmt(convertTemp(today?.tempMin, settings.tempUnit), "°")} · {t.weather.feelsLike}{" "}
+              {fmt(convertTemp(current.apparentTemperature, settings.tempUnit), "°")}
+            </div>
+          </div>
+
+          <p className="home-conclusion">
+            {rainText}
+            {advice.length > 0 && (
+              <>
+                <br />
+                {t.tiles.advice}: {advice.join(locale === "ja" ? "、" : "; ")}
+              </>
+            )}
+          </p>
+
+          <div className="home-card">
+            <div className="home-card-label">{t.weather.hourly}</div>
+            <div className="hourly-row home-hourly">
+              {weather.hourly.slice(0, 24).map((hour, index) => (
+                <div key={hour.time} className="hourly-cell">
+                  <span className="home-dim">{index === 0 ? t.weather.now : hour.time.slice(11, 16)}</span>
+                  <WeatherIcon code={hour.weatherCode} size={26} alt={weatherCodeLabel(hour.weatherCode, locale)} />
+                  <strong>{fmt(convertTemp(hour.temperature, settings.tempUnit), "°")}</strong>
+                  <span className="home-precip">{fmt(hour.precipitationProbability, "%")}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="home-card">
+            <div className="home-card-label">{t.weather.daily}</div>
+            <ul className="home-daily">
+              {weather.daily.map((day) => (
+                <li key={day.date}>
+                  <span className="home-daily-date">{day.date.slice(5).replace("-", "/")}</span>
+                  <WeatherIcon code={day.weatherCode} size={26} alt={weatherCodeLabel(day.weatherCode, locale)} />
+                  <span className="home-precip">{fmt(day.precipitationProbability, "%")}</span>
+                  <span className="home-daily-low">{fmt(convertTemp(day.tempMin, settings.tempUnit), "°")}</span>
+                  <span className="home-temp-track">
+                    <span
+                      className="home-temp-bar"
+                      style={{
+                        left: `${(((day.tempMin ?? weekMin) - weekMin) / weekSpan) * 100}%`,
+                        width: `${Math.max(4, (((day.tempMax ?? weekMax) - (day.tempMin ?? weekMin)) / weekSpan) * 100)}%`,
+                      }}
+                    />
+                  </span>
+                  <span className="home-daily-high">{fmt(convertTemp(day.tempMax, settings.tempUnit), "°")}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="home-tiles">
+            <Tile
+              label={t.weather.wind}
+              value={fmt(convertWind(current.windSpeed, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}
+            />
+            <Tile label={t.weather.humidity} value={fmt(current.humidity, "%")} />
+            <Tile label={t.weather.pressure} value={fmt(current.pressure, " hPa")} />
+            <Tile label={t.tiles.uv} value={fmt(weather.hourly[0]?.uvIndex, "", 1)} />
+            <Tile
+              label={t.tiles.visibility}
+              value={weather.hourly[0]?.visibility == null ? "—" : `${(weather.hourly[0].visibility / 1000).toFixed(1)} km`}
+            />
+            <Tile
+              label={t.tiles.aqi}
+              value={air?.usAqi == null ? "—" : `${Math.round(air.usAqi)}`}
+              sub={air?.usAqi == null ? "" : `${aqiLabel(air.usAqi, locale)}${air.pm25 == null ? "" : ` · PM2.5 ${air.pm25.toFixed(1)}`}`}
+            />
+            <Tile label={t.tiles.drying} value={dryingLabel(drying, locale)} sub={drying == null ? "" : `${drying} / 100`} />
+            <Tile
+              label={t.tiles.moon}
+              value={locale === "ja" ? moon.nameJa : `${Math.round(moon.illumination * 100)}%`}
+              sub={`${t.tiles.moonAge} ${moon.age.toFixed(1)}`}
+            />
+            <Tile
+              label={t.tiles.sun}
+              value={today ? `${today.sunrise?.slice(11, 16) ?? "—"} / ${today.sunset?.slice(11, 16) ?? "—"}` : "—"}
+            />
+          </div>
+
+          <AmedasCard t={t} locale={locale} location={location} settings={settings} />
+
+          <p className="home-source">
+            {t.weather.source} · {t.weather.fetchedAt} {fetched}
+            {weather.stale || failed ? ` · ${t.weather.stale}` : ""}
+          </p>
+        </>
+      )}
+
+      {sheetOpen && (
+        <LocationSheet t={t} settings={settings} locationActions={locationActions} onClose={() => setSheetOpen(false)} />
+      )}
     </section>
   );
 }

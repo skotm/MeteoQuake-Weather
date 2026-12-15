@@ -14,6 +14,10 @@ export default {
     currentLocation: "Current location",
     remove: "Remove",
     maxReached: "You can save up to 12 places.",
+    chooseLocation: "Choose a place",
+    close: "Close",
+    showMore: "Show details",
+    showLess: "Hide details",
   },
   weather: {
     feelsLike: "Feels like",
@@ -28,6 +32,9 @@ export default {
     unconfirmed: "Could not fetch weather data (unconfirmed)",
     loading: "Loading…",
     source: "Data: Open-Meteo",
+    high: "H",
+    low: "L",
+    now: "Now",
   },
   tiles: {
     drying: "Laundry",
