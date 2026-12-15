@@ -819,8 +819,8 @@ export default function MapTab({ t, settings, locationActions }) {
               map.addLayer({
                 id: "warning-areas", type: "fill", source: "warning-areas", "source-layer": "areas",
                 paint: {
-                  "fill-color": ["match", ["feature-state", "level"], 3, "#7c3aed", 2, "#dc2626", 1, "#d97706", "rgba(0,0,0,0)"],
-                  "fill-opacity": ["match", ["feature-state", "level"], 3, 0.55, 2, 0.45, 1, 0.35, 0],
+                  "fill-color": ["match", ["feature-state", "level"], 4, "#111827", 3, "#7c3aed", 2, "#dc2626", 1, "#d97706", "rgba(0,0,0,0)"],
+                  "fill-opacity": ["match", ["feature-state", "level"], 4, 0.6, 3, 0.55, 2, 0.45, 1, 0.35, 0],
                 },
               });
               map.addLayer({
