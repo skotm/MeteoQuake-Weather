@@ -7,7 +7,7 @@ maplibregl.addProtocol("pmtiles", pmtilesProtocol.tile);
 import "maplibre-gl/dist/maplibre-gl.css";
 import { ThemeContext } from "../ui/theme.js";
 import { useGlassSurface } from "../ui/glass.jsx";
-import { fetchWarningAreaLevels } from "../data/jma.js";
+import { fetchWarningAreaLevels, WARNING_LEVEL_COLOR, AMEDAS_ELEMENT_DEFS, amedasPick, windArrowRotation } from "../data/jma.js";
 
 // MapLibre はこのタブを開くまで読み込まない（要件書§7）。
 // レイヤーは表示中だけ source/layer を持ち、消したら外す。
@@ -286,7 +286,7 @@ async function fetchHimawariTileUrl(type) {
 }
 
 // ---- アメダス ----
-const AMEDAS_ELEMENTS = ["temp", "precipitation1h", "wind"];
+const AMEDAS_ELEMENTS = Object.keys(AMEDAS_ELEMENT_DEFS);
 
 async function fetchAmedas() {
   const [table, latestText] = await Promise.all([
@@ -309,7 +309,7 @@ async function fetchAmedas() {
     if (!station?.lat || !station?.lon) continue;
     const lat = station.lat[0] + station.lat[1] / 60;
     const lon = station.lon[0] + station.lon[1] / 60;
-    const value = (key) => (Array.isArray(obs[key]) && typeof obs[key][0] === "number" ? obs[key][0] : null);
+    const value = (key) => amedasPick(obs, key);
     features.push({
       type: "Feature",
       properties: {
@@ -318,6 +318,10 @@ async function fetchAmedas() {
         temp: value("temp"),
         precipitation1h: value("precipitation1h"),
         wind: value("wind"),
+        humidity: value("humidity"),
+        snow: value("snow"),
+        sun1h: value("sun1h"),
+        rot: windArrowRotation(value("windDirection")) ?? -1,
       },
       geometry: { type: "Point", coordinates: [lon, lat] },
     });
@@ -720,17 +724,19 @@ export default function MapTab({ t, settings, locationActions }) {
     const map = mapRef.current;
     if (!map) return undefined;
     let alive = true;
-    const clear = () => removeLayerAndSource(map, "amedas", "amedas");
+    const clear = () => {
+      if (map.getLayer("amedas-arrow")) map.removeLayer("amedas-arrow");
+      if (map.getLayer("amedas-label")) map.removeLayer("amedas-label");
+      removeLayerAndSource(map, "amedas", "amedas");
+    };
     if (!amedasOn) {
       if (map.isStyleLoaded()) clear();
       setAmedasState("idle");
       return undefined;
     }
-    const colorStops = {
-      temp: ["step", ["get", "temp"], "#2563eb", 0, "#38bdf8", 10, "#4ade80", 20, "#facc15", 28, "#f97316", 35, "#dc2626"],
-      precipitation1h: ["step", ["get", "precipitation1h"], "#cbd5e1", 1, "#38bdf8", 10, "#2563eb", 30, "#7c3aed", 50, "#dc2626"],
-      wind: ["step", ["get", "wind"], "#cbd5e1", 5, "#4ade80", 10, "#facc15", 15, "#f97316", 25, "#dc2626"],
-    };
+    const def = AMEDAS_ELEMENT_DEFS[amedasElement];
+    const colorExpr = ["interpolate", ["linear"], ["get", amedasElement],
+      ...def.stops.flatMap(([v, c]) => [v, c])];
     const load = () => {
       fetchAmedas()
         .then(({ features, time }) => {
@@ -753,12 +759,32 @@ export default function MapTab({ t, settings, locationActions }) {
               source: "amedas",
               paint: {
                 "circle-radius": ["interpolate", ["linear"], ["zoom"], 5, 3, 9, 6, 12, 9],
-                "circle-color": colorStops[amedasElement],
+                "circle-color": colorExpr,
                 "circle-stroke-color": "rgba(255,255,255,0.85)",
                 "circle-stroke-width": 1,
                 "circle-opacity": 0.9,
               },
             });
+            map.addLayer({
+              id: "amedas-label", type: "symbol", source: "amedas", minzoom: 8,
+              layout: {
+                "text-field": ["number-format", ["get", amedasElement], { "min-fraction-digits": def.decimals, "max-fraction-digits": def.decimals }],
+                "text-size": 11, "text-offset": [0, 1.1], "text-allow-overlap": true,
+              },
+              paint: { "text-color": tokens.text, "text-halo-color": "rgba(128,128,128,0.6)", "text-halo-width": 1 },
+            });
+            if (amedasElement === "wind") {
+              map.addLayer({
+                id: "amedas-arrow", type: "symbol", source: "amedas",
+                filter: [">=", ["get", "rot"], 0],
+                layout: {
+                  "text-field": "▲", "text-size": 13,
+                  "text-rotate": ["get", "rot"], "text-rotation-alignment": "map",
+                  "text-allow-overlap": true,
+                },
+                paint: { "text-color": tokens.text, "text-halo-color": "rgba(128,128,128,0.6)", "text-halo-width": 1 },
+              });
+            }
           };
           if (map.isStyleLoaded()) apply();
           else map.once("load", apply);
@@ -774,7 +800,7 @@ export default function MapTab({ t, settings, locationActions }) {
       const feature = features[0];
       if (!feature) return;
       const name = settings.locale === "ja" ? feature.properties.nameJa : feature.properties.nameEn;
-      const units = { temp: "℃", precipitation1h: "mm/h", wind: "m/s" };
+      const units = Object.fromEntries(Object.entries(AMEDAS_ELEMENT_DEFS).map(([k, d]) => [k, d.unit]));
       new maplibregl.Popup({ closeButton: false })
         .setLngLat(feature.geometry.coordinates)
         .setText(`${name} ${feature.properties[amedasElement]}${units[amedasElement]}`)
@@ -819,16 +845,16 @@ export default function MapTab({ t, settings, locationActions }) {
               map.addLayer({
                 id: "warning-areas", type: "fill", source: "warning-areas", "source-layer": "areas",
                 paint: {
-                  "fill-color": ["match", ["feature-state", "level"], 4, "#111827", 3, "#7c3aed", 2, "#dc2626", 1, "#d97706", "rgba(0,0,0,0)"],
+                  "fill-color": ["match", ["feature-state", "level"], 4, WARNING_LEVEL_COLOR[4], 3, WARNING_LEVEL_COLOR[3], 2, WARNING_LEVEL_COLOR[2], 1, WARNING_LEVEL_COLOR[1], "rgba(0,0,0,0)"],
                   "fill-opacity": ["match", ["feature-state", "level"], 4, 0.6, 3, 0.55, 2, 0.45, 1, 0.35, 0],
                 },
               });
               map.addLayer({
                 id: "warning-areas-line", type: "line", source: "warning-areas", "source-layer": "areas",
                 paint: {
-                  "line-color": ["match", ["feature-state", "level"], 3, "#7c3aed", 2, "#dc2626", 1, "#d97706", "rgba(0,0,0,0)"],
+                  "line-color": ["match", ["feature-state", "level"], 4, WARNING_LEVEL_COLOR[4], 3, WARNING_LEVEL_COLOR[3], 2, WARNING_LEVEL_COLOR[2], 1, WARNING_LEVEL_COLOR[1], "rgba(0,0,0,0)"],
                   "line-width": 1,
-                  "line-opacity": ["match", ["feature-state", "level"], 3, 0.9, 2, 0.9, 1, 0.9, 0],
+                  "line-opacity": ["match", ["feature-state", "level"], 4, 0.9, 3, 0.9, 2, 0.9, 1, 0.9, 0],
                 },
               });
             }

@@ -45,6 +45,19 @@ export const WARNING_CODES = {
   "39": { ja: "土砂災害特別警報", en: "Landslide emergency warning", level: 4 },
 };
 
+export const WARNING_LEVEL_COLOR = { 1: "#FFEF00", 2: "#FF2800", 3: "#AA00AA", 4: "#1A1A1A" };
+export const WARNING_LEVEL_TEXT = { 1: "#000000", 2: "#ffffff", 3: "#ffffff", 4: "#ffffff" };
+
+// 指定河川の氾濫情報コード: 2x=氾濫注意報 3x=氾濫警報 4x=氾濫危険警報 5x=氾濫特別警報
+export function floodWarningKind(code) {
+  const n = parseInt(code, 10);
+  if (n >= 20 && n < 30) return { code: `flood-${n}`, ja: "氾濫注意報", en: "Flood advisory", level: 1 };
+  if (n >= 30 && n < 40) return { code: `flood-${n}`, ja: "氾濫警報", en: "Flood warning", level: 2 };
+  if (n >= 40 && n < 50) return { code: `flood-${n}`, ja: "氾濫危険警報", en: "Flood danger warning", level: 3 };
+  if (n >= 50) return { code: `flood-${n}`, ja: "氾濫特別警報", en: "Flood emergency warning", level: 4 };
+  return null;
+}
+
 // 都道府県（北海道・鹿児島・沖縄は管区が複数）→ 気象台コードと代表座標。
 // 地点の admin1（都道府県名）が合えばそれを、無ければ最寄りの代表座標で選ぶ。
 export const OFFICES = [
@@ -142,12 +155,62 @@ export async function fetchWarnings(location, { signal } = {}) {
     const response = await fetch(`https://www.jma.go.jp/bosai/warning/data/r8/${office.code}.json`, { signal });
     if (!response.ok) throw new Error(`warning ${response.status}`);
     const value = { ...normalizeWarnings(await response.json()), fetchedAt: Date.now() };
+    try {
+      const flood = await fetch("https://www.jma.go.jp/bosai/flood/data/r8/flood_xml.json", { signal });
+      if (flood.ok) {
+        const pref = office.code.slice(0, 2);
+        const seen = new Set(value.warnings.map((w) => w.code));
+        for (const entry of await flood.json()) {
+          const kind = floodWarningKind(entry?.item?.code);
+          if (!kind || seen.has(kind.code)) continue;
+          if (!(entry?.class20Codes ?? []).some((rc) => String(rc).startsWith(pref))) continue;
+          seen.add(kind.code);
+          value.warnings.push(kind);
+        }
+        value.warnings.sort((a, b) => b.level - a.level || a.code.localeCompare(b.code));
+      }
+    } catch { /* 氾濫情報の失敗は警報本体を妨げない */ }
     warningCache.set(office.code, { fetchedAt: value.fetchedAt, value });
     return { ...value, office, stale: false };
   } catch (error) {
     if (cached) return { ...cached.value, office, stale: true };
     throw error;
   }
+}
+
+// ---- アメダス要素定義 ----
+// stops: [値, 色] 昇順。地図の色分けと凡例に使う。
+export const AMEDAS_ELEMENT_DEFS = {
+  temp: { key: "temp", unit: "℃", decimals: 1, stops: [[-15, "#1a237e"], [-5, "#1976d2"], [0, "#4fc3f7"], [10, "#a5d6a7"], [20, "#fff59d"], [25, "#ffb74d"], [30, "#ff7043"], [35, "#d32f2f"], [40, "#6a1b9a"]] },
+  precipitation1h: { key: "precipitation1h", unit: "mm", decimals: 1, stops: [[0, "#eef2f6"], [1, "#a0d2ff"], [5, "#2196f3"], [10, "#ffeb3b"], [20, "#ff9800"], [30, "#f44336"], [50, "#9c27b0"], [80, "#6a0080"]] },
+  wind: { key: "wind", unit: "m/s", decimals: 1, stops: [[0, "#eef2f6"], [3, "#b3e5fc"], [6, "#4fc3f7"], [10, "#ffeb3b"], [15, "#ff9800"], [20, "#f44336"], [30, "#6a0080"]] },
+  humidity: { key: "humidity", unit: "%", decimals: 0, stops: [[0, "#ffb74d"], [30, "#fff176"], [50, "#c5e1a5"], [70, "#81d4fa"], [100, "#1976d2"]] },
+  snow: { key: "snow", unit: "cm", decimals: 0, stops: [[0, "#eef2f6"], [1, "#b3e5fc"], [10, "#4fc3f7"], [30, "#1976d2"], [100, "#6a1b9a"], [200, "#311b92"]] },
+  sun1h: { key: "sun1h", unit: "h", decimals: 1, stops: [[0, "#cfd8dc"], [0.5, "#fff59d"], [1, "#ffb300"]] },
+};
+
+// [値, 品質] → 数値。品質が悪いものは欠測扱い。
+export function amedasPick(obs, key) {
+  const pair = obs?.[key];
+  if (pair == null) return null;
+  const v = Array.isArray(pair) ? pair[0] : pair;
+  const q = Array.isArray(pair) ? pair[1] : 0;
+  if (typeof v !== "number" || !Number.isFinite(v)) return null;
+  if (q != null && q > 1) return null;
+  return v;
+}
+
+// 風向: 1=北北東 … 16=北（22.5度刻み、吹いてくる方位）、0=静穏
+export const WIND_DIR_NAMES_JA = ["静穏", "北北東", "北東", "東北東", "東", "東南東", "南東", "南南東", "南", "南南西", "南西", "西南西", "西", "西北西", "北西", "北北西", "北"];
+export const WIND_DIR_NAMES_EN = ["Calm", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW", "N"];
+export function windDirName(idx, locale) {
+  const names = locale === "ja" ? WIND_DIR_NAMES_JA : WIND_DIR_NAMES_EN;
+  return Number.isInteger(idx) && idx >= 0 && idx <= 16 ? names[idx] : null;
+}
+// 吹いていく向きの矢印回転角（度、北=0・時計回り）
+export function windArrowRotation(idx) {
+  if (!Number.isInteger(idx) || idx < 1 || idx > 16) return null;
+  return (idx * 22.5 + 180) % 360;
 }
 
 // ---- 最寄りアメダス ----
@@ -186,15 +249,27 @@ export async function fetchNearestAmedas(location, { signal } = {}) {
     for (const [id, obs] of Object.entries(data)) {
       const station = table[id];
       if (!station?.lat || !station?.lon) continue;
-      const value = (key) => (Array.isArray(obs[key]) && typeof obs[key][0] === "number" ? obs[key][0] : null);
+      const value = (key) => amedasPick(obs, key);
       stations.push({
         nameJa: station.kjName ?? "",
         nameEn: station.enName ?? station.kjName ?? "",
         latitude: station.lat[0] + station.lat[1] / 60,
         longitude: station.lon[0] + station.lon[1] / 60,
         temp: value("temp"),
+        precipitation10m: value("precipitation10m"),
         precipitation1h: value("precipitation1h"),
+        precipitation3h: value("precipitation3h"),
+        precipitation24h: value("precipitation24h"),
         wind: value("wind"),
+        windDirection: value("windDirection"),
+        gust: value("gust"),
+        gustDirection: value("gustDirection"),
+        humidity: value("humidity"),
+        pressure: value("pressure"),
+        sun1h: value("sun1h"),
+        snow: value("snow"),
+        maxTemp: value("maxTemp"),
+        minTemp: value("minTemp"),
       });
     }
     amedasCache = { fetchedAt: Date.now(), time: latestText.trim(), stations };

@@ -3,7 +3,8 @@ import { ThemeContext } from "../ui/theme.js";
 import { Glass } from "../ui/glass.jsx";
 import { MAX_LOCATIONS, reverseGeocode, searchPlaces } from "../state/locations.js";
 import { aqiLabel, fetchAirQuality, fetchHomeWeather, isJapanLocation } from "../data/openMeteo.js";
-import { fetchNearestAmedas, fetchWarnings } from "../data/jma.js";
+import { fetchNearestAmedas, fetchWarnings, WARNING_LEVEL_COLOR, WARNING_LEVEL_TEXT, windDirName } from "../data/jma.js";
+import { WeatherIcon } from "../ui/weatherIcon.jsx";
 import { weatherCodeLabel } from "../data/weatherCodes.js";
 import { startVisiblePolling } from "../data/visiblePolling.js";
 import { convertTemp, convertWind, windUnitLabel } from "../data/units.js";
@@ -64,7 +65,7 @@ function WarningPanel({ t, locale, location }) {
       </Glass>
     );
   }
-  const colors = { 4: "#111827", 3: "#7c3aed", 2: "#dc2626", 1: "#d97706" };
+  const colors = WARNING_LEVEL_COLOR;
   return (
     <Glass className="panel warning-panel" radius={20}>
       <h2>{t.warnings.title}</h2>
@@ -73,7 +74,7 @@ function WarningPanel({ t, locale, location }) {
       ) : (
         <div className="warning-chips">
           {value.warnings.map((warning) => (
-            <span key={warning.code} className="warning-chip" style={{ background: colors[warning.level] }}>
+            <span key={warning.code} className="warning-chip" style={{ background: colors[warning.level], color: WARNING_LEVEL_TEXT[warning.level] }}>
               {locale === "ja" ? warning.ja : warning.en}
             </span>
           ))}
@@ -107,7 +108,16 @@ function AmedasPanel({ t, locale, location, settings }) {
             <span>{locale === "ja" ? value.nameJa : value.nameEn}（{t.amedas.distance(value.distanceKm.toFixed(1))}）</span>
             <span>{t.amedas.temp} {fmt(convertTemp(value.temp, settings.tempUnit), "°", 1)}</span>
             <span>{t.amedas.precipitation1h} {fmt(value.precipitation1h, " mm", 1)}</span>
-            <span>{t.amedas.wind} {fmt(convertWind(value.wind, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}</span>
+            <span>{t.amedas.wind} {windDirName(value.windDirection, locale) ?? ""} {fmt(convertWind(value.wind, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}</span>
+            {value.precipitation10m != null && <span>{t.amedas.precipitation10m} {fmt(value.precipitation10m, " mm", 1)}</span>}
+            {value.precipitation24h != null && <span>{t.amedas.precipitation24h} {fmt(value.precipitation24h, " mm", 1)}</span>}
+            {value.gust != null && <span>{t.amedas.gust} {windDirName(value.gustDirection, locale) ?? ""} {fmt(convertWind(value.gust, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}</span>}
+            {value.humidity != null && <span>{t.amedas.humidity} {fmt(value.humidity, "%")}</span>}
+            {value.pressure != null && <span>{t.amedas.pressure} {fmt(value.pressure, " hPa", 1)}</span>}
+            {value.sun1h != null && <span>{t.amedas.sun1h} {fmt(value.sun1h, " h", 1)}</span>}
+            {value.snow != null && <span>{t.amedas.snow} {fmt(value.snow, " cm")}</span>}
+            {value.maxTemp != null && <span>{t.amedas.maxTemp} {fmt(convertTemp(value.maxTemp, settings.tempUnit), "°", 1)}</span>}
+            {value.minTemp != null && <span>{t.amedas.minTemp} {fmt(convertTemp(value.minTemp, settings.tempUnit), "°", 1)}</span>}
           </div>
           <p className="weather-foot" style={{ color: tokens.textTertiary }}>
             {value.time.slice(0, 16).replace("T", " ")} · {locale === "ja" ? "気象庁" : "JMA"}
@@ -173,7 +183,10 @@ function WeatherPanel({ t, locale, location, settings }) {
             {weatherCodeLabel(current.weatherCode, locale)}
           </div>
         </div>
-        <div className="weather-temp">{fmt(convertTemp(current.temperature, settings.tempUnit), "°")}</div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <WeatherIcon code={current.weatherCode} isDay={current.isDay} size={52} alt={weatherCodeLabel(current.weatherCode, locale)} />
+          <div className="weather-temp">{fmt(convertTemp(current.temperature, settings.tempUnit), "°")}</div>
+        </div>
       </div>
       <div className="weather-grid">
         <span>{t.weather.feelsLike} {fmt(convertTemp(current.apparentTemperature, settings.tempUnit), "°")}</span>
@@ -237,6 +250,7 @@ function WeatherPanel({ t, locale, location, settings }) {
         {weather.hourly.slice(0, 24).map((hour) => (
           <div key={hour.time} className="hourly-cell">
             <span style={{ color: tokens.textSecondary }}>{hour.time.slice(11, 16)}</span>
+            <WeatherIcon code={hour.weatherCode} size={22} alt={weatherCodeLabel(hour.weatherCode, locale)} />
             <strong>{fmt(convertTemp(hour.temperature, settings.tempUnit), "°")}</strong>
             <span style={{ color: "var(--mqw-accent-text)" }}>{fmt(hour.precipitationProbability, "%")}</span>
           </div>
@@ -247,7 +261,10 @@ function WeatherPanel({ t, locale, location, settings }) {
         {weather.daily.map((day) => (
           <li key={day.date}>
             <span>{day.date.slice(5).replace("-", "/")}</span>
-            <span style={{ color: tokens.textSecondary }}>{weatherCodeLabel(day.weatherCode, locale)}</span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: tokens.textSecondary }}>
+              <WeatherIcon code={day.weatherCode} size={24} alt="" />
+              {weatherCodeLabel(day.weatherCode, locale)}
+            </span>
             <span>{fmt(convertTemp(day.tempMin, settings.tempUnit), "°")} / {fmt(convertTemp(day.tempMax, settings.tempUnit), "°")}</span>
             <span style={{ color: "var(--mqw-accent-text)" }}>{fmt(day.precipitationProbability, "%")}</span>
           </li>
