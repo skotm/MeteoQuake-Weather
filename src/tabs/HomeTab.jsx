@@ -5,13 +5,14 @@ import { useGlassSurface } from "../ui/glass.jsx";
 import { MAX_LOCATIONS, reverseGeocode, searchPlaces } from "../state/locations.js";
 import { aqiLabel, fetchAirQuality, fetchHomeWeather, isJapanLocation } from "../data/openMeteo.js";
 import {
-  fetchNearestAmedas, fetchOfficialForecast, fetchTodayRecords, fetchWarnings,
+  fetchNearestAmedas, fetchOfficialForecast, fetchTodayRecords, fetchWarnings, fetchWarningTimeline,
   jmaWeatherIconCode, timeSeriesWeatherIconCode,
   WARNING_LEVEL_COLOR, WARNING_LEVEL_TEXT, WIND_DIR_NAMES_EN, WIND_DIR_NAMES_JA, windDirName,
 } from "../data/jma.js";
 import { WeatherIcon } from "../ui/weatherIcon.jsx";
 import MunicipalityPicker from "../ui/municipalityPicker.jsx";
 import { AmedasDetailPanel } from "../ui/amedasDetail.jsx";
+import { WarningTimeline } from "../ui/warningTimeline.jsx";
 import { parseAmedasLatestTime } from "../data/amedas.js";
 import { weatherCodeLabel } from "../data/weatherCodes.js";
 import { startVisiblePolling } from "../data/visiblePolling.js";
@@ -133,7 +134,44 @@ function WarningBanner({ t, locale, location, settings, onCityResolved }) {
           </span>
         ))}
       </span>
+      <WarningTimelineSection t={t} locale={locale} value={value} />
     </HomeGlass>
+  );
+}
+
+// バナーを開いたときだけ時系列推移を取得して表示する（約400KBのため遅延）。
+function WarningTimelineSection({ t, locale, value }) {
+  const [open, setOpen] = useState(false);
+  const [state, setState] = useState({ data: null, failed: false });
+  useEffect(() => {
+    if (!open) return undefined;
+    let alive = true;
+    fetchWarningTimeline(value.office, value.city)
+      .then((data) => { if (alive) setState({ data, failed: false }); })
+      .catch(() => { if (alive) setState((prev) => ({ data: prev.data, failed: true })); });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, value.office?.code, value.city?.code]);
+  return (
+    <>
+      <button
+        type="button"
+        className="home-warning-toggle"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        {open ? t.home.showLess : `${t.warnings.timelineTitle} ›`}
+      </button>
+      {open && (
+        state.data ? (
+          <WarningTimeline t={t} locale={locale} data={state.data} headline={value.headline} />
+        ) : (
+          <p className="warning-timeline-note" style={{ flexBasis: "100%" }}>
+            {state.failed ? t.warnings.timelineUnconfirmed : t.warnings.timelineLoading}
+          </p>
+        )
+      )}
+    </>
   );
 }
 

@@ -80,6 +80,12 @@ export default {
     municipalityCount: (count) => `${count}市区町村`,
     otherArea: "その他",
     listHint: "市区町村をタップすると地図が移動します",
+    timelineTitle: "時系列推移",
+    timelineNone: "時系列の見通しは発表されていません",
+    timelineUnconfirmed: "時系列推移を取得できませんでした（未確認）",
+    timelineLoading: "時系列推移を確認中…",
+    timelineNote: "3時間ごとの見通し（気象庁）。色は注意報・警報・危険警報・特別警報の級を示します。",
+    now: "現在",
   },
   amedas: {
     title: "最寄りのアメダス",

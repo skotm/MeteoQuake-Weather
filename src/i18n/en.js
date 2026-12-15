@@ -80,6 +80,12 @@ export default {
     municipalityCount: (count) => (count === 1 ? "1 municipality" : `${count} municipalities`),
     otherArea: "Other",
     listHint: "Tap a municipality to move the map there",
+    timelineTitle: "Timeline outlook",
+    timelineNone: "No timeline outlook has been issued",
+    timelineUnconfirmed: "Could not fetch the timeline outlook (unconfirmed)",
+    timelineLoading: "Checking the timeline outlook…",
+    timelineNote: "3-hourly outlook (JMA). Colours show advisory / warning / danger / emergency level.",
+    now: "Now",
   },
   amedas: {
     title: "Nearest AMeDAS station",

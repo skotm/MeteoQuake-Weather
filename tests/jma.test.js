@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import {
   forecastAreaFromCityCode, forecastFetchOfficeCode, groupWarningKinds, jmaWeatherIconCode,
   matchCityCode, nearestStation, normalizeForecast, normalizeTimeSeries, normalizeWarnings,
-  officeForLocation, parseExtremeCsv, prefectureForCityCode, timeSeriesWeatherIconCode,
+  normalizeWarningTimeline, officeForLocation, parseExtremeCsv, prefectureForCityCode,
+  timeSeriesWeatherIconCode, timelineLevel,
   warningAreaLevels, warningAreas,
 } from "../src/data/jma.js";
 import { aqiLabel } from "../src/data/openMeteo.js";
@@ -304,4 +305,76 @@ test("forecast office redirects and weather icon codes", () => {
   assert.equal(timeSeriesWeatherIconCode("雪"), 71);
   assert.equal(timeSeriesWeatherIconCode("くもり"), 3);
   assert.equal(timeSeriesWeatherIconCode("晴れ"), 1);
+});
+
+test("timelineLevel maps significancy codes to warning levels", () => {
+  assert.equal(timelineLevel("00"), 0);
+  assert.equal(timelineLevel("01"), 0);
+  assert.equal(timelineLevel("11"), 0);
+  assert.equal(timelineLevel("20"), 1);
+  assert.equal(timelineLevel("22"), 1);
+  assert.equal(timelineLevel("30"), 2);
+  assert.equal(timelineLevel("41"), 3);
+  assert.equal(timelineLevel("50"), 4);
+  assert.equal(timelineLevel("51"), 4);
+  assert.equal(timelineLevel(undefined), 0);
+});
+
+test("normalizeWarningTimeline reads municipality rows, values and daily rain", () => {
+  const defines = (duration, count) => Array.from({ length: count }, (_, i) => ({
+    dateTime: `2026-12-16T${String(6 + i * 3).padStart(2, "0")}:00:00+09:00`, duration,
+  }));
+  const data = {
+    reportDatetime: "2026-12-16T05:00:00+09:00",
+    publishingOffice: "テスト気象台",
+    timeSeries: [
+      {
+        timeDefines: defines("PT3H", 4),
+        class10Items: [{ areaCode: "990010", kinds: [
+          { significancyParts: [{ type: "波危険度", locals: [{ codes: ["30", "30", "01", "01"] }] }] },
+        ] }],
+        class20Items: [
+          { areaCode: "9910100", kinds: [
+            { significancyParts: [{ type: "波危険度", locals: [{ codes: ["20", "20", "01", "01"] }] }] },
+            { forecastParts: [{ type: "波高", locals: [{ values: [
+              { unit: "m", value: "2.5" }, { unit: "m", value: "2" },
+              { unit: "m", value: "1.5" }, { unit: "m", value: "1" }] }] }] },
+            { significancyParts: [{ type: "雷危険度", locals: [{ codes: ["01", "01", "01", "01"] }] }] },
+            { significancyParts: [{ type: "大雨浸水危険度", locals: [{ codes: ["11", "21", "31", "11"] }] }] },
+            { forecastParts: [{ type: "１時間最大雨量", locals: [{ values: [
+              { unit: "mm", value: "1" }, { unit: "mm", value: "10" },
+              { unit: "mm", value: "30" }, { unit: "mm", value: "5" }] }] }] },
+          ] },
+          { areaCode: "9910200", kinds: [
+            { significancyParts: [{ type: "波危険度", locals: [{ codes: ["01", "01", "01", "01"] }] }] },
+          ] },
+        ],
+      },
+      {
+        timeDefines: [
+          { dateTime: "2026-12-16T06:00:00+09:00", duration: "PT24H" },
+          { dateTime: "2026-12-17T00:00:00+09:00", duration: "PT24H" },
+        ],
+        class20Items: [{ areaCode: "9910100", kinds: [
+          { forecastParts: [{ type: "２４時間最大雨量", locals: [{ values: [
+            { unit: "mm", value: "10" }, { unit: "mm", value: "40" }] }] }] },
+        ] }],
+      },
+    ],
+  };
+  const city = normalizeWarningTimeline(data, "9910100");
+  assert.equal(city.scope, "city");
+  assert.equal(city.slots.length, 4);
+  // レベル順（大雨=警報級が先）、注意報級未満の雷は出ない
+  assert.deepEqual(city.rows.map((r) => r.key), ["rain", "wave"]);
+  assert.deepEqual(city.rows[0].levels, [0, 1, 2, 0]);
+  assert.deepEqual(city.rows[0].values, [1, 10, 30, 5]);
+  assert.deepEqual(city.rows[1].levels, [1, 1, 0, 0]);
+  assert.deepEqual(city.dailyValues[0].periods.map((p) => p.value), [10, 40]);
+  // 市区町村不明時は一次細分区域の最大で集約
+  const area = normalizeWarningTimeline(data, null);
+  assert.equal(area.scope, "area");
+  assert.deepEqual(area.rows.map((r) => [r.key, r.maxLevel]), [["wave", 2]]);
+  // 存在しない市区町村は行なし（正常に見せない側で扱う）
+  assert.equal(normalizeWarningTimeline(data, "9999999").rows.length, 0);
 });

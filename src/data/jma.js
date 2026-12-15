@@ -320,6 +320,167 @@ export async function fetchWarnings(location, { signal } = {}) {
   }
 }
 
+// ---- 警報・注意報の時系列推移 ----
+// bosai/warning_timeline/data/{気象台コード}.json（画面表示用データ）。
+// 3時間刻み14コマ（約42時間）の危険度コードと量的予想が、
+// 市区町村（class20Items）・一次細分区域（class10Items）ごとに入る。
+// 危険度コード: 20番台=注意報級 30番台=警報級 41=危険警報級
+// 50番台=特別警報級、01/11=なし、00=欠測。レベルは WARNING_CODES と同じ
+// 1=注意報 2=警報 3=危険警報 4=特別警報に寄せる。
+export function timelineLevel(code) {
+  const n = parseInt(code, 10);
+  if (!Number.isFinite(n)) return 0;
+  if (n >= 50) return 4;
+  if (n >= 40) return 3;
+  if (n >= 30) return 2;
+  if (n >= 20) return 1;
+  return 0;
+}
+
+// 要素定義。levelType は significancyParts の type、valueType は
+// forecastParts の量的予想 type（あれば推移バー下に数値を並べる）。
+export const TIMELINE_ELEMENTS = [
+  { key: "rain", ja: "大雨", en: "Heavy rain", levelType: "大雨浸水危険度", valueType: "１時間最大雨量", valueJa: "最大雨量 1時間", valueEn: "Max rain 1h", unit: "mm" },
+  { key: "landslide", ja: "土砂災害", en: "Landslide", levelType: "土砂災害危険度" },
+  { key: "wind", ja: "強風", en: "Wind", levelType: "風危険度", valueType: "最大風速", valueJa: "最大風速", valueEn: "Max wind", unit: "m/s" },
+  { key: "snow", ja: "大雪", en: "Snow", levelType: "雪危険度", valueType: "６時間最大降雪量", valueJa: "最大降雪量 6時間", valueEn: "Max snow 6h", unit: "cm" },
+  { key: "wave", ja: "波浪", en: "Waves", levelType: "波危険度", valueType: "波高", valueJa: "波高", valueEn: "Wave height", unit: "m" },
+  { key: "tide", ja: "高潮", en: "Storm surge", levelType: "高潮危険度", valueType: "潮位", valueJa: "潮位", valueEn: "Tide level", unit: "m" },
+  { key: "thunder", ja: "雷", en: "Thunder", levelType: "雷危険度" },
+  { key: "meltingSnow", ja: "融雪", en: "Snowmelt", levelType: "融雪危険度" },
+  { key: "fog", ja: "濃霧", en: "Fog", levelType: "濃霧危険度" },
+  { key: "dry", ja: "乾燥", en: "Dry air", levelType: "乾燥危険度", valueType: "最小湿度", valueJa: "最小湿度", valueEn: "Min humidity", unit: "%" },
+  { key: "avalanche", ja: "なだれ", en: "Avalanche", levelType: "なだれ危険度" },
+  { key: "lowTemp", ja: "低温", en: "Low temp", levelType: "低温危険度" },
+  { key: "frost", ja: "霜", en: "Frost", levelType: "霜危険度" },
+  { key: "ice", ja: "着氷", en: "Icing", levelType: "着氷危険度" },
+  { key: "snowAccretion", ja: "着雪", en: "Snow accretion", levelType: "着雪危険度" },
+];
+
+// 24時間の量的予想（PT24H の系列）で拾う type。
+const TIMELINE_DAILY_VALUES = [
+  { type: "２４時間最大雨量", ja: "24時間最大雨量", en: "Max rain 24h", unit: "mm" },
+  { type: "２４時間最大降雪量", ja: "24時間最大降雪量", en: "Max snow 24h", unit: "cm" },
+];
+
+function timelineItems(series, cityCode) {
+  if (cityCode) {
+    const item = (series?.class20Items ?? []).find((a) => a.areaCode === cityCode);
+    return item ? [item] : [];
+  }
+  return series?.class10Items ?? [];
+}
+
+// kinds 配列から type ごとの locals を集める（複数区域は最大値を取る）。
+function collectTimelineParts(items, partKey) {
+  const byType = new Map();
+  for (const item of items) {
+    for (const kind of item.kinds ?? []) {
+      for (const part of kind[partKey] ?? []) {
+        if (!byType.has(part.type)) byType.set(part.type, []);
+        byType.get(part.type).push(...(part.locals ?? []));
+      }
+    }
+  }
+  return byType;
+}
+
+// 時系列JSON → 表示用。cityCode があればその市区町村、無ければ
+// 一次細分区域全体の最大レベルで集約する（scope で区別）。
+// rows は期間内に注意報級以上がある要素だけ（レベル順）。
+export function normalizeWarningTimeline(data, cityCode = null) {
+  const seriesList = Array.isArray(data?.timeSeries) ? data.timeSeries : [];
+  const hourly = seriesList.find((s) => s?.timeDefines?.[0]?.duration === "PT3H") ?? seriesList[0];
+  const slots = (hourly?.timeDefines ?? []).map((define) => ({
+    start: define.dateTime,
+    durationHours: 3,
+  }));
+  const items = timelineItems(hourly, cityCode);
+  const levelParts = collectTimelineParts(items, "significancyParts");
+  const valueParts = collectTimelineParts(items, "forecastParts");
+
+  const rows = [];
+  for (const element of TIMELINE_ELEMENTS) {
+    const locals = levelParts.get(element.levelType) ?? [];
+    if (locals.length === 0) continue;
+    const levels = slots.map((_, index) =>
+      Math.max(0, ...locals.map((local) => timelineLevel(local.codes?.[index]))));
+    const maxLevel = Math.max(0, ...levels);
+    if (maxLevel === 0) continue;
+    let values = null;
+    if (element.valueType) {
+      const valueLocals = valueParts.get(element.valueType) ?? [];
+      if (valueLocals.length > 0) {
+        values = slots.map((_, index) => {
+          const nums = valueLocals
+            .map((local) => parseFloat(local.values?.[index]?.value))
+            .filter((v) => Number.isFinite(v));
+          return nums.length > 0 ? Math.max(...nums) : null;
+        });
+      }
+    }
+    rows.push({ ...element, levels, maxLevel, values });
+  }
+  rows.sort((a, b) => b.maxLevel - a.maxLevel);
+
+  // 24時間最大雨量・降雪量（PT24H 系列、2コマ）。
+  const daily = seriesList.find((s) => s?.timeDefines?.[0]?.duration === "PT24H");
+  const dailyValues = [];
+  if (daily) {
+    const dailyParts = collectTimelineParts(timelineItems(daily, cityCode), "forecastParts");
+    for (const def of TIMELINE_DAILY_VALUES) {
+      const locals = dailyParts.get(def.type) ?? [];
+      if (locals.length === 0) continue;
+      const periods = (daily.timeDefines ?? []).map((define, index) => {
+        const nums = locals
+          .map((local) => parseFloat(local.values?.[index]?.value))
+          .filter((v) => Number.isFinite(v));
+        return {
+          start: define.dateTime,
+          value: nums.length > 0 ? Math.max(...nums) : null,
+        };
+      }).filter((period) => period.value != null);
+      if (periods.length > 0) dailyValues.push({ ...def, periods });
+    }
+  }
+
+  return {
+    reportDatetime: data?.reportDatetime ?? null,
+    publishingOffice: data?.publishingOffice ?? null,
+    scope: cityCode ? "city" : "area",
+    slots,
+    rows,
+    dailyValues,
+  };
+}
+
+const timelineCache = new Map();
+export const WARNING_TIMELINE_TTL_MS = 10 * 60 * 1000;
+
+// office/city は fetchWarnings の結果をそのまま渡す（区域特定の再実行を避ける）。
+export async function fetchWarningTimeline(office, city, { signal } = {}) {
+  if (!office?.code) return null;
+  const cacheKey = `${office.code}:${city?.code ?? ""}`;
+  const cached = timelineCache.get(cacheKey);
+  if (cached && Date.now() - cached.fetchedAt < WARNING_TIMELINE_TTL_MS) {
+    return { ...cached.value, stale: false };
+  }
+  try {
+    const response = await fetch(
+      `https://www.jma.go.jp/bosai/warning_timeline/data/${office.code}.json`, { signal });
+    if (!response.ok) throw new Error(`warning timeline ${response.status}`);
+    const value = {
+      ...normalizeWarningTimeline(await response.json(), city?.code ?? null),
+      fetchedAt: Date.now(),
+    };
+    timelineCache.set(cacheKey, { fetchedAt: value.fetchedAt, value });
+    return { ...value, stale: false };
+  } catch (error) {
+    if (cached) return { ...cached.value, stale: true };
+    throw error;
+  }
+}
+
 // ---- アメダス要素定義 ----
 // stops: [値, 色] 昇順。地図の色分けと凡例に使う。
 export const AMEDAS_ELEMENT_DEFS = {
