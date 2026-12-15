@@ -5,6 +5,9 @@ import { convertTemp, convertWind, tempUnitLabel, windUnitLabel } from "../data/
 import {
   MODELS,
   MODEL_VARIABLES,
+  BASELINE_MODEL_ID,
+  seriesForVariable,
+  valueRange,
   agreementScore,
   fetchModelComparison,
   fetchModelGrid,
@@ -41,7 +44,7 @@ function formatTime(iso) {
 }
 
 // 平均線＋ばらつき帯を主役に、個別モデルは細く半透明で重ねる。
-function Chart({ times, series, cursor, onCursor, tokens }) {
+function Chart({ times, series, cursor, onCursor, tokens, variable }) {
   const width = 720;
   const height = 300;
   const pad = { left: 42, right: 10, top: 12, bottom: 26 };
@@ -51,21 +54,36 @@ function Chart({ times, series, cursor, onCursor, tokens }) {
   if (values.length === 0) return null;
   let min = Math.min(...values);
   let max = Math.max(...values);
+  if (variable === "wind_direction_10m") { min = 0; max = 360; }
+  if (variable === "precipitation") min = Math.min(0, min);
   if (min === max) {
     min -= 1;
     max += 1;
   }
   const span = max - min;
-  min -= span * 0.06;
-  max += span * 0.06;
+  if (variable !== "wind_direction_10m") {
+    min -= span * 0.06;
+    max += span * 0.06;
+  }
   const x = (i) => pad.left + (i / Math.max(1, hours - 1)) * (width - pad.left - pad.right);
   const y = (v) => pad.top + (1 - (v - min) / (max - min)) * (height - pad.top - pad.bottom);
-  const line = (arr) =>
-    arr
-      .slice(0, hours)
-      .map((value, i) => (value == null ? null : `${x(i).toFixed(1)},${y(value).toFixed(1)}`))
-      .filter(Boolean)
-      .join(" ");
+  // 欠測と風向の折り返し（360→0）で線を切る。
+  const segments = (arr) => {
+    const out = [];
+    let current = [];
+    arr.slice(0, hours).forEach((value, i) => {
+      const prev = i > 0 ? arr[i - 1] : null;
+      const wrap = variable === "wind_direction_10m" && value != null && prev != null && Math.abs(value - prev) > 180;
+      if (value == null || wrap) {
+        if (current.length > 1) out.push(current.join(" "));
+        current = [];
+      }
+      if (value != null) current.push(`${x(i).toFixed(1)},${y(value).toFixed(1)}`);
+    });
+    if (current.length > 1) out.push(current.join(" "));
+    return out;
+  };
+  const line = (arr) => segments(arr)[0] ?? "";
   const bandTop = stats.max.slice(0, hours);
   const bandBottom = stats.min.slice(0, hours);
   const bandPoints = [
@@ -75,7 +93,9 @@ function Chart({ times, series, cursor, onCursor, tokens }) {
       .filter(Boolean)
       .reverse(),
   ].join(" ");
-  const ticks = [min + span * 0.06, (min + max) / 2, max - span * 0.06];
+  const ticks = variable === "wind_direction_10m"
+    ? [0, 90, 180, 270, 360]
+    : [min + span * 0.06, (min + max) / 2, max - span * 0.06];
 
   const pick = (event) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -106,21 +126,36 @@ function Chart({ times, series, cursor, onCursor, tokens }) {
           </text>
         </g>
       ))}
-      <polygon points={bandPoints} fill={tokens.accentText} opacity="0.14" />
+      {variable !== "wind_direction_10m" && (
+        <polygon points={bandPoints} fill={tokens.accentText} opacity="0.12" />
+      )}
       {series.map((item) => {
         const model = MODELS.find((entry) => entry.id === item.id);
+        const step = model?.stepHours ?? 1;
         return (
-          <polyline
-            key={item.id}
-            points={line(item.values)}
-            fill="none"
-            stroke={model?.color}
-            strokeWidth="1.1"
-            opacity="0.5"
-          />
+          <g key={item.id}>
+            {segments(item.values).map((points, segIndex) => (
+              <polyline
+                key={segIndex}
+                points={points}
+                fill="none"
+                stroke={model?.color}
+                strokeWidth="1.6"
+                strokeDasharray={model?.ai ? "5 3" : undefined}
+                opacity="0.85"
+              />
+            ))}
+            {item.values.slice(0, hours).map((value, i) =>
+              value != null && i % step === 0 ? (
+                <circle key={i} cx={x(i)} cy={y(value)} r="2.2" fill={model?.color} />
+              ) : null,
+            )}
+          </g>
         );
       })}
-      <polyline points={line(stats.mean)} fill="none" stroke={tokens.text} strokeWidth="2.6" />
+      {variable !== "wind_direction_10m" && (
+        <polyline points={line(stats.mean)} fill="none" stroke={tokens.text} strokeWidth="2.2" opacity="0.8" />
+      )}
       {cursor != null && cursor < hours && (
         <g>
           <line
@@ -132,9 +167,13 @@ function Chart({ times, series, cursor, onCursor, tokens }) {
             strokeWidth="1.4"
             strokeDasharray="4 3"
           />
-          {stats.mean[cursor] != null && (
-            <circle cx={x(cursor)} cy={y(stats.mean[cursor])} r="4" fill={tokens.accentText} />
-          )}
+          {series.map((item) => {
+            const model = MODELS.find((entry) => entry.id === item.id);
+            const value = item.values[cursor];
+            return value != null ? (
+              <circle key={item.id} cx={x(cursor)} cy={y(value)} r="3.4" fill={model?.color} stroke={tokens.text} strokeWidth="0.8" />
+            ) : null;
+          })}
         </g>
       )}
       {[0, 24, 48, 72].filter((i) => i < hours).map((i) => (
@@ -143,6 +182,101 @@ function Chart({ times, series, cursor, onCursor, tokens }) {
         </text>
       ))}
     </svg>
+  );
+}
+
+
+// カーソル時刻のモデル×変数表。基準モデルとの差を小さく併記し、
+// 最下行にモデル間の幅。出力が無いモデルは補間せず明示する。
+function ComparisonTable({ t, locale, data, selected, cursor, settings, tokens }) {
+  const baseline = data.byModel[BASELINE_MODEL_ID];
+  const rows = MODELS.filter((model) => selected.includes(model.id));
+  const convertFor = (variableId, v) => {
+    if (v == null) return null;
+    if (variableId === "temperature_2m" || variableId === "temperature_850hPa") return convertTemp(v, settings.tempUnit);
+    if (variableId === "wind_speed_10m") return convertWind(v, settings.windUnit);
+    return v;
+  };
+  const unitFor = (variable) =>
+    variable.id === "temperature_2m" || variable.id === "temperature_850hPa"
+      ? tempUnitLabel(settings.tempUnit)
+      : variable.id === "wind_speed_10m"
+        ? windUnitLabel(settings.windUnit)
+        : variable.unit;
+  const fmt = (variable, v) => (v == null ? "—" : v.toFixed(variable.decimals));
+  const diffText = (variable, v, base) => {
+    if (v == null || base == null) return "";
+    let diff = v - base;
+    if (variable.id === "wind_direction_10m") {
+      diff = ((diff + 540) % 360) - 180;
+    }
+    if (Math.abs(diff) < 0.05 && variable.decimals > 0) return "±0";
+    return `${diff > 0 ? "+" : ""}${diff.toFixed(variable.decimals)}`;
+  };
+  return (
+    <div className="model-table-wrap">
+      <table className="model-table">
+        <thead>
+          <tr>
+            <th style={{ color: tokens.textSecondary }}>{t.models.tableModel}</th>
+            {MODEL_VARIABLES.map((variable) => (
+              <th key={variable.id} style={{ color: tokens.textSecondary }}>
+                {variable[locale]}
+                <span className="model-table-unit">{unitFor(variable)}</span>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((model) => {
+            const values = MODEL_VARIABLES.map((variable) =>
+              convertFor(variable.id, data.byModel[model.id]?.[variable.id]?.[cursor] ?? null),
+            );
+            const hasAny = values.some((v) => v != null);
+            return (
+              <tr key={model.id} style={{ borderColor: tokens.divider }}>
+                <th>
+                  <span className="model-dot" style={{ background: model.color }} />
+                  {model.label}
+                  {model.ai ? <span className="model-ai-tag">AI</span> : null}
+                </th>
+                {!hasAny ? (
+                  <td colSpan={MODEL_VARIABLES.length} style={{ color: tokens.textSecondary }}>
+                    {t.models.noOutput}
+                  </td>
+                ) : (
+                  MODEL_VARIABLES.map((variable, vi) => {
+                    const base = model.id === BASELINE_MODEL_ID
+                      ? null
+                      : convertFor(variable.id, baseline?.[variable.id]?.[cursor] ?? null);
+                    return (
+                      <td key={variable.id}>
+                        {fmt(variable, values[vi])}
+                        {base != null && values[vi] != null && (
+                          <span className="model-table-diff" style={{ color: tokens.textTertiary }}>
+                            {diffText(variable, values[vi], base)}
+                          </span>
+                        )}
+                      </td>
+                    );
+                  })
+                )}
+              </tr>
+            );
+          })}
+          <tr className="model-table-range" style={{ borderColor: tokens.divider }}>
+            <th style={{ color: tokens.textSecondary }}>{t.models.range}</th>
+            {MODEL_VARIABLES.map((variable) => {
+              const values = rows.map((model) =>
+                convertFor(variable.id, data.byModel[model.id]?.[variable.id]?.[cursor] ?? null),
+              );
+              const range = valueRange(values, variable.id);
+              return <td key={variable.id}>{range == null ? "—" : range.toFixed(variable.decimals)}</td>;
+            })}
+          </tr>
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -393,7 +527,7 @@ export default function ModelsTab({ t, settings, locationActions }) {
     locationActions.locations[0] ??
     null;
   const [selected, setSelected] = useState(loadSelected);
-  const [variable, setVariable] = useState("temperature_2m");
+  const [variable, setVariable] = useState("pressure_msl");
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
   const [cursor, setCursor] = useState(0);
@@ -422,31 +556,39 @@ export default function ModelsTab({ t, settings, locationActions }) {
     return () => {
       alive = false;
     };
-  }, [location, selected, variable]);
+  }, [location, selected]);
 
+  const rawSeries = useMemo(
+    () => (data ? seriesForVariable(data, selected, variable) : []),
+    [data, selected, variable],
+  );
   const agreement = useMemo(
-    () => (data ? agreementScore(data.series, variable) : null),
-    [data, variable],
+    () => (data ? agreementScore(rawSeries, variable) : null),
+    [data, rawSeries, variable],
   );
   const variableMeta = MODEL_VARIABLES.find((item) => item.id === variable);
+  const isTemp = variable === "temperature_2m" || variable === "temperature_850hPa";
   const convert = (v) =>
-    v == null
-      ? null
-      : variable === "temperature_2m"
-        ? convertTemp(v, settings.tempUnit)
-        : variable === "wind_speed_10m"
-          ? convertWind(v, settings.windUnit)
-          : v;
-  const unitLabel =
-    variable === "temperature_2m"
-      ? tempUnitLabel(settings.tempUnit)
-      : variable === "wind_speed_10m"
-        ? windUnitLabel(settings.windUnit)
-        : variableMeta.unit;
+    v == null ? null : isTemp ? convertTemp(v, settings.tempUnit)
+      : variable === "wind_speed_10m" ? convertWind(v, settings.windUnit) : v;
+  const unitLabel = isTemp
+    ? tempUnitLabel(settings.tempUnit)
+    : variable === "wind_speed_10m"
+      ? windUnitLabel(settings.windUnit)
+      : variableMeta.unit;
   const chartData = data
-    ? { ...data, series: data.series.map((item) => ({ ...item, values: item.values.map(convert) })) }
+    ? { ...data, series: rawSeries.map((item) => ({ ...item, values: item.values.map(convert) })) }
     : null;
   const cursorTime = chartData?.times[cursor];
+  // カーソル時刻をJSTとUTCで併記（応答のUTCオフセットから換算）。
+  const cursorTimeLabel = (() => {
+    if (!cursorTime) return "";
+    const wallMs = Date.parse(`${cursorTime}:00Z`);
+    if (!Number.isFinite(wallMs)) return formatTime(cursorTime);
+    const instant = wallMs - (data?.utcOffsetSeconds ?? 0) * 1000;
+    const fmt = (ms) => new Date(ms).toISOString().slice(5, 16).replace("T", " ").replace("-", "/");
+    return `${fmt(instant + 9 * 3600 * 1000)} JST / ${fmt(instant)} UTC`;
+  })();
 
   if (!location) {
     return (
@@ -510,7 +652,7 @@ export default function ModelsTab({ t, settings, locationActions }) {
         ) : chartData ? (
           <>
             <div className="models-cursor-time" style={{ color: tokens.textSecondary }}>
-              {formatTime(cursorTime)}
+              {cursorTimeLabel}
               <span>{t.models.meanBand}</span>
             </div>
             <Chart
@@ -519,6 +661,7 @@ export default function ModelsTab({ t, settings, locationActions }) {
               cursor={cursor}
               onCursor={setCursor}
               tokens={tokens}
+              variable={variable}
             />
           </>
         ) : (
@@ -544,12 +687,32 @@ export default function ModelsTab({ t, settings, locationActions }) {
                   {model.org} · {locale === "ja" ? model.detailJa : model.detailEn}
                 </span>
                 <span className="model-legend-value">
-                  {on && value != null ? `${value.toFixed(1)} ${unitLabel}` : "—"}
+                  {on && value != null ? `${value.toFixed(variableMeta.decimals)} ${unitLabel}` : "—"}
                 </span>
               </button>
             );
           })}
         </div>
+        {data && (
+          <>
+            <h2 className="models-table-title">{t.models.tableTitle}</h2>
+            <p className="weather-foot" style={{ color: tokens.textTertiary }}>
+              {cursorTimeLabel} · {t.models.tableNote}
+            </p>
+            <ComparisonTable
+              t={t}
+              locale={locale}
+              data={data}
+              selected={selected}
+              cursor={cursor}
+              settings={settings}
+              tokens={tokens}
+            />
+          </>
+        )}
+        <p className="weather-foot" style={{ color: tokens.textTertiary }}>
+          {t.models.detailNote}
+        </p>
         <p className="weather-foot" style={{ color: tokens.textTertiary }}>
           {t.models.rawNote} {t.weather.source}
           {data?.stale ? ` · ${t.weather.stale}` : ""}

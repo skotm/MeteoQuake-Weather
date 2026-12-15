@@ -10,6 +10,11 @@ import {
   contourSegments,
   GRID_POINTS,
   GRID_API_COST,
+  normalizeModelDetail,
+  seriesForVariable,
+  valueRange,
+  MODELS,
+  MODEL_VARIABLES,
 } from "../src/data/models.js";
 
 test("モデル系列を正規化できる", () => {
@@ -51,7 +56,7 @@ test("格子データをモデルごとに正規化できる", () => {
   assert.equal(value.models[0].precip[1][0], 3);
   assert.equal(value.models[0].temp850[0][0], 2);
   assert.equal(GRID_POINTS, 270);
-  assert.equal(GRID_API_COST, 378);
+  assert.equal(GRID_API_COST, 432);
 });
 
 test("3時間積算と降水色", () => {
@@ -76,4 +81,29 @@ test("等値線の線分を引ける", () => {
   assert.equal(segments.length, 1);
   assert.ok(Math.abs(segments[0][0] - 139.5) < 1e-9);
   assert.equal(contourSegments([[null, 3], [-3, 3]], [35, 36], [139, 140], 0).length, 0);
+});
+
+test("8モデル・7変数を正規化できる", () => {
+  assert.equal(MODELS.length, 8);
+  assert.equal(MODEL_VARIABLES.length, 7);
+  assert.ok(MODELS.some((m) => m.id === "ecmwf_aifs025_single" && m.ai));
+  assert.ok(MODELS.some((m) => m.id === "ncep_aigfs025" && m.ai));
+  const detail = normalizeModelDetail(
+    { hourly: { time: ["2026-12-16T00:00", "2026-12-16T01:00"],
+      pressure_msl_ecmwf_ifs025: [1013, 1012],
+      geopotential_height_500hPa_ncep_aigfs025: [5600, null] } },
+    ["ecmwf_ifs025", "ncep_aigfs025"],
+  );
+  assert.equal(detail.byModel.ecmwf_ifs025.pressure_msl[1], 1012);
+  assert.equal(detail.byModel.ncep_aigfs025.geopotential_height_500hPa[1], null);
+  assert.equal(seriesForVariable(detail, ["ecmwf_ifs025"], "pressure_msl")[0].values[0], 1013);
+});
+
+test("モデル間の幅（風向は円上）", () => {
+  assert.equal(valueRange([10, 14, null], "temperature_2m"), 4);
+  assert.equal(valueRange([350, 10], "wind_direction_10m"), 20);
+  assert.equal(valueRange([10], "temperature_2m"), null);
+  // 風向の一致度は0/360を跨いでも高くなる
+  const score = agreementScore([{ values: [359] }, { values: [1] }], "wind_direction_10m");
+  assert.ok(score > 95);
 });

@@ -703,3 +703,17 @@ button { font: inherit; }
 }
 .home-records-flagged { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
 .home-records-flagged .home-records-badge { margin-left: 0; }
+.model-variables { flex-wrap: wrap; width: 100%; }
+.model-variables button { padding: 6px 9px; font-size: 12.5px; }
+.models-table-title { margin: 16px 0 4px; font-size: 16px; }
+.model-table-wrap { overflow-x: auto; margin: 8px 0 4px; -webkit-overflow-scrolling: touch; }
+.model-table { border-collapse: collapse; width: 100%; min-width: 640px; font-variant-numeric: tabular-nums; font-size: 13px; }
+.model-table th, .model-table td { padding: 6px 8px; text-align: right; white-space: nowrap; }
+.model-table thead th { font-weight: 600; font-size: 12px; }
+.model-table tbody th { text-align: left; font-weight: 700; }
+.model-table tbody tr { border-top: 1px solid; }
+.model-table tbody th .model-dot { display: inline-block; margin-right: 6px; vertical-align: middle; }
+.model-table-unit { display: block; font-weight: 400; font-size: 11px; }
+.model-table-diff { display: block; font-size: 11px; }
+.model-table-range td, .model-table-range th { font-weight: 700; }
+.model-ai-tag { margin-left: 6px; font-size: 10px; font-weight: 700; letter-spacing: 0.04em; opacity: 0.75; }
