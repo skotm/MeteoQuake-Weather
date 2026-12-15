@@ -8,18 +8,7 @@ import { weatherCodeLabel } from "../data/weatherCodes.js";
 import { startVisiblePolling } from "../data/visiblePolling.js";
 import { convertTemp, convertWind, windUnitLabel } from "../data/units.js";
 import { clothingAdvice, dryingIndex, dryingLabel, moonPhase, rainCountdown } from "../data/indices.js";
-
-// 天気連動の空グラデーション。文字は白系で読める濃さに揃える。
-function skyGradient(code, isDay) {
-  if (isDay === 0 || isDay === false) return "linear-gradient(180deg, #0a0f24 0%, #142344 55%, #22345a 100%)";
-  if (code == null) return "linear-gradient(180deg, #214f82 0%, #386fa8 60%, #43739e 100%)";
-  if (code <= 1) return "linear-gradient(180deg, #1a4a8a 0%, #2b66ad 55%, #3d74ab 100%)";
-  if (code === 2) return "linear-gradient(180deg, #274f7d 0%, #3d6d9e 60%, #4c789e 100%)";
-  if (code === 3 || code === 45 || code === 48) return "linear-gradient(180deg, #3d4a55 0%, #525f6a 60%, #5f6d78 100%)";
-  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return "linear-gradient(180deg, #405c73 0%, #56748d 60%, #58738a 100%)";
-  if (code >= 95) return "linear-gradient(180deg, #1e222c 0%, #343b49 60%, #454e5e 100%)";
-  return "linear-gradient(180deg, #26343f 0%, #3d4f5c 60%, #4c606c 100%)";
-}
+import { skyGradient, sunPhase } from "../data/sky.js";
 
 function fmt(value, unit = "", digits = 0) {
   return value == null || !Number.isFinite(value) ? "—" : `${value.toFixed(digits)}${unit}`;
@@ -432,7 +421,11 @@ export default function HomeTab({ t, settings, locationActions }) {
 
   return (
     <section className="home-page">
-      <div className="home-sky" style={{ background: skyGradient(current?.weatherCode, current?.isDay) }} aria-hidden="true" />
+      <div
+        className="home-sky"
+        style={{ background: skyGradient(current?.weatherCode, current?.isDay, sunPhase(current?.time, weather?.daily)) }}
+        aria-hidden="true"
+      />
       <button type="button" className="home-place" onClick={() => setSheetOpen(true)}>
         {placeName}
         <span className="home-place-chevron" aria-hidden="true">▾</span>

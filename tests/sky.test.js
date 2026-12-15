@@ -1,0 +1,29 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { skyGradient, sunPhase } from "../src/data/sky.js";
+
+const daily = [{ sunrise: "2026-12-15T06:45", sunset: "2026-12-15T16:30" }];
+
+test("日の出・日の入りの前後45分で朝焼け・夕焼け判定になる", () => {
+  assert.equal(sunPhase("2026-12-15T06:00", daily), "sunrise");
+  assert.equal(sunPhase("2026-12-15T07:30", daily), "sunrise");
+  assert.equal(sunPhase("2026-12-15T15:45", daily), "sunset");
+  assert.equal(sunPhase("2026-12-15T17:15", daily), "sunset");
+  assert.equal(sunPhase("2026-12-15T07:31", daily), null);
+  assert.equal(sunPhase("2026-12-15T12:00", daily), null);
+  assert.equal(sunPhase(null, daily), null);
+  assert.equal(sunPhase("2026-12-15T06:45", null), null);
+});
+
+test("朝焼け・夕焼けは晴れ・一部曇りだけに適用し、夜判定より優先する", () => {
+  const dawn = skyGradient(0, false, "sunrise");
+  const dusk = skyGradient(2, true, "sunset");
+  assert.notEqual(dawn, skyGradient(0, false));
+  assert.notEqual(dusk, skyGradient(2, true));
+  assert.notEqual(dawn, dusk);
+  // 曇り・雨・雪・雷では従来の空のまま
+  for (const code of [3, 45, 61, 71, 95]) {
+    assert.equal(skyGradient(code, true, "sunset"), skyGradient(code, true));
+  }
+  assert.equal(skyGradient(null, true, "sunrise"), skyGradient(null, true));
+});
