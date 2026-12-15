@@ -412,7 +412,7 @@ export default function MapTab({ t, settings, locationActions }) {
           prefectures: {
             type: "vector",
             url: `pmtiles://${import.meta.env.BASE_URL}map/prefectures.pmtiles`,
-            maxzoom: 10,
+            maxzoom: 12,
           },
         },
         layers: [
