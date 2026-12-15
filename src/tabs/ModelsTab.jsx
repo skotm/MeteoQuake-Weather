@@ -352,7 +352,7 @@ function MapComparison({ t, locale }) {
             />
           </div>
           <div className="model-map-grid">
-            {grid.models.map((model) => {
+            {grid.models.filter((model) => model.temp850.some((series) => series?.[index] != null) || model.precip.some((series) => series?.[index] != null)).map((model) => {
               const meta = MODELS.find((entry) => entry.id === model.id);
               return (
                 <figure key={model.id} className="model-map-cell">
