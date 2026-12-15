@@ -233,7 +233,8 @@ export default function App() {
   }, [locale]);
 
   useEffect(() => {
-    document.body.style.background = tokens.pageBg;
+    // 文書背景はCSS変数経由（ホーム表示中は空の色が --mqw-doc-bg で上書きする）
+    document.documentElement.style.setProperty("--mqw-page-bg", tokens.pageBg);
     document.body.style.color = tokens.text;
   }, [tokens]);
 

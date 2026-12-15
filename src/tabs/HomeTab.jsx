@@ -811,11 +811,20 @@ export default function HomeTab({ t, settings, locationActions }) {
   const weekMax = weather ? Math.max(...weather.daily.map((day) => day.tempMax ?? -Infinity)) : 1;
   const weekSpan = Math.max(1, weekMax - weekMin);
 
+  const sky = skyGradient(current?.weatherCode, current?.isDay, sunPhase(current?.time, weather?.daily));
+  // PWA standaloneで画面最下部（ホームインジケータ領域）に白帯が出ないよう、
+  // 文書背景を空グラデーションの最下色に合わせる。離脱時はテーマ素地に戻る。
+  useEffect(() => {
+    const bottom = sky.match(/#[0-9a-f]{6}(?=[^#]*$)/i)?.[0];
+    if (bottom) document.documentElement.style.setProperty("--mqw-doc-bg", bottom);
+    return () => document.documentElement.style.removeProperty("--mqw-doc-bg");
+  }, [sky]);
+
   return (
     <section className="home-page">
       <div
         className="home-sky"
-        style={{ background: skyGradient(current?.weatherCode, current?.isDay, sunPhase(current?.time, weather?.daily)) }}
+        style={{ background: sky }}
         aria-hidden="true"
       />
       <button type="button" className="home-place" onClick={() => setSheetOpen(true)}>

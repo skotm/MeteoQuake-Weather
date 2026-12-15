@@ -3,11 +3,18 @@
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; }
+/* PWA standalone: レイアウトビューポート外（ホームインジケータ領域等）に
+   白帯が出ないよう、文書背景をテーマ素地／空の色に追従させる。 */
+html, body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--mqw-doc-bg, var(--mqw-page-bg, #0b1220));
+}
 button { font: inherit; }
 
 .app {
   min-height: 100dvh;
+  min-height: 100lvh;
   display: flex;
   flex-direction: column;
 }
@@ -16,7 +23,8 @@ button { font: inherit; }
   flex: 1;
   width: min(880px, 100%);
   margin: 0 auto;
-  padding: 20px 16px 110px;
+  /* viewport-fit=cover のため、コンテンツは safe-area 内に収める */
+  padding: calc(20px + env(safe-area-inset-top, 0px)) 16px calc(110px + env(safe-area-inset-bottom, 0px));
 }
 
 .tab-page h1 { font-size: 22px; font-weight: 700; letter-spacing: 0.01em; margin: 4px 0 14px; }
@@ -313,9 +321,14 @@ button { font: inherit; }
 .home-sky {
   position: fixed;
   inset: 0;
+  /* standaloneでレイアウトビューポートが画面より短い場合も最下部まで届かせる */
+  min-height: 100lvh;
   z-index: -1;
   transition: background 700ms ease;
 }
+/* 地図コントロールがステータスバーと重ならないように */
+.map-page .maplibregl-ctrl-top-right { top: env(safe-area-inset-top, 0px); }
+.map-page .maplibregl-ctrl-top-left { top: env(safe-area-inset-top, 0px); }
 .home-page {
   position: relative;
   z-index: 1;
