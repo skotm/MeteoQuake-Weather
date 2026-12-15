@@ -49,7 +49,8 @@ export default {
     none: "No warnings or advisories in effect",
     unconfirmed: "Could not fetch warnings (unconfirmed)",
     loading: "Checking warnings…",
-    areaNote: (name) => `In effect in ${name} (JMA)`,
+    areaNote: (name) => `In effect in ${name} (JMA; prefecture-wide, municipality not identified)`,
+    cityNote: (name) => `In effect in ${name} (JMA)`,
     stale: "Update failed; showing older data",
   },
   amedas: {
@@ -105,7 +106,7 @@ export default {
     },
 
     warningFill: "Warning areas",
-    warningFillLegend: "Yellow=advisory, red=warning, purple=danger warning, black=emergency (subdivision areas)",
+    warningFillLegend: "Yellow=advisory, red=warning, purple=danger warning, black=emergency (municipalities)",
     shortForecast: "Short-range rain forecast",
     shortForecastLegend: "Forecast 1-hour rainfall (JMA)",
     globalRadar: "Global radar",

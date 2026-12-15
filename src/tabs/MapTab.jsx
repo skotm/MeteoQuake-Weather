@@ -815,7 +815,7 @@ export default function MapTab({ t, settings, locationActions }) {
   }, [amedasOn, amedasElement, settings.locale]);
 
 
-  // 警報区域（一次細分区域の面塗り、feature-state で色分け）
+  // 警報区域（市区町村の面塗り、feature-state で色分け）
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return undefined;
@@ -838,19 +838,19 @@ export default function MapTab({ t, settings, locationActions }) {
             if (!map.getSource("warning-areas")) {
               map.addSource("warning-areas", {
                 type: "vector",
-                url: `pmtiles://${import.meta.env.BASE_URL}map/areas.pmtiles`,
+                url: `pmtiles://${import.meta.env.BASE_URL}map/cities.pmtiles`,
                 promoteId: "code",
                 attribution: "気象庁",
               });
               map.addLayer({
-                id: "warning-areas", type: "fill", source: "warning-areas", "source-layer": "areas",
+                id: "warning-areas", type: "fill", source: "warning-areas", "source-layer": "cities",
                 paint: {
                   "fill-color": ["match", ["feature-state", "level"], 4, WARNING_LEVEL_COLOR[4], 3, WARNING_LEVEL_COLOR[3], 2, WARNING_LEVEL_COLOR[2], 1, WARNING_LEVEL_COLOR[1], "rgba(0,0,0,0)"],
                   "fill-opacity": ["match", ["feature-state", "level"], 4, 0.6, 3, 0.55, 2, 0.45, 1, 0.35, 0],
                 },
               });
               map.addLayer({
-                id: "warning-areas-line", type: "line", source: "warning-areas", "source-layer": "areas",
+                id: "warning-areas-line", type: "line", source: "warning-areas", "source-layer": "cities",
                 paint: {
                   "line-color": ["match", ["feature-state", "level"], 4, WARNING_LEVEL_COLOR[4], 3, WARNING_LEVEL_COLOR[3], 2, WARNING_LEVEL_COLOR[2], 1, WARNING_LEVEL_COLOR[1], "rgba(0,0,0,0)"],
                   "line-width": 1,
@@ -858,9 +858,9 @@ export default function MapTab({ t, settings, locationActions }) {
                 },
               });
             }
-            map.removeFeatureState({ source: "warning-areas", sourceLayer: "areas" });
+            map.removeFeatureState({ source: "warning-areas", sourceLayer: "cities" });
             for (const [code, level] of Object.entries(levels)) {
-              map.setFeatureState({ source: "warning-areas", sourceLayer: "areas", id: code }, { level });
+              map.setFeatureState({ source: "warning-areas", sourceLayer: "cities", id: code }, { level });
             }
           };
           if (map.isStyleLoaded()) apply();

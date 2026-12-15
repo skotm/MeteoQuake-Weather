@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { nearestStation, normalizeWarnings, officeForLocation, warningAreaLevels } from "../src/data/jma.js";
+import { matchCityCode, nearestStation, normalizeWarnings, officeForLocation, warningAreaLevels } from "../src/data/jma.js";
 import { aqiLabel } from "../src/data/openMeteo.js";
 
 test("officeForLocation matches admin1 and nearest office", () => {
@@ -40,11 +40,26 @@ test("aqiLabel bands", () => {
   assert.equal(aqiLabel(null, "ja"), "");
 });
 
-test("warningAreaLevels maps class10 area codes to max level", () => {
-  const data = [{ warning: { class10Items: [
-    { areaCode: "130010", kinds: [{ code: "15", status: "継続" }] },
-    { areaCode: "130020", kinds: [{ code: "03", status: "発表" }, { code: "20", status: "解除" }] },
-    { areaCode: "130030", kinds: [{ status: "発表警報・注意報はなし" }] },
+test("warningAreaLevels maps class20 area codes to max level", () => {
+  const data = [{ warning: { class20Items: [
+    { areaCode: "1310100", kinds: [{ code: "15", status: "継続" }] },
+    { areaCode: "1310200", kinds: [{ code: "03", status: "発表" }, { code: "20", status: "解除" }] },
+    { areaCode: "1310300", kinds: [{ status: "発表警報・注意報はなし" }] },
   ] } }];
-  assert.deepEqual(warningAreaLevels(data), { "130010": 1, "130020": 2 });
+  assert.deepEqual(warningAreaLevels(data), { "1310100": 1, "1310200": 2 });
+});
+
+test("normalizeWarnings filters to the municipality when cityCode given", () => {
+  const data = [{ warning: { class20Items: [
+    { areaCode: "1310100", kinds: [{ code: "15", status: "継続" }] },
+    { areaCode: "1310200", kinds: [{ code: "03", status: "発表" }] },
+  ], class10Items: [{ areaCode: "130010", kinds: [{ code: "03", status: "発表" }] }] } }];
+  assert.deepEqual(normalizeWarnings(data, "1310100").warnings.map((w) => w.code), ["15"]);
+});
+
+test("matchCityCode matches name within prefecture", () => {
+  const class20s = { "1310100": { name: "千代田区", enName: "Chiyoda City" }, "2712800": { name: "中央区", enName: "Chuo City" }, "1310200": { name: "中央区", enName: "Chuo City" } };
+  assert.equal(matchCityCode(class20s, { name: "千代田区" }, "13").code, "1310100");
+  assert.equal(matchCityCode(class20s, { name: "中央区" }, "13").code, "1310200");
+  assert.equal(matchCityCode(class20s, { name: "東京" }, "13"), null);
 });

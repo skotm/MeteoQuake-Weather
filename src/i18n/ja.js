@@ -49,7 +49,8 @@ export default {
     none: "発表中の警報・注意報はありません",
     unconfirmed: "警報・注意報を取得できませんでした（未確認）",
     loading: "警報・注意報を確認中…",
-    areaNote: (name) => `${name}内の発表（気象庁）`,
+    areaNote: (name) => `${name}内の発表（気象庁・市区町村を特定できないため都道府県単位）`,
+    cityNote: (name) => `${name}内の発表（気象庁）`,
     stale: "更新に失敗したため、古いデータを表示しています",
   },
   amedas: {
@@ -105,7 +106,7 @@ export default {
     },
 
     warningFill: "警報区域",
-    warningFillLegend: "黄=注意報 赤=警報 紫=危険警報 黒=特別警報（一次細分区域）",
+    warningFillLegend: "黄=注意報 赤=警報 紫=危険警報 黒=特別警報（市区町村）",
     shortForecast: "降水短時間予報",
     shortForecastLegend: "1時間降水量の予報（気象庁）",
     globalRadar: "全球レーダー",

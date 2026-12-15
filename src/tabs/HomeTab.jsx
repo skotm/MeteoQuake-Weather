@@ -81,7 +81,7 @@ function WarningPanel({ t, locale, location }) {
         </div>
       )}
       <p className="weather-foot" style={{ color: tokens.textTertiary }}>
-        {t.warnings.areaNote(locale === "ja" ? value.office.nameJa : value.office.nameEn)}
+        {value.city ? t.warnings.cityNote(locale === "ja" ? value.city.nameJa : value.city.nameEn) : t.warnings.areaNote(locale === "ja" ? value.office.nameJa : value.office.nameEn)}
         {value.stale || failed ? ` · ${t.warnings.stale}` : ""}
       </p>
     </Glass>

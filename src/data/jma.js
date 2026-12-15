@@ -111,9 +111,10 @@ export function officeForLocation(location) {
 }
 
 // r8 形式（2026-05-29 運用開始）の配列を集約する。各要素は種別ごとの
-// 最新発表で、warning.class10Items（一次細分区域）の kinds を見る。
+// 最新発表で、市区町村コードが分かれば class20Items のその区域だけ、
+// 無ければ class10Items（一次細分区域）全体の kinds を見る。
 // 旧 warning/{code}.json は 2026-05-28 で更新が止まっているため使わない。
-export function normalizeWarnings(data) {
+export function normalizeWarnings(data, cityCode = null) {
   const entries = Array.isArray(data) ? data : [];
   const byCode = new Map();
   let reportDatetime = null;
@@ -123,7 +124,8 @@ export function normalizeWarnings(data) {
       reportDatetime = entry.reportDatetime;
     }
     let active = false;
-    for (const area of entry?.warning?.class10Items ?? []) {
+    const items = cityCode ? (entry?.warning?.class20Items ?? []).filter((a) => a.areaCode === cityCode) : (entry?.warning?.class10Items ?? []);
+    for (const area of items) {
       for (const kind of area.kinds ?? []) {
         if (!kind.code || kind.status === "解除") continue;
         const code = String(kind.code).padStart(2, "0");
@@ -144,17 +146,44 @@ export function normalizeWarnings(data) {
 
 const warningCache = new Map();
 
+// 地点名（市区町村名）→ 市区町村コード。area.json は一度だけ取得して保持。
+let areaConstCache = null;
+export function matchCityCode(class20s, location, prefCode) {
+  const name = (location.name ?? "").trim();
+  if (!name) return null;
+  const lower = name.toLowerCase();
+  for (const [code, info] of Object.entries(class20s ?? {})) {
+    if (prefCode && !code.startsWith(prefCode)) continue;
+    if (info.name === name || (info.enName ?? "").toLowerCase() === lower) {
+      return { code, nameJa: info.name, nameEn: info.enName ?? info.name };
+    }
+  }
+  return null;
+}
+async function resolveCity(location, office, signal) {
+  try {
+    if (!areaConstCache) {
+      const r = await fetch("https://www.jma.go.jp/bosai/common/const/area.json", { signal });
+      if (!r.ok) return null;
+      areaConstCache = (await r.json()).class20s ?? {};
+    }
+    return matchCityCode(areaConstCache, location, office.code.slice(0, 2));
+  } catch { return null; }
+}
+
 export async function fetchWarnings(location, { signal } = {}) {
   const office = officeForLocation(location);
   if (!office) return null;
-  const cached = warningCache.get(office.code);
+  const city = await resolveCity(location, office, signal);
+  const cacheKey = `${office.code}:${city?.code ?? ""}`;
+  const cached = warningCache.get(cacheKey);
   if (cached && Date.now() - cached.fetchedAt < WARNING_TTL_MS) {
-    return { ...cached.value, office, stale: false };
+    return { ...cached.value, office, city, stale: false };
   }
   try {
     const response = await fetch(`https://www.jma.go.jp/bosai/warning/data/r8/${office.code}.json`, { signal });
     if (!response.ok) throw new Error(`warning ${response.status}`);
-    const value = { ...normalizeWarnings(await response.json()), fetchedAt: Date.now() };
+    const value = { ...normalizeWarnings(await response.json(), city?.code ?? null), fetchedAt: Date.now() };
     try {
       const flood = await fetch("https://www.jma.go.jp/bosai/flood/data/r8/flood_xml.json", { signal });
       if (flood.ok) {
@@ -163,17 +192,18 @@ export async function fetchWarnings(location, { signal } = {}) {
         for (const entry of await flood.json()) {
           const kind = floodWarningKind(entry?.item?.code);
           if (!kind || seen.has(kind.code)) continue;
-          if (!(entry?.class20Codes ?? []).some((rc) => String(rc).startsWith(pref))) continue;
+          const codes = (entry?.class20Codes ?? []).map(String);
+          if (city ? !codes.includes(city.code) : !codes.some((rc) => rc.startsWith(pref))) continue;
           seen.add(kind.code);
           value.warnings.push(kind);
         }
         value.warnings.sort((a, b) => b.level - a.level || a.code.localeCompare(b.code));
       }
     } catch { /* 氾濫情報の失敗は警報本体を妨げない */ }
-    warningCache.set(office.code, { fetchedAt: value.fetchedAt, value });
-    return { ...value, office, stale: false };
+    warningCache.set(cacheKey, { fetchedAt: value.fetchedAt, value });
+    return { ...value, office, city, stale: false };
   } catch (error) {
-    if (cached) return { ...cached.value, office, stale: true };
+    if (cached) return { ...cached.value, office, city, stale: true };
     throw error;
   }
 }
@@ -278,11 +308,11 @@ export async function fetchNearestAmedas(location, { signal } = {}) {
   return nearest ? { ...nearest, time: amedasCache.time, fetchedAt: amedasCache.fetchedAt } : null;
 }
 
-// 地図の警報面塗り用: 全気象台の一次細分区域コード→最大レベル（r8形式）。
+// 地図の警報面塗り用: 全気象台の市区町村コード→最大レベル（r8形式）。
 export function warningAreaLevels(data) {
   const levels = {};
   for (const entry of Array.isArray(data) ? data : []) {
-    for (const area of entry?.warning?.class10Items ?? []) {
+    for (const area of entry?.warning?.class20Items ?? []) {
       if (!area.areaCode) continue;
       let level = 0;
       for (const kind of area.kinds ?? []) {
@@ -310,5 +340,18 @@ export async function fetchWarningAreaLevels({ signal } = {}) {
     } catch { /* 個別失敗は他で補う */ }
   }));
   if (ok === 0) throw new Error("warning fetch failed");
+  try {
+    const flood = await fetch("https://www.jma.go.jp/bosai/flood/data/r8/flood_xml.json", { signal });
+    if (flood.ok) {
+      for (const entry of await flood.json()) {
+        const kind = floodWarningKind(entry?.item?.code);
+        if (!kind) continue;
+        for (const rc of entry?.class20Codes ?? []) {
+          const code = String(rc);
+          merged[code] = Math.max(merged[code] ?? 0, kind.level);
+        }
+      }
+    }
+  } catch { /* 氾濫情報の失敗は警報本体を妨げない */ }
   return merged;
 }
