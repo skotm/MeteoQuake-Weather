@@ -6,6 +6,7 @@ import { aqiLabel, fetchAirQuality, fetchHomeWeather, isJapanLocation } from "..
 import { fetchNearestAmedas, fetchWarnings } from "../data/jma.js";
 import { weatherCodeLabel } from "../data/weatherCodes.js";
 import { startVisiblePolling } from "../data/visiblePolling.js";
+import { convertTemp, convertWind, windUnitLabel } from "../data/units.js";
 import { clothingAdvice, dryingIndex, dryingLabel, moonPhase, rainCountdown } from "../data/indices.js";
 
 function Tile({ label, value, sub, tokens }) {
@@ -86,7 +87,7 @@ function WarningPanel({ t, locale, location }) {
   );
 }
 
-function AmedasPanel({ t, locale, location }) {
+function AmedasPanel({ t, locale, location, settings }) {
   const { tokens } = useContext(ThemeContext);
   const japan = location && isJapanLocation(location);
   const { value, failed } = usePolled(
@@ -104,9 +105,9 @@ function AmedasPanel({ t, locale, location }) {
         <>
           <div className="weather-grid">
             <span>{locale === "ja" ? value.nameJa : value.nameEn}（{t.amedas.distance(value.distanceKm.toFixed(1))}）</span>
-            <span>{t.amedas.temp} {fmt(value.temp, "°", 1)}</span>
+            <span>{t.amedas.temp} {fmt(convertTemp(value.temp, settings.tempUnit), "°", 1)}</span>
             <span>{t.amedas.precipitation1h} {fmt(value.precipitation1h, " mm", 1)}</span>
-            <span>{t.amedas.wind} {fmt(value.wind, " m/s", 1)}</span>
+            <span>{t.amedas.wind} {fmt(convertWind(value.wind, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}</span>
           </div>
           <p className="weather-foot" style={{ color: tokens.textTertiary }}>
             {value.time.slice(0, 16).replace("T", " ")} · {locale === "ja" ? "気象庁" : "JMA"}
@@ -118,7 +119,7 @@ function AmedasPanel({ t, locale, location }) {
   );
 }
 
-function WeatherPanel({ t, locale, location }) {
+function WeatherPanel({ t, locale, location, settings }) {
   const { tokens } = useContext(ThemeContext);
   const [weather, setWeather] = useState(null);
   const [failed, setFailed] = useState(false);
@@ -172,12 +173,12 @@ function WeatherPanel({ t, locale, location }) {
             {weatherCodeLabel(current.weatherCode, locale)}
           </div>
         </div>
-        <div className="weather-temp">{fmt(current.temperature, "°")}</div>
+        <div className="weather-temp">{fmt(convertTemp(current.temperature, settings.tempUnit), "°")}</div>
       </div>
       <div className="weather-grid">
-        <span>{t.weather.feelsLike} {fmt(current.apparentTemperature, "°")}</span>
+        <span>{t.weather.feelsLike} {fmt(convertTemp(current.apparentTemperature, settings.tempUnit), "°")}</span>
         <span>{t.weather.humidity} {fmt(current.humidity, "%")}</span>
-        <span>{t.weather.wind} {fmt(current.windSpeed, " m/s", 1)}</span>
+        <span>{t.weather.wind} {fmt(convertWind(current.windSpeed, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}</span>
         <span>{t.weather.pressure} {fmt(current.pressure, " hPa")}</span>
       </div>
       {(() => {
@@ -236,7 +237,7 @@ function WeatherPanel({ t, locale, location }) {
         {weather.hourly.slice(0, 24).map((hour) => (
           <div key={hour.time} className="hourly-cell">
             <span style={{ color: tokens.textSecondary }}>{hour.time.slice(11, 16)}</span>
-            <strong>{fmt(hour.temperature, "°")}</strong>
+            <strong>{fmt(convertTemp(hour.temperature, settings.tempUnit), "°")}</strong>
             <span style={{ color: "var(--mqw-accent-text)" }}>{fmt(hour.precipitationProbability, "%")}</span>
           </div>
         ))}
@@ -247,7 +248,7 @@ function WeatherPanel({ t, locale, location }) {
           <li key={day.date}>
             <span>{day.date.slice(5).replace("-", "/")}</span>
             <span style={{ color: tokens.textSecondary }}>{weatherCodeLabel(day.weatherCode, locale)}</span>
-            <span>{fmt(day.tempMin, "°")} / {fmt(day.tempMax, "°")}</span>
+            <span>{fmt(convertTemp(day.tempMin, settings.tempUnit), "°")} / {fmt(convertTemp(day.tempMax, settings.tempUnit), "°")}</span>
             <span style={{ color: "var(--mqw-accent-text)" }}>{fmt(day.precipitationProbability, "%")}</span>
           </li>
         ))}
@@ -366,11 +367,13 @@ export default function HomeTab({ t, settings, locationActions }) {
       />
       <WeatherPanel
         t={t}
+        settings={settings}
         locale={settings.locale}
         location={locations.find((item) => item.id === selectedId) ?? locations[0] ?? null}
       />
       <AmedasPanel
         t={t}
+        settings={settings}
         locale={settings.locale}
         location={locations.find((item) => item.id === selectedId) ?? locations[0] ?? null}
       />

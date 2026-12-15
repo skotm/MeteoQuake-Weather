@@ -34,11 +34,11 @@ const TABS = [
   { id: "settings", Component: lazy(() => import("./tabs/SettingsTab.jsx")) },
 ];
 
-function TabBar({ t, tab, setTab, tokens }) {
+function TabBar({ t, tab, setTab, tokens, tabs }) {
   const surface = useGlassSurface({ blur: 16 });
   const barRef = useRef(null);
   const [dragIndex, setDragIndex] = useState(null);
-  const activeIndex = TABS.findIndex((item) => item.id === tab);
+  const activeIndex = tabs.findIndex((item) => item.id === tab);
   const shownIndex = dragIndex ?? activeIndex;
 
   const indexFromClientX = (clientX) => {
@@ -46,7 +46,7 @@ function TabBar({ t, tab, setTab, tokens }) {
     if (!rect) return activeIndex;
     const inner = rect.width - 12;
     const ratio = (clientX - rect.left - 6) / inner;
-    return Math.max(0, Math.min(TABS.length - 1, ratio * TABS.length - 0.5));
+    return Math.max(0, Math.min(tabs.length - 1, ratio * tabs.length - 0.5));
   };
 
   const onPointerDown = (event) => {
@@ -59,7 +59,7 @@ function TabBar({ t, tab, setTab, tokens }) {
   };
   const finishDrag = () => {
     if (dragIndex == null) return;
-    const next = TABS[Math.round(dragIndex)];
+    const next = tabs[Math.round(dragIndex)];
     setDragIndex(null);
     if (next) setTab(next.id);
   };
@@ -98,7 +98,7 @@ function TabBar({ t, tab, setTab, tokens }) {
             top: 0,
             bottom: 0,
             left: 0,
-            width: `calc((100% - ${(TABS.length - 1) * 4}px) / ${TABS.length})`,
+            width: `calc((100% - ${(tabs.length - 1) * 4}px) / ${tabs.length})`,
             transform: `translateX(calc(${shownIndex} * (100% + 4px)))`,
             transition: dragIndex == null ? "transform 260ms cubic-bezier(0.22, 1, 0.36, 1)" : "none",
             borderRadius: 16,
@@ -107,7 +107,7 @@ function TabBar({ t, tab, setTab, tokens }) {
           }}
         />
         <div style={{ position: "relative", display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 4 }}>
-          {TABS.map(({ id }, index) => (
+          {tabs.map(({ id }, index) => (
             <button
               key={id}
               type="button"
@@ -154,6 +154,10 @@ export default function App() {
   const [accent, setAccentState] = useState(() => settings.accent.load());
   const [panelOpacity, setPanelOpacityState] = useState(() => settings.panelOpacity.load());
   const [seaColor, setSeaColorState] = useState(() => settings.seaColor.load());
+  const [tempUnit, setTempUnitState] = useState(() => settings.tempUnit.load());
+  const [windUnit, setWindUnitState] = useState(() => settings.windUnit.load());
+  const [tabOrder, setTabOrderState] = useState(() => settings.tabOrder.load() ?? TABS.map((item) => item.id));
+  const orderedTabs = tabOrder.map((id) => TABS.find((item) => item.id === id)).filter(Boolean);
   const palette = useMemo(() => accentPalette(accent, mode), [accent, mode]);
 
   const [locations, setLocations] = useState(loadLocations);
@@ -219,6 +223,21 @@ export default function App() {
       setSeaColorState(next);
       settings.seaColor.save(next);
     },
+    tempUnit,
+    setTempUnit: (next) => {
+      setTempUnitState(next);
+      settings.tempUnit.save(next);
+    },
+    windUnit,
+    setWindUnit: (next) => {
+      setWindUnitState(next);
+      settings.windUnit.save(next);
+    },
+    tabOrder,
+    setTabOrder: (next) => {
+      setTabOrderState(next);
+      settings.tabOrder.save(next);
+    },
     panelOpacity,
     setPanelOpacity: (next) => {
       setPanelOpacityState(next);
@@ -277,8 +296,13 @@ export default function App() {
             <Suspense fallback={null}>
               <Active t={t} settings={appSettings} locationActions={locationActions} />
             </Suspense>
+            {tab !== "map" && (
+              <footer className="attribution-footer" style={{ color: tokens.textTertiary }}>
+                {t.footer}
+              </footer>
+            )}
           </main>
-          <TabBar t={t} tab={tab} setTab={setTab} tokens={tokens} />
+          <TabBar t={t} tab={tab} setTab={setTab} tokens={tokens} tabs={orderedTabs} />
         </div>
       </GlassOpaqueContext.Provider>
     </ThemeContext.Provider>

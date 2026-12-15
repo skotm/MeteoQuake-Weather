@@ -7,6 +7,7 @@ maplibregl.addProtocol("pmtiles", pmtilesProtocol.tile);
 import "maplibre-gl/dist/maplibre-gl.css";
 import { ThemeContext } from "../ui/theme.js";
 import { useGlassSurface } from "../ui/glass.jsx";
+import { fetchAllWarningLevels } from "../data/jma.js";
 
 // MapLibre はこのタブを開くまで読み込まない（要件書§7）。
 // レイヤーは表示中だけ source/layer を持ち、消したら外す。
@@ -324,6 +325,34 @@ async function fetchAmedas() {
   return { features, time: latestText.trim() };
 }
 
+// ---- 降水短時間予報（rasrf） ----
+async function fetchShortForecastFrames() {
+  const response = await fetch("https://www.jma.go.jp/bosai/jmatile/data/rasrf/targetTimes.json");
+  if (!response.ok) throw new Error(`rasrf ${response.status}`);
+  const times = await response.json();
+  return times
+    .filter((item) => item.elements?.includes("rasrf"))
+    .sort((a, b) => a.validtime.localeCompare(b.validtime))
+    .map((item) => ({
+      validtime: item.validtime,
+      url: `https://www.jma.go.jp/bosai/jmatile/data/rasrf/${item.basetime}/${item.member}/${item.validtime}/surf/rasrf/{z}/{x}/{y}.png`,
+    }));
+}
+
+// ---- 全球レーダー（RainViewer） ----
+async function fetchGlobalRadar() {
+  const response = await fetch("https://api.rainviewer.com/public/weather-maps.json");
+  if (!response.ok) throw new Error(`rainviewer ${response.status}`);
+  const data = await response.json();
+  const past = data.radar?.past ?? [];
+  const latest = past[past.length - 1];
+  if (!latest) throw new Error("rainviewer empty");
+  return {
+    url: `${data.host}${latest.path}/256/{z}/{x}/{y}/2/1_1.png`,
+    time: latest.time,
+  };
+}
+
 function removeLayerAndSource(map, layerId, sourceId) {
   if (map.getLayer(layerId)) map.removeLayer(layerId);
   if (map.getSource(sourceId)) map.removeSource(sourceId);
@@ -353,6 +382,16 @@ export default function MapTab({ t, settings, locationActions }) {
   const [amedasState, setAmedasState] = useState("idle");
   const [amedasTime, setAmedasTime] = useState("");
   const [failed, setFailed] = useState(false);
+  const [warningOn, setWarningOn] = useState(false);
+  const [warningState, setWarningState] = useState("idle");
+  const [shortOn, setShortOn] = useState(false);
+  const [shortFrames, setShortFrames] = useState([]);
+  const [shortIndex, setShortIndex] = useState(0);
+  const [shortState, setShortState] = useState("idle");
+  const [globalOn, setGlobalOn] = useState(false);
+  const [globalState, setGlobalState] = useState("idle");
+  const [sheetHeight, setSheetHeight] = useState(null);
+  const sheetDragRef = useRef(null);
   const location =
     locationActions.locations.find((item) => item.id === locationActions.selectedId) ??
     locationActions.locations[0] ??
@@ -749,6 +788,138 @@ export default function MapTab({ t, settings, locationActions }) {
     };
   }, [amedasOn, amedasElement, settings.locale]);
 
+
+  // 警報区域（代表点の円。面塗りの代わり）
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return undefined;
+    let alive = true;
+    const clear = () => removeLayerAndSource(map, "warning-areas", "warning-areas");
+    if (!warningOn) {
+      if (map.isStyleLoaded()) clear();
+      setWarningState("idle");
+      return undefined;
+    }
+    const load = () => {
+      fetchAllWarningLevels()
+        .then((areas) => {
+          if (!alive) return;
+          setWarningState("ok");
+          const apply = () => {
+            clear();
+            map.addSource("warning-areas", {
+              type: "geojson",
+              attribution: "気象庁",
+              data: {
+                type: "FeatureCollection",
+                features: areas.map((area) => ({
+                  type: "Feature",
+                  properties: { level: area.level, name: settings.locale === "ja" ? area.nameJa : area.nameEn },
+                  geometry: { type: "Point", coordinates: [area.longitude, area.latitude] },
+                })),
+              },
+            });
+            map.addLayer({
+              id: "warning-areas", type: "circle", source: "warning-areas",
+              paint: {
+                "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 14, 7, 34, 10, 60],
+                "circle-color": ["match", ["get", "level"], 3, "#7c3aed", 2, "#dc2626", "#d97706"],
+                "circle-opacity": 0.35,
+                "circle-stroke-color": ["match", ["get", "level"], 3, "#7c3aed", 2, "#dc2626", "#d97706"],
+                "circle-stroke-width": 1.5,
+              },
+            });
+          };
+          if (map.isStyleLoaded()) apply();
+          else map.once("load", apply);
+        })
+        .catch(() => { if (alive) setWarningState("failed"); });
+    };
+    load();
+    const timer = setInterval(load, 5 * 60 * 1000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [warningOn, settings.locale]);
+
+  // 降水短時間予報
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return undefined;
+    let alive = true;
+    const clear = () => removeLayerAndSource(map, "short-forecast", "short-forecast");
+    if (!shortOn) {
+      if (map.isStyleLoaded()) clear();
+      setShortState("idle");
+      return undefined;
+    }
+    fetchShortForecastFrames()
+      .then((frames) => {
+        if (!alive) return;
+        setShortFrames(frames);
+        setShortIndex(0);
+        setShortState(frames.length ? "ok" : "failed");
+      })
+      .catch(() => { if (alive) setShortState("failed"); });
+    return () => { alive = false; };
+  }, [shortOn]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !shortOn) return undefined;
+    const frame = shortFrames[shortIndex];
+    if (!frame) return undefined;
+    const apply = () => {
+      removeLayerAndSource(map, "short-forecast", "short-forecast");
+      map.addSource("short-forecast", {
+        type: "raster", tiles: [frame.url], tileSize: 128, maxzoom: 10,
+        bounds: RADAR_BOUNDS, attribution: "気象庁",
+      });
+      map.addLayer({
+        id: "short-forecast", type: "raster", source: "short-forecast",
+        paint: { "raster-opacity": 0.72, "raster-fade-duration": 0, "raster-resampling": "nearest" },
+      });
+    };
+    if (map.isStyleLoaded()) apply();
+    else map.once("load", apply);
+    return undefined;
+  }, [shortOn, shortFrames, shortIndex]);
+
+  // 全球レーダー（RainViewer）
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return undefined;
+    let alive = true;
+    const clear = () => removeLayerAndSource(map, "global-radar", "global-radar");
+    if (!globalOn) {
+      if (map.isStyleLoaded()) clear();
+      setGlobalState("idle");
+      return undefined;
+    }
+    const load = () => {
+      fetchGlobalRadar()
+        .then(({ url }) => {
+          if (!alive) return;
+          setGlobalState("ok");
+          const apply = () => {
+            clear();
+            map.addSource("global-radar", {
+              type: "raster", tiles: [url], tileSize: 256, maxzoom: 7,
+              attribution: "RainViewer",
+            });
+            map.addLayer({
+              id: "global-radar", type: "raster", source: "global-radar",
+              paint: { "raster-opacity": 0.72, "raster-fade-duration": 0 },
+            });
+          };
+          if (map.isStyleLoaded()) apply();
+          else map.once("load", apply);
+        })
+        .catch(() => { if (alive) setGlobalState("failed"); });
+    };
+    load();
+    const timer = setInterval(load, 10 * 60 * 1000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [globalOn]);
+
   const frame = frameIndex != null ? frames[frameIndex] : null;
 
   return (
@@ -757,12 +928,39 @@ export default function MapTab({ t, settings, locationActions }) {
       <div
         className="map-panel"
         style={{
+          maxHeight: sheetHeight ? `${sheetHeight}px` : "62dvh",
           background: surface.background,
           backdropFilter: surface.backdropFilter,
           WebkitBackdropFilter: surface.backdropFilter,
           boxShadow: `inset 0 0 0 0.75px ${tokens.rimLight}, inset 0 1px 0 ${tokens.rimHighlight}`,
         }}
       >
+        <div
+          className="map-sheet-handle"
+          role="separator"
+          aria-label="sheet"
+          onPointerDown={(event) => {
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+            sheetDragRef.current = { startY: event.clientY, startHeight: sheetHeight ?? event.currentTarget.parentElement.getBoundingClientRect().height };
+          }}
+          onPointerMove={(event) => {
+            if (!sheetDragRef.current) return;
+            const next = sheetDragRef.current.startHeight + (sheetDragRef.current.startY - event.clientY);
+            setSheetHeight(Math.max(120, Math.min(window.innerHeight * 0.85, next)));
+          }}
+          onPointerUp={() => {
+            if (!sheetDragRef.current) return;
+            sheetDragRef.current = null;
+            setSheetHeight((prev) => {
+              if (prev == null) return prev;
+              const snaps = [150, window.innerHeight * 0.45, window.innerHeight * 0.8];
+              return snaps.reduce((best, snap) => (Math.abs(snap - prev) < Math.abs(best - prev) ? snap : best), snaps[0]);
+            });
+          }}
+          onPointerCancel={() => { sheetDragRef.current = null; }}
+        >
+          <span />
+        </div>
         <div className="map-panel-head">
           <strong>{t.map.radar}</strong>
           <span style={{ color: tokens.textSecondary }}>
@@ -798,6 +996,9 @@ export default function MapTab({ t, settings, locationActions }) {
             ["typhoon", t.map.typhoon, typhoonOn, setTyphoonOn],
             ["amedas", t.map.amedas, amedasOn, setAmedasOn],
             ["himawari", t.map.himawari, himawariOn, setHimawariOn],
+            ["warning", t.map.warningFill, warningOn, setWarningOn],
+            ["short", t.map.shortForecast, shortOn, setShortOn],
+            ["global", t.map.globalRadar, globalOn, setGlobalOn],
           ].map(([key, label, on, setOn]) => (
             <button
               key={key}
@@ -864,7 +1065,7 @@ export default function MapTab({ t, settings, locationActions }) {
             </button>
           ))}
         </div>
-        {(riskOn || typhoonOn || amedasOn || himawariOn) && (
+        {(riskOn || typhoonOn || amedasOn || himawariOn || warningOn || shortOn || globalOn) && (
           <div className="map-legend" style={{ color: tokens.textSecondary }}>
             {riskOn && (
               <div>
@@ -888,6 +1089,25 @@ export default function MapTab({ t, settings, locationActions }) {
                   : himawariTime
                     ? `${frameTimeLabel({ validtime: himawariTime }, settings.locale)} · ${t.map.himawariLegend[himawariType]}`
                     : t.weather.loading}
+              </div>
+            )}
+            {warningOn && (
+              <div>{t.map.warningFill}: {warningState === "failed" ? t.map.layerUnconfirmed : t.map.warningFillLegend}</div>
+            )}
+            {shortOn && (
+              <div>
+                {t.map.shortForecast}: {shortState === "failed" ? t.map.layerUnconfirmed
+                  : shortFrames[shortIndex] ? `${frameTimeLabel(shortFrames[shortIndex], settings.locale)} · ${t.map.shortForecastLegend}` : t.weather.loading}
+                {shortFrames.length > 1 && (
+                  <input type="range" min={0} max={shortFrames.length - 1} step={1} value={shortIndex}
+                    onChange={(event) => setShortIndex(Number(event.target.value))} aria-label={t.map.shortForecast} />
+                )}
+              </div>
+            )}
+            {globalOn && (
+              <div>
+                {t.map.globalRadar}: {globalState === "failed" ? t.map.layerUnconfirmed : t.map.globalRadarLegend}{" "}
+                <a href="https://www.rainviewer.com/" target="_blank" rel="noreferrer">RainViewer</a>
               </div>
             )}
             {amedasOn && (

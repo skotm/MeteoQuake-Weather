@@ -35,6 +35,20 @@ export const settings = {
     load: () => read("mqw.seaColor", null, (v) => v === null || (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v))),
     save: (v) => write("mqw.seaColor", v),
   },
+  tempUnit: {
+    load: () => read("mqw.tempUnit", "c", (v) => v === "c" || v === "f"),
+    save: (v) => write("mqw.tempUnit", v),
+  },
+  windUnit: {
+    load: () => read("mqw.windUnit", "ms", (v) => ["ms", "kmh", "mph"].includes(v)),
+    save: (v) => write("mqw.windUnit", v),
+  },
+  tabOrder: {
+    load: () => read("mqw.tabOrder", null, (v) =>
+      Array.isArray(v) && v.length === 4 &&
+      ["home", "models", "map", "settings"].every((id) => v.includes(id))),
+    save: (v) => write("mqw.tabOrder", v),
+  },
   panelOpacity: {
     load: () => read("mqw.panelOpacity", 0.82, (v) => typeof v === "number" && v >= 0.4 && v <= 1),
     save: (v) => write("mqw.panelOpacity", v),

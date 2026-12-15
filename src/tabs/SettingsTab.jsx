@@ -29,6 +29,9 @@ export default function SettingsTab({ t, settings }) {
     { id: "display", label: t.settings.categoryDisplay },
     { id: "map", label: t.settings.categoryMap },
     { id: "language", label: t.settings.categoryLanguage },
+    { id: "units", label: t.settings.categoryUnits },
+    { id: "customize", label: t.settings.categoryCustomize },
+    { id: "terms", label: t.settings.categoryTerms },
   ];
 
   if (!category) {
@@ -150,6 +153,45 @@ export default function SettingsTab({ t, settings }) {
                 {t.settings.seaColorReset}
               </button>
             </div>
+          </div>
+        )}
+        {category === "units" && (
+          <>
+            <div className="setting-row">
+              <span>{t.settings.tempUnit}</span>
+              <Segmented tokens={tokens} value={settings.tempUnit} onChange={settings.setTempUnit}
+                options={[{ value: "c", label: "°C" }, { value: "f", label: "°F" }]} />
+            </div>
+            <div className="setting-row">
+              <span>{t.settings.windUnit}</span>
+              <Segmented tokens={tokens} value={settings.windUnit} onChange={settings.setWindUnit}
+                options={[{ value: "ms", label: "m/s" }, { value: "kmh", label: "km/h" }, { value: "mph", label: "mph" }]} />
+            </div>
+          </>
+        )}
+        {category === "customize" && (
+          <>
+            <div className="setting-row"><span>{t.settings.tabOrder}</span></div>
+            {settings.tabOrder.map((id, index) => (
+              <div key={id} className="tab-order-row">
+                <span>{t.tabs[id]}</span>
+                <button type="button" className="settings-reset" disabled={index === 0}
+                  style={{ color: tokens.text, background: tokens.cardBg, borderColor: tokens.cardBorder }}
+                  onClick={() => { const next=[...settings.tabOrder]; [next[index-1],next[index]]=[next[index],next[index-1]]; settings.setTabOrder(next); }}>
+                  {t.settings.moveUp}
+                </button>
+                <button type="button" className="settings-reset" disabled={index === settings.tabOrder.length - 1}
+                  style={{ color: tokens.text, background: tokens.cardBg, borderColor: tokens.cardBorder }}
+                  onClick={() => { const next=[...settings.tabOrder]; [next[index+1],next[index]]=[next[index],next[index+1]]; settings.setTabOrder(next); }}>
+                  {t.settings.moveDown}
+                </button>
+              </div>
+            ))}
+          </>
+        )}
+        {category === "terms" && (
+          <div className="terms-body">
+            {t.settings.termsBody.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
           </div>
         )}
         {category === "language" && (

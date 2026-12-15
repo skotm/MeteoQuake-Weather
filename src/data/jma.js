@@ -40,7 +40,7 @@ export const WARNING_CODES = {
 
 // 都道府県（北海道・鹿児島・沖縄は管区が複数）→ 気象台コードと代表座標。
 // 地点の admin1（都道府県名）が合えばそれを、無ければ最寄りの代表座標で選ぶ。
-const OFFICES = [
+export const OFFICES = [
   ["北海道", "Hokkaido", "011000", 45.4, 141.9], ["北海道", "Hokkaido", "012000", 43.9, 142.4],
   ["北海道", "Hokkaido", "013000", 44.0, 143.9], ["北海道", "Hokkaido", "014100", 43.2, 144.9],
   ["北海道", "Hokkaido", "014300", 42.9, 143.2], ["北海道", "Hokkaido", "015000", 42.4, 141.4],
@@ -181,4 +181,27 @@ export async function fetchNearestAmedas(location, { signal } = {}) {
   }
   const nearest = nearestStation(amedasCache.stations, location);
   return nearest ? { ...nearest, time: amedasCache.time, fetchedAt: amedasCache.fetchedAt } : null;
+}
+
+// 地図の警報表示用: 全気象台の最大レベルを代表座標つきで返す。
+// 都道府県ポリゴンには属性が無いため、面塗りの代わりに代表点の円で示す。
+export async function fetchAllWarningLevels({ signal } = {}) {
+  const results = await Promise.all(OFFICES.map(async ([nameJa, nameEn, code, lat, lon]) => {
+    try {
+      const response = await fetch(`https://www.jma.go.jp/bosai/warning/data/warning/${code}.json`, { signal });
+      if (!response.ok) return null;
+      const { warnings } = normalizeWarnings(await response.json());
+      const level = warnings.reduce((max, w) => Math.max(max, w.level), 0);
+      return level > 0 ? { nameJa, nameEn, code, latitude: lat, longitude: lon, level } : null;
+    } catch {
+      return null;
+    }
+  }));
+  const found = results.filter(Boolean);
+  if (found.length === 0) {
+    // 全滅と「発表なし」を区別するため、1件も取れなければ例外にする
+    const probe = await fetch(`https://www.jma.go.jp/bosai/warning/data/warning/${OFFICES[0][2]}.json`, { signal });
+    if (!probe.ok) throw new Error(`warning ${probe.status}`);
+  }
+  return found;
 }

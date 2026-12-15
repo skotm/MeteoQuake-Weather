@@ -1,6 +1,7 @@
 import { useContext, useEffect, useMemo, useState } from "react";
 import { ThemeContext } from "../ui/theme.js";
 import { Glass } from "../ui/glass.jsx";
+import { convertTemp, convertWind, tempUnitLabel, windUnitLabel } from "../data/units.js";
 import { MODELS, MODEL_VARIABLES, agreementScore, fetchModelComparison } from "../data/models.js";
 
 const STORAGE_KEY = "mqw.models.selected";
@@ -104,6 +105,11 @@ export default function ModelsTab({ t, settings, locationActions }) {
     [data, variable],
   );
   const variableMeta = MODEL_VARIABLES.find((item) => item.id === variable);
+  const convert = (v) => variable === "temperature_2m" ? convertTemp(v, settings.tempUnit)
+    : variable === "wind_speed_10m" ? convertWind(v, settings.windUnit) : v;
+  const unitLabel = variable === "temperature_2m" ? tempUnitLabel(settings.tempUnit)
+    : variable === "wind_speed_10m" ? windUnitLabel(settings.windUnit) : variableMeta.unit;
+  const chartData = data ? { ...data, series: data.series.map((item) => ({ ...item, values: item.values.map(convert) })) } : null;
 
   if (!location) {
     return (
@@ -130,7 +136,7 @@ export default function ModelsTab({ t, settings, locationActions }) {
           <div>
             <div className="weather-place">{location.name}</div>
             <div className="weather-label" style={{ color: tokens.textSecondary }}>
-              {variableMeta[locale]} ({variableMeta.unit})
+              {variableMeta[locale]} ({unitLabel})
             </div>
           </div>
           {agreement != null && (
@@ -156,7 +162,7 @@ export default function ModelsTab({ t, settings, locationActions }) {
         {failed && !data ? (
           <p style={{ color: tokens.textSecondary }}>{t.models.unconfirmed}</p>
         ) : data ? (
-          <Chart times={data.times} series={data.series} tokens={tokens} />
+          <Chart times={chartData.times} series={chartData.series} tokens={tokens} />
         ) : (
           <p style={{ color: tokens.textSecondary }}>{t.weather.loading}</p>
         )}

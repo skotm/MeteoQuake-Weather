@@ -23,7 +23,7 @@ button { font: inherit; }
 .tab-page h2 { font-size: 16px; margin: 0 0 12px; }
 .tab-page p { margin: 0 0 12px; line-height: 1.6; }
 
-.panel { padding: 18px; opacity: 1; }
+.panel { padding: 18px; opacity: var(--mqw-panel-opacity, 1); }
 .panel > * { position: relative; z-index: 1; }
 
 .tab-bar {
@@ -298,3 +298,13 @@ button { font: inherit; }
 
 .warning-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .warning-chip { color: #fff; border-radius: 999px; padding: 4px 12px; font-size: 14px; font-weight: 600; }
+
+.attribution-footer { text-align: center; font-size: 11px; margin: 18px 0 0; line-height: 1.6; }
+.attribution-footer a { color: inherit; }
+.map-sheet-handle { display: flex; justify-content: center; padding: 2px 0 8px; cursor: grab; touch-action: none; }
+.map-sheet-handle span { width: 44px; height: 5px; border-radius: 999px; background: rgba(128,140,155,0.55); }
+.map-panel { overflow-y: auto; scrollbar-width: none; }
+.map-panel::-webkit-scrollbar { display: none; }
+.terms-body p { font-size: 14px; }
+.tab-order-row { display: flex; align-items: center; gap: 8px; padding: 10px 4px; }
+.tab-order-row span { flex: 1; }
