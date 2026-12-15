@@ -548,6 +548,7 @@ button { font: inherit; }
   margin-bottom: 6px;
 }
 .models-hero .agreement strong { font-size: 56px; }
+.model-range { width: fit-content; margin-top: 8px; }
 .models-cursor-time {
   display: flex;
   justify-content: space-between;
@@ -559,7 +560,7 @@ button { font: inherit; }
 .model-legend-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   appearance: none;
   background: transparent;
   border: 0;
@@ -569,9 +570,9 @@ button { font: inherit; }
   text-align: left;
 }
 .model-legend-row:not(.is-on) { opacity: 0.5; }
-.model-legend-name { font-weight: 700; min-width: 52px; }
-.model-legend-detail { flex: 1; font-size: 12px; }
-.model-legend-value { font-variant-numeric: tabular-nums; font-weight: 600; }
+.model-legend-name { font-weight: 700; min-width: 42px; }
+.model-legend-detail { flex: 1; font-size: 11px; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.model-legend-value { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
 .models-map-head {
   display: flex;
   align-items: center;

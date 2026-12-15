@@ -103,6 +103,8 @@ export default {
     rawNote: "数値モデルの生出力です。台風の中心気圧などは大きく外れることがあります。",
     unconfirmed: "モデルデータを取得できませんでした（未確認）",
     next48h: "今後48時間",
+    rangeLabel: "表示期間",
+    dayUnit: "日",
     meanBand: "太線=平均、帯=最小〜最大、点=出力時刻",
     tableTitle: "カーソル時刻の比較表",
     tableModel: "モデル",

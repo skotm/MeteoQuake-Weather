@@ -103,6 +103,8 @@ export default {
     rawNote: "Raw numerical model output. Values such as typhoon central pressure can be far off.",
     unconfirmed: "Could not fetch model data (unconfirmed)",
     next48h: "Next 48 hours",
+    rangeLabel: "Range",
+    dayUnit: "d",
     meanBand: "Bold = mean, band = min–max, dots = output times",
     tableTitle: "Comparison at cursor time",
     tableModel: "Model",

@@ -23,19 +23,37 @@ import {
 import { COASTLINE_RINGS } from "../data/coastline.js";
 
 const STORAGE_KEY = "mqw.models.selected";
-const CHART_HOURS = 96;
+const RANGE_KEY = "mqw.models.rangeDays";
+const RANGE_DAYS = [3, 7, 14];
 
 function loadSelected() {
+  const all = MODELS.map((model) => model.id);
   try {
     const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
-    if (Array.isArray(raw) && raw.length > 0) {
-      const valid = raw.filter((id) => MODELS.some((model) => model.id === id));
-      if (valid.length > 0) return valid;
+    // 旧形式（配列）: 保存後に追加されたモデルは既定でオンにする。
+    // 新形式: { selected, known }。known に無いモデルだけ既定オン。
+    const selected = Array.isArray(raw) ? raw : raw?.selected;
+    const known = Array.isArray(raw) ? raw : raw?.known;
+    if (Array.isArray(selected) && selected.length > 0) {
+      const valid = selected.filter((id) => all.includes(id));
+      const added = all.filter((id) => !(known ?? []).includes(id));
+      const merged = [...new Set([...valid, ...added])];
+      if (merged.length > 0) return merged;
     }
   } catch {
     // 既定値へ
   }
-  return MODELS.map((model) => model.id);
+  return all;
+}
+
+function loadRangeDays() {
+  try {
+    const value = Number(localStorage.getItem(RANGE_KEY));
+    if (RANGE_DAYS.includes(value)) return value;
+  } catch {
+    // 既定値へ
+  }
+  return 7;
 }
 
 function formatTime(iso) {
@@ -44,11 +62,11 @@ function formatTime(iso) {
 }
 
 // 平均線＋ばらつき帯を主役に、個別モデルは細く半透明で重ねる。
-function Chart({ times, series, cursor, onCursor, tokens, variable }) {
+function Chart({ times, series, cursor, onCursor, tokens, variable, rangeDays }) {
   const width = 720;
-  const height = 300;
-  const pad = { left: 42, right: 10, top: 12, bottom: 26 };
-  const hours = Math.min(CHART_HOURS, times.length);
+  const height = 450;
+  const pad = { left: 50, right: 12, top: 14, bottom: 32 };
+  const hours = Math.min(rangeDays * 24 + 1, times.length);
   const stats = useMemo(() => seriesStats(series), [series]);
   const values = series.flatMap((item) => item.values.slice(0, hours)).filter((v) => v != null);
   if (values.length === 0) return null;
@@ -95,8 +113,9 @@ function Chart({ times, series, cursor, onCursor, tokens, variable }) {
   ].join(" ");
   const ticks = variable === "wind_direction_10m"
     ? [0, 90, 180, 270, 360]
-    : [min + span * 0.06, (min + max) / 2, max - span * 0.06];
+    : Array.from({ length: 5 }, (_, i) => min + ((max - min) * i) / 4);
 
+  const xStep = rangeDays <= 3 ? 12 : rangeDays <= 7 ? 24 : 48;
   const pick = (event) => {
     const rect = event.currentTarget.getBoundingClientRect();
     const ratio = (event.clientX - rect.left) / rect.width;
@@ -121,7 +140,7 @@ function Chart({ times, series, cursor, onCursor, tokens, variable }) {
       {ticks.map((tick) => (
         <g key={tick}>
           <line x1={pad.left} x2={width - pad.right} y1={y(tick)} y2={y(tick)} stroke={tokens.divider} />
-          <text x={pad.left - 6} y={y(tick) + 4} textAnchor="end" fontSize="11" fill={tokens.textSecondary}>
+          <text x={pad.left - 7} y={y(tick) + 4.5} textAnchor="end" fontSize="13" fill={tokens.textSecondary}>
             {tick.toFixed(0)}
           </text>
         </g>
@@ -145,9 +164,9 @@ function Chart({ times, series, cursor, onCursor, tokens, variable }) {
                 opacity="0.85"
               />
             ))}
-            {item.values.slice(0, hours).map((value, i) =>
+            {(step > 1 || rangeDays <= 3) && item.values.slice(0, hours).map((value, i) =>
               value != null && i % step === 0 ? (
-                <circle key={i} cx={x(i)} cy={y(value)} r="2.2" fill={model?.color} />
+                <circle key={i} cx={x(i)} cy={y(value)} r={rangeDays >= 14 ? 1.7 : 2.2} fill={model?.color} />
               ) : null,
             )}
           </g>
@@ -176,9 +195,19 @@ function Chart({ times, series, cursor, onCursor, tokens, variable }) {
           })}
         </g>
       )}
-      {[0, 24, 48, 72].filter((i) => i < hours).map((i) => (
-        <text key={i} x={x(i)} y={height - 6} textAnchor="middle" fontSize="11" fill={tokens.textSecondary}>
-          {formatTime(times[i])}
+      {Array.from(
+        { length: Math.floor((hours - 1) / xStep) + 1 },
+        (_, k) => k * xStep,
+      ).map((i) => (
+        <text
+          key={i}
+          x={x(i)}
+          y={height - 8}
+          textAnchor={i === 0 ? "start" : i >= hours - 1 ? "end" : "middle"}
+          fontSize="13"
+          fill={tokens.textSecondary}
+        >
+          {rangeDays <= 3 ? formatTime(times[i]) : formatTime(times[i]).slice(0, 5)}
         </text>
       ))}
     </svg>
@@ -527,6 +556,7 @@ export default function ModelsTab({ t, settings, locationActions }) {
     locationActions.locations[0] ??
     null;
   const [selected, setSelected] = useState(loadSelected);
+  const [rangeDays, setRangeDays] = useState(loadRangeDays);
   const [variable, setVariable] = useState("pressure_msl");
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
@@ -534,11 +564,24 @@ export default function ModelsTab({ t, settings, locationActions }) {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(selected));
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ selected, known: MODELS.map((model) => model.id) }),
+      );
     } catch {
       // 保存できなくても動かす
     }
   }, [selected]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(RANGE_KEY, String(rangeDays));
+    } catch {
+      // 保存できなくても動かす
+    }
+    // 期間を縮めたらカーソルを表示範囲内に戻す。
+    setCursor((prev) => Math.min(prev, rangeDays * 24));
+  }, [rangeDays]);
 
   useEffect(() => {
     if (!location || selected.length === 0) return undefined;
@@ -655,6 +698,25 @@ export default function ModelsTab({ t, settings, locationActions }) {
               {cursorTimeLabel}
               <span>{t.models.meanBand}</span>
             </div>
+            <div
+              className="segmented model-range"
+              style={{ background: tokens.cardBg, borderColor: tokens.cardBorder }}
+              role="group"
+              aria-label={t.models.rangeLabel}
+            >
+              {RANGE_DAYS.map((days) => (
+                <button
+                  key={days}
+                  type="button"
+                  className={days === rangeDays ? "is-active" : ""}
+                  style={{ color: days === rangeDays ? tokens.text : tokens.textSecondary }}
+                  onClick={() => setRangeDays(days)}
+                  aria-pressed={days === rangeDays}
+                >
+                  {days}{t.models.dayUnit}
+                </button>
+              ))}
+            </div>
             <Chart
               times={chartData.times}
               series={chartData.series}
@@ -662,6 +724,7 @@ export default function ModelsTab({ t, settings, locationActions }) {
               onCursor={setCursor}
               tokens={tokens}
               variable={variable}
+              rangeDays={rangeDays}
             />
           </>
         ) : (
@@ -684,7 +747,7 @@ export default function ModelsTab({ t, settings, locationActions }) {
                 <span className="model-dot" style={{ background: model.color }} />
                 <span className="model-legend-name">{model.label}</span>
                 <span className="model-legend-detail" style={{ color: tokens.textSecondary }}>
-                  {model.org} · {locale === "ja" ? model.detailJa : model.detailEn}
+                  {model.org}・{locale === "ja" ? model.detailJa : model.detailEn}
                 </span>
                 <span className="model-legend-value">
                   {on && value != null ? `${value.toFixed(variableMeta.decimals)} ${unitLabel}` : "—"}

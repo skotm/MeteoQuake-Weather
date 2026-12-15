@@ -15,6 +15,7 @@ import {
   valueRange,
   MODELS,
   MODEL_VARIABLES,
+  MODELS_FORECAST_DAYS,
 } from "../src/data/models.js";
 
 test("モデル系列を正規化できる", () => {
@@ -106,4 +107,12 @@ test("モデル間の幅（風向は円上）", () => {
   // 風向の一致度は0/360を跨いでも高くなる
   const score = agreementScore([{ values: [359] }, { values: [1] }], "wind_direction_10m");
   assert.ok(score > 95);
+});
+
+test("取得は16日で、凡例に予報期間が入る", () => {
+  assert.equal(MODELS_FORECAST_DAYS, 16);
+  for (const model of MODELS) {
+    assert.match(model.detailJa, /\d+日$/);
+    assert.ok(model.detailJa.length <= 16, model.detailJa);
+  }
 });

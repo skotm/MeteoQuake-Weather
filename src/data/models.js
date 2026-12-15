@@ -1,14 +1,14 @@
 // 複数モデル比較（Open-Meteo の models 指定）。
 // 生モデル出力の可視化であり、公式予報ではない。
 export const MODELS = [
-  { id: "ecmwf_ifs025", label: "IFS", org: "ECMWF", detailJa: "約25km・3時間出力", detailEn: "~25 km, 3-hourly", color: "#38bdf8", stepHours: 3 },
-  { id: "ecmwf_aifs025_single", label: "AIFS", org: "ECMWF", detailJa: "AIモデル・約25km・6時間出力", detailEn: "AI model, ~25 km, 6-hourly", color: "#818cf8", stepHours: 6, ai: true },
-  { id: "gfs_seamless", label: "GFS", org: "NOAA", detailJa: "約25km・1時間出力", detailEn: "~25 km, hourly", color: "#a78bfa", stepHours: 1 },
-  { id: "ncep_aigfs025", label: "AIGFS", org: "NOAA", detailJa: "AIモデル・約25km・6時間出力", detailEn: "AI model, ~25 km, 6-hourly", color: "#e879f9", stepHours: 6, ai: true },
-  { id: "jma_gsm", label: "GSM", org: "JMA", detailJa: "約55km・6時間出力", detailEn: "~55 km, 6-hourly", color: "#fb923c", stepHours: 6 },
-  { id: "jma_msm", label: "MSM", org: "JMA", detailJa: "約5km・1時間出力・4日", detailEn: "~5 km, hourly, 4 days", color: "#f472b6", stepHours: 1 },
-  { id: "icon_seamless", label: "ICON", org: "DWD", detailJa: "約11km・1時間出力", detailEn: "~11 km, hourly", color: "#34d399", stepHours: 1 },
-  { id: "ukmo_seamless", label: "UKMO", org: "Met Office", detailJa: "約10km・1時間出力", detailEn: "~10 km, hourly", color: "#f87171", stepHours: 1 },
+  { id: "ecmwf_ifs025", label: "IFS", org: "ECMWF", detailJa: "25km・3h・15日", detailEn: "25km · 3h · 15d", color: "#38bdf8", stepHours: 3 },
+  { id: "ecmwf_aifs025_single", label: "AIFS", org: "ECMWF", detailJa: "AI・25km・6h・15日", detailEn: "AI · 25km · 6h · 15d", color: "#818cf8", stepHours: 6, ai: true },
+  { id: "gfs_seamless", label: "GFS", org: "NOAA", detailJa: "25km・1h・16日", detailEn: "25km · 1h · 16d", color: "#a78bfa", stepHours: 1 },
+  { id: "ncep_aigfs025", label: "AIGFS", org: "NOAA", detailJa: "AI・25km・6h・16日", detailEn: "AI · 25km · 6h · 16d", color: "#e879f9", stepHours: 6, ai: true },
+  { id: "jma_gsm", label: "GSM", org: "JMA", detailJa: "55km・6h・11日", detailEn: "55km · 6h · 11d", color: "#fb923c", stepHours: 6 },
+  { id: "jma_msm", label: "MSM", org: "JMA", detailJa: "5km・1h・4日", detailEn: "5km · 1h · 4d", color: "#f472b6", stepHours: 1 },
+  { id: "icon_seamless", label: "ICON", org: "DWD", detailJa: "11km・1h・7日", detailEn: "11km · 1h · 7d", color: "#34d399", stepHours: 1 },
+  { id: "ukmo_seamless", label: "UKMO", org: "Met Office", detailJa: "10km・1h・7日", detailEn: "10km · 1h · 7d", color: "#f87171", stepHours: 1 },
 ];
 
 export const MODEL_VARIABLES = [
@@ -23,6 +23,8 @@ export const MODEL_VARIABLES = [
 
 // 比較表の基準モデル（差の併記に使う）。
 export const BASELINE_MODEL_ID = "ecmwf_ifs025";
+// 地点比較の取得日数（Open-Meteo の上限）。モデルごとに実期間は異なる。
+export const MODELS_FORECAST_DAYS = 16;
 
 const cache = new Map();
 export const MODELS_TTL_MS = 60 * 60 * 1000;
@@ -82,7 +84,7 @@ export function agreementScore(series, variable, fromIndex = 0, hours = 48) {
 }
 
 // 全変数を1リクエストで取る（比較表が全変数を同時に必要とするため）。
-// 消費目安: max(1, 変数7×モデル数/10) 回分。8モデルで約5.6回分。
+// 消費目安: max(1, (変数7×モデル数/10) × max(1, 日数16/14)) 回分。8モデルで約6.4回分。
 export function normalizeModelDetail(data, modelIds, variables = MODEL_VARIABLES.map((v) => v.id)) {
   const times = data.hourly?.time ?? [];
   const byModel = {};
@@ -128,7 +130,7 @@ export async function fetchModelComparison(location, modelIds, _variable, { sign
   url.searchParams.set("hourly", MODEL_VARIABLES.map((v) => v.id).join(","));
   url.searchParams.set("models", modelIds.join(","));
   url.searchParams.set("timezone", "auto");
-  url.searchParams.set("forecast_days", "8");
+  url.searchParams.set("forecast_days", String(MODELS_FORECAST_DAYS));
   url.searchParams.set("wind_speed_unit", "ms");
   try {
     const response = await fetch(url, { signal });
