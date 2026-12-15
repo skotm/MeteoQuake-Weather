@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { useContext, useState } from "react";
 import { ThemeContext } from "../ui/theme.js";
 import { Glass } from "../ui/glass.jsx";
 import { ACCENT_PRESETS } from "../ui/accent.js";
@@ -22,81 +22,150 @@ function Segmented({ value, options, onChange, tokens }) {
 }
 
 export default function SettingsTab({ t, settings }) {
-  const { tokens, modePref, setModePref } = useContext(ThemeContext);
+  const { tokens, mode, modePref, setModePref } = useContext(ThemeContext);
+  const [category, setCategory] = useState(null);
+
+  const categories = [
+    { id: "display", label: t.settings.categoryDisplay },
+    { id: "map", label: t.settings.categoryMap },
+    { id: "language", label: t.settings.categoryLanguage },
+  ];
+
+  if (!category) {
+    return (
+      <section className="tab-page">
+        <h1>{t.tabs.settings}</h1>
+        <Glass className="panel" radius={20}>
+          {categories.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className="setting-category"
+              style={{ color: tokens.text }}
+              onClick={() => setCategory(item.id)}
+            >
+              <span>{item.label}</span>
+              <span aria-hidden="true" style={{ color: tokens.textSecondary }}>›</span>
+            </button>
+          ))}
+        </Glass>
+      </section>
+    );
+  }
+
+  const title = categories.find((item) => item.id === category)?.label ?? t.tabs.settings;
 
   return (
     <section className="tab-page">
-      <h1>{t.tabs.settings}</h1>
+      <div className="settings-header">
+        <button
+          type="button"
+          className="settings-back"
+          style={{ color: tokens.text, background: tokens.cardBg, borderColor: tokens.cardBorder }}
+          onClick={() => setCategory(null)}
+        >
+          ‹ {t.settings.back}
+        </button>
+        <h1>{title}</h1>
+      </div>
       <Glass className="panel" radius={20}>
-        <div className="setting-row">
-          <span>{t.settings.theme}</span>
-          <Segmented
-            tokens={tokens}
-            value={modePref}
-            onChange={setModePref}
-            options={[
-              { value: "system", label: t.settings.themeSystem },
-              { value: "light", label: t.settings.themeLight },
-              { value: "dark", label: t.settings.themeDark },
-            ]}
-          />
-        </div>
-        <div className="setting-row">
-          <span>{t.settings.language}</span>
-          <Segmented
-            tokens={tokens}
-            value={settings.locale}
-            onChange={settings.setLocale}
-            options={[
-              { value: "ja", label: "日本語" },
-              { value: "en", label: "English" },
-            ]}
-          />
-        </div>
-        <div className="setting-row">
-          <span>{t.settings.accent}</span>
-          <div className="accent-row">
-            {ACCENT_PRESETS.map((color) => (
-              <button
-                key={color}
-                type="button"
-                aria-label={color}
-                className={settings.accent === color ? "accent-dot is-active" : "accent-dot"}
-                style={{ background: color }}
-                onClick={() => settings.setAccent(color)}
+        {category === "display" && (
+          <>
+            <div className="setting-row">
+              <span>{t.settings.theme}</span>
+              <Segmented
+                tokens={tokens}
+                value={modePref}
+                onChange={setModePref}
+                options={[
+                  { value: "system", label: t.settings.themeSystem },
+                  { value: "light", label: t.settings.themeLight },
+                  { value: "dark", label: t.settings.themeDark },
+                ]}
               />
-            ))}
-            <input
-              type="color"
-              value={settings.accent}
-              onChange={(event) => settings.setAccent(event.target.value)}
-              aria-label={t.settings.accent}
+            </div>
+            <div className="setting-row">
+              <span>{t.settings.accent}</span>
+              <div className="accent-row">
+                {ACCENT_PRESETS.map((color) => (
+                  <button
+                    key={color}
+                    type="button"
+                    aria-label={color}
+                    className={settings.accent === color ? "accent-dot is-active" : "accent-dot"}
+                    style={{ background: color }}
+                    onClick={() => settings.setAccent(color)}
+                  />
+                ))}
+                <input
+                  type="color"
+                  value={settings.accent}
+                  onChange={(event) => settings.setAccent(event.target.value)}
+                  aria-label={t.settings.accent}
+                />
+              </div>
+            </div>
+            <div className="setting-row">
+              <span>{t.settings.glassBlur}</span>
+              <Segmented
+                tokens={tokens}
+                value={settings.glassBlur ? "on" : "off"}
+                onChange={(value) => settings.setGlassBlur(value === "on")}
+                options={[
+                  { value: "on", label: t.settings.on },
+                  { value: "off", label: t.settings.off },
+                ]}
+              />
+            </div>
+            <div className="setting-row">
+              <span>{t.settings.panelOpacity}</span>
+              <input
+                type="range"
+                min="0.4"
+                max="1"
+                step="0.02"
+                value={settings.panelOpacity}
+                onChange={(event) => settings.setPanelOpacity(Number(event.target.value))}
+              />
+            </div>
+          </>
+        )}
+        {category === "map" && (
+          <div className="setting-row">
+            <span>{t.settings.seaColor}</span>
+            <div className="accent-row">
+              <input
+                type="color"
+                value={settings.seaColor ?? (mode === "dark" ? "#10141a" : "#e8edf1")}
+                onChange={(event) => settings.setSeaColor(event.target.value)}
+                aria-label={t.settings.seaColor}
+              />
+              <button
+                type="button"
+                className="settings-reset"
+                style={{ color: tokens.text, background: tokens.cardBg, borderColor: tokens.cardBorder }}
+                onClick={() => settings.setSeaColor(null)}
+                disabled={settings.seaColor == null}
+              >
+                {t.settings.seaColorReset}
+              </button>
+            </div>
+          </div>
+        )}
+        {category === "language" && (
+          <div className="setting-row">
+            <span>{t.settings.language}</span>
+            <Segmented
+              tokens={tokens}
+              value={settings.locale}
+              onChange={settings.setLocale}
+              options={[
+                { value: "ja", label: "日本語" },
+                { value: "en", label: "English" },
+              ]}
             />
           </div>
-        </div>
-        <div className="setting-row">
-          <span>{t.settings.glassBlur}</span>
-          <Segmented
-            tokens={tokens}
-            value={settings.glassBlur ? "on" : "off"}
-            onChange={(value) => settings.setGlassBlur(value === "on")}
-            options={[
-              { value: "on", label: t.settings.on },
-              { value: "off", label: t.settings.off },
-            ]}
-          />
-        </div>
-        <div className="setting-row">
-          <span>{t.settings.panelOpacity}</span>
-          <input
-            type="range"
-            min="0.4"
-            max="1"
-            step="0.02"
-            value={settings.panelOpacity}
-            onChange={(event) => settings.setPanelOpacity(Number(event.target.value))}
-          />
-        </div>
+        )}
       </Glass>
     </section>
   );

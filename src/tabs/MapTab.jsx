@@ -428,6 +428,7 @@ export default function MapTab({ t, settings, locationActions }) {
           {
             id: "world-line",
             type: "line",
+            maxzoom: 7,
             source: "world",
             "source-layer": "world-line",
             paint: { "line-color": "#c3ccd4", "line-width": ["interpolate", ["linear"], ["zoom"], 2, 0.5, 6, 0.9, 10, 1.2] },
@@ -475,7 +476,7 @@ export default function MapTab({ t, settings, locationActions }) {
     const apply = () => {
       if (!map.getLayer("sea")) return;
       const dark = mode === "dark";
-      map.setPaintProperty("sea", "background-color", dark ? "#10141a" : "#e8edf1");
+      map.setPaintProperty("sea", "background-color", settings?.seaColor ?? (dark ? "#10141a" : "#e8edf1"));
       map.setPaintProperty("world-fill", "fill-color", dark ? "#1d232a" : "#ffffff");
       map.setPaintProperty("pref-fill", "fill-color", dark ? "#1d232a" : "#ffffff");
       map.setPaintProperty("world-line", "line-color", "#ffffff");
@@ -483,7 +484,7 @@ export default function MapTab({ t, settings, locationActions }) {
     };
     if (map.isStyleLoaded()) apply();
     else map.once("load", apply);
-  }, [mode]);
+  }, [mode, settings?.seaColor]);
 
   useEffect(() => {
     const map = mapRef.current;

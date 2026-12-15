@@ -1,5 +1,4 @@
-// 設定保存の共通パターン。MeteoQuake の settingsStorage.js の方式
-// （キーごとに読み書き関数を持ち、壊れた値は既定値に戻す）を踏襲する。
+// 設定保存の共通パターン。キーごとに読み書き関数を持ち、壊れた値は既定値に戻す。
 function read(key, fallback, validate) {
   try {
     const raw = localStorage.getItem(key);
@@ -31,6 +30,10 @@ export const settings = {
   glassBlur: {
     load: () => read("mqw.glassBlur", true, (v) => typeof v === "boolean"),
     save: (v) => write("mqw.glassBlur", v),
+  },
+  seaColor: {
+    load: () => read("mqw.seaColor", null, (v) => v === null || (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v))),
+    save: (v) => write("mqw.seaColor", v),
   },
   panelOpacity: {
     load: () => read("mqw.panelOpacity", 0.82, (v) => typeof v === "number" && v >= 0.4 && v <= 1),

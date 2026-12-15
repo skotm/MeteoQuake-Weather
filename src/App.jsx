@@ -153,6 +153,7 @@ export default function App() {
 
   const [accent, setAccentState] = useState(() => settings.accent.load());
   const [panelOpacity, setPanelOpacityState] = useState(() => settings.panelOpacity.load());
+  const [seaColor, setSeaColorState] = useState(() => settings.seaColor.load());
   const palette = useMemo(() => accentPalette(accent, mode), [accent, mode]);
 
   const [locations, setLocations] = useState(loadLocations);
@@ -212,6 +213,11 @@ export default function App() {
     setGlassBlur: (next) => {
       setGlassBlurState(next);
       settings.glassBlur.save(next);
+    },
+    seaColor,
+    setSeaColor: (next) => {
+      setSeaColorState(next);
+      settings.seaColor.save(next);
     },
     panelOpacity,
     setPanelOpacity: (next) => {
