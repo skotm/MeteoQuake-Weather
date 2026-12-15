@@ -207,7 +207,7 @@ function smoothPath(points) {
   return d;
 }
 
-// 主役の「一日の帯」。0時〜24時の空の色・気温曲線・降水・日の出入りを1本に重ねる。
+// 主役の「一日の帯」。0時〜23時の空の色・気温曲線・降水・日の出入りを1本に重ねる。
 function DayBand({ t, locale, settings, weather }) {
   const hours = weather.todayHourly ?? [];
   const today = weather.daily?.[0] ?? null;
@@ -221,7 +221,7 @@ function DayBand({ t, locale, settings, weather }) {
   const bandBottom = 226;
   const plotLeft = 18;
   const plotWidth = W - plotLeft * 2;
-  const xOf = (hour) => plotLeft + (hour / 24) * plotWidth;
+  const xOf = (hour) => plotLeft + (hour / 23) * plotWidth;
   const nowInt = nowHour == null ? null : Math.min(23, Math.floor(nowHour));
   const selectedHour = selected ?? nowInt ?? 12;
   const entry =
@@ -264,7 +264,7 @@ function DayBand({ t, locale, settings, weather }) {
     const rect = bandRef.current?.getBoundingClientRect();
     if (!rect || rect.width === 0) return;
     const svgX = ((clientX - rect.left) / rect.width) * W;
-    setSelected(Math.min(23, Math.max(0, Math.round(((svgX - plotLeft) / plotWidth) * 24))));
+    setSelected(Math.min(23, Math.max(0, Math.round(((svgX - plotLeft) / plotWidth) * 23))));
   };
   const onPointerDown = (event) => {
     event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -394,7 +394,7 @@ function DayBand({ t, locale, settings, weather }) {
             strokeDasharray="7 6"
           />
           {entryPoint && <circle cx={entryPoint.x} cy={entryPoint.y} r="8" fill="#ffd166" stroke="rgba(0,0,0,0.4)" strokeWidth="2.5" />}
-          {[0, 3, 6, 9, 12, 15, 18, 21, 24].map((h) => (
+          {[0, 3, 6, 9, 12, 15, 18, 21].map((h) => (
             <text
               key={h}
               x={xOf(h)}
