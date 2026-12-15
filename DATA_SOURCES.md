@@ -16,10 +16,13 @@
 | 全球レーダー（weather-maps.json、タイル） | RainViewer | 海外・全球表示 | 無料APIは個人・教育・小規模コミュニティ向け、出典リンク必須（凡例にリンク表示）。商用・高負荷は個別交渉 |
 | 降水短時間予報（rasrf/targetTimes.json、rasrfタイル）・警報区域（r8 map.json 全国一括、市区町村面塗り） | 気象庁 | 地図レイヤー | 公共データ利用規約（第1.0版）。出典表示。bosai は画面表示用データで公式APIではない。警報は市区町村ポリゴン（自前PMTiles）を feature-state で色分け。氾濫情報も市区町村コードで反映 |
 
-## 天気アイコン部品
+## 天気記号
 
-`public/weather-icons/` の部品SVG（晴・曇・雨・雪・霧・雷雨・のち矢印など）は CC0 の素材で、
-天気コードごとに重ねて合成する。
+`public/weather-icons/` のSVGは Yr weather symbols（© 2015 Yr/NRK）。
+配布リポジトリ（metno/weathericons）では MIT 表記だが、Yr 開発者サイトでは
+CC BY 4.0 表記のため、出典表示をアプリ内フッターと設定の利用規約・免責に入れ、
+ライセンス文を `public/weather-icons/LICENSE.txt` に同梱する。
+夜アイコンの月のグラデーション色のみ、暗背景で沈まないよう明るく調整した。
 
 ## 商用化ゲート
 

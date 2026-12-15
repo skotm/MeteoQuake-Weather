@@ -150,7 +150,7 @@ export default {
     forecast: "Forecast",
     observed: "Observed",
   },
-  footer: "Data: JMA / Open-Meteo / RainViewer (see Terms in Settings)",
+  footer: "Data: JMA / Open-Meteo / RainViewer, symbols: Yr (see Terms in Settings)",
   settings: {
     theme: "Theme",
     themeSystem: "Match device",
@@ -185,7 +185,7 @@ export default {
     termsBody: [
       "This app is not an official weather forecast. It visualises and compares warnings and forecasts issued by the Japan Meteorological Agency and raw numerical model output; it does not produce its own forecasts.",
       "Indicators such as model agreement and the drying index are this app's own estimates. For safety decisions, follow official announcements from public agencies such as the JMA.",
-      "Data sources: Japan Meteorological Agency (Public Data License 1.0, processed for display), Open-Meteo (CC BY 4.0), RainViewer, BigDataCloud. Map boundary data is generated in-house.",
+      "Data sources: Japan Meteorological Agency (Public Data License 1.0, processed for display), Open-Meteo (CC BY 4.0), RainViewer, BigDataCloud. Weather symbols: Yr weather symbols (© Yr/NRK, CC BY 4.0, night moon colours adjusted). Map boundary data is generated in-house.",
       "Saved places and settings are stored only in your browser and are not sent to a server. Your current location coordinates are sent to an external service to resolve the place name.",
       "Displayed data reflects the time it was fetched and may be delayed, incomplete or incorrect. We accept no liability for damages arising from use of this app.",
     ],
