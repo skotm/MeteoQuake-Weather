@@ -435,9 +435,9 @@ function DayBand({ t, locale, settings, weather }) {
   );
 }
 
-function LocationSheet({ t, settings, locationActions, onClose }) {
-  const { tokens } = useContext(ThemeContext);
-  const { locations, selectedId, select, add, remove } = locationActions;
+// 地名検索と現在地登録。シートと初回登録パネルで共用する。
+function useLocationRegistration(t, settings, locationActions, onDone) {
+  const { locations, select, add } = locationActions;
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
   const [status, setStatus] = useState("");
@@ -507,7 +507,7 @@ function LocationSheet({ t, settings, locationActions, onClose }) {
         } else {
           add(entry);
         }
-        onClose();
+        onDone?.();
       },
       () => setStatus(t.home.locationFailed),
       { timeout: 10000 },
@@ -515,6 +515,20 @@ function LocationSheet({ t, settings, locationActions, onClose }) {
   };
 
   const full = locations.length >= MAX_LOCATIONS;
+  const addPlace = (place) => {
+    add(place);
+    setQuery("");
+    setResults([]);
+    onDone?.();
+  };
+  return { query, setQuery, results, status, full, useCurrentLocation, addPlace };
+}
+
+function LocationSheet({ t, settings, locationActions, onClose }) {
+  const { tokens } = useContext(ThemeContext);
+  const { locations, selectedId, select, remove } = locationActions;
+  const { query, setQuery, results, status, full, useCurrentLocation, addPlace } =
+    useLocationRegistration(t, settings, locationActions, onClose);
   const placeName = (location) =>
     location.id === "current" && (location.name === "現在地" || location.name === "Current location")
       ? t.home.currentLocation
@@ -581,12 +595,7 @@ function LocationSheet({ t, settings, locationActions, onClose }) {
                   type="button"
                   className="location-main"
                   disabled={full}
-                  onClick={() => {
-                    add(place);
-                    setQuery("");
-                    setResults([]);
-                    onClose();
-                  }}
+                  onClick={() => addPlace(place)}
                 >
                   <span className="location-name">{place.name}</span>
                   <span className="location-sub" style={{ color: tokens.textSecondary }}>
@@ -603,6 +612,43 @@ function LocationSheet({ t, settings, locationActions, onClose }) {
       </div>
     </div>,
     document.body,
+  );
+}
+
+function FirstLocationPanel({ t, settings, locationActions }) {
+  const { query, setQuery, results, status, useCurrentLocation, addPlace } =
+    useLocationRegistration(t, settings, locationActions, null);
+  return (
+    <HomeGlass settings={settings} className="home-card home-first">
+      <h2 className="home-first-title">{t.home.firstTitle}</h2>
+      <p className="home-first-note">{t.home.firstNote}</p>
+      <button type="button" className="home-first-current" onClick={useCurrentLocation}>
+        {t.home.useCurrentLocation}
+      </button>
+      <div className="home-first-or" aria-hidden="true"><span>{t.home.orSearch}</span></div>
+      <input
+        className="search-input home-first-input"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        placeholder={t.home.searchPlaceholder}
+        aria-label={t.home.searchPlaceholder}
+      />
+      {status && <p className="status home-first-status">{status}</p>}
+      {results.length > 0 && (
+        <ul className="location-list home-first-results">
+          {results.map((place) => (
+            <li key={place.id}>
+              <button type="button" className="location-main" onClick={() => addPlace(place)}>
+                <span className="location-name">{place.name}</span>
+                <span className="location-sub home-first-sub">
+                  {[place.admin1, place.country].filter(Boolean).join(" / ")}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </HomeGlass>
   );
 }
 
@@ -731,7 +777,7 @@ export default function HomeTab({ t, settings, locationActions }) {
       />
 
       {!location ? (
-        <p className="home-note">{t.home.noLocations}</p>
+        <FirstLocationPanel t={t} settings={settings} locationActions={locationActions} />
       ) : !weather ? (
         <p className="home-note">{failed ? t.weather.unconfirmed : t.weather.loading}</p>
       ) : (

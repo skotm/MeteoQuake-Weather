@@ -603,3 +603,19 @@ button { font: inherit; }
 }
 .precip-legend-item { display: inline-flex; align-items: center; gap: 3px; }
 .precip-legend-swatch { width: 12px; height: 10px; border-radius: 2px; display: inline-block; }
+
+.home-first { margin-top: 18px; color: #fff; }
+.home-first-title { margin: 0 0 6px; font-size: 20px; }
+.home-first-note { margin: 0 0 16px; font-size: 13px; line-height: 1.6; color: rgba(255,255,255,0.88); }
+.home-first-current {
+  appearance: none; border: 0; width: 100%; padding: 15px 16px; border-radius: 16px;
+  background: #fff; color: #123; font-size: 16px; font-weight: 700; cursor: pointer;
+}
+.home-first-or { display: flex; align-items: center; gap: 12px; margin: 16px 0 12px; color: rgba(255,255,255,0.85); font-size: 12px; }
+.home-first-or::before, .home-first-or::after { content: ""; flex: 1; height: 1px; background: rgba(255,255,255,0.35); }
+.home-first-input { color: #fff; border-color: rgba(255,255,255,0.45); background: rgba(255,255,255,0.14); }
+.home-first-input::placeholder { color: rgba(255,255,255,0.75); }
+.home-first-status { color: rgba(255,255,255,0.9); }
+.home-first-results li { background: rgba(255,255,255,0.12); margin-bottom: 6px; }
+.home-first-results .location-main { color: #fff; }
+.home-first-sub { color: rgba(255,255,255,0.8); }
