@@ -196,7 +196,7 @@ function DayBand({ t, locale, settings, weather }) {
 
   const W = 720;
   const bandTop = 26;
-  const bandBottom = 166;
+  const bandBottom = 226;
   const xOf = (hour) => (hour / 24) * W;
   const nowInt = nowHour == null ? null : Math.min(23, Math.floor(nowHour));
   const selectedHour = selected ?? nowInt ?? 12;
@@ -230,7 +230,7 @@ function DayBand({ t, locale, settings, weather }) {
   const tempMin = temps.length ? Math.min(...temps.map((hour) => hour.temperature)) : 0;
   const tempMax = temps.length ? Math.max(...temps.map((hour) => hour.temperature)) : 1;
   const span = Math.max(2, tempMax - tempMin);
-  const yOf = (temp) => 138 - ((temp - tempMin) / span) * 84;
+  const yOf = (temp) => 196 - ((temp - tempMin) / span) * 124;
   const points = temps.map((hour) => ({ x: xOf(hourOf(hour.time) + 0.5), y: yOf(hour.temperature), hour }));
   const maxPoint = points.reduce((best, p) => (best == null || p.hour.temperature > best.hour.temperature ? p : best), null);
   const minPoint = points.reduce((best, p) => (best == null || p.hour.temperature < best.hour.temperature ? p : best), null);
@@ -304,7 +304,7 @@ function DayBand({ t, locale, settings, weather }) {
               </span>
             ))}
         </div>
-        <svg className="home-band-svg" viewBox={`0 0 ${W} 200`} role="img" aria-label={t.weather.dayBand}>
+        <svg className="home-band-svg" viewBox={`0 0 ${W} 262`} role="img" aria-label={t.weather.dayBand}>
           <defs>
             <linearGradient id="home-band-sky" x1="0" y1="0" x2="1" y2="0">
               {stops.length > 0 && <stop offset="0%" stopColor={stops[0].color} />}
@@ -320,7 +320,7 @@ function DayBand({ t, locale, settings, weather }) {
             if (h == null) return null;
             const prob = hour.precipitationProbability ?? (hour.precipitation > 0 ? 60 : 0);
             if (!prob) return null;
-            const height = Math.max(4, (prob / 100) * 32);
+            const height = Math.max(4, (prob / 100) * 44);
             return (
               <rect
                 key={hour.time}
