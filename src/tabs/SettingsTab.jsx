@@ -1,4 +1,5 @@
-import { useContext, useState } from "react";
+import { useContext, useEffect, useState } from "react";
+import { isStandalone, promptInstall, subscribeInstallPrompt } from "../pwa.js";
 import { ThemeContext } from "../ui/theme.js";
 import { Glass } from "../ui/glass.jsx";
 import { ACCENT_PRESETS } from "../ui/accent.js";
@@ -24,6 +25,8 @@ function Segmented({ value, options, onChange, tokens }) {
 export default function SettingsTab({ t, settings }) {
   const { tokens, mode, modePref, setModePref } = useContext(ThemeContext);
   const [category, setCategory] = useState(null);
+  const [canInstall, setCanInstall] = useState(false);
+  useEffect(() => subscribeInstallPrompt(setCanInstall), []);
 
   const categories = [
     { id: "display", label: t.settings.categoryDisplay },
@@ -31,6 +34,7 @@ export default function SettingsTab({ t, settings }) {
     { id: "language", label: t.settings.categoryLanguage },
     { id: "units", label: t.settings.categoryUnits },
     { id: "customize", label: t.settings.categoryCustomize },
+    { id: "app", label: t.settings.categoryApp },
     { id: "terms", label: t.settings.categoryTerms },
   ];
 
@@ -188,6 +192,26 @@ export default function SettingsTab({ t, settings }) {
               </div>
             ))}
           </>
+        )}
+        {category === "app" && (
+          <div className="terms-body">
+            <p>{t.settings.installNote}</p>
+            {isStandalone() ? (
+              <p>{t.settings.installDone}</p>
+            ) : (
+              <>
+                {canInstall && (
+                  <p>
+                    <button type="button" className="primary-button" onClick={() => promptInstall()}>
+                      {t.settings.installButton}
+                    </button>
+                  </p>
+                )}
+                <p>{t.settings.installIos}</p>
+                <p>{t.settings.installChrome}</p>
+              </>
+            )}
+          </div>
         )}
         {category === "terms" && (
           <div className="terms-body">

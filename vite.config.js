@@ -8,21 +8,39 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: "autoUpdate",
+      // 更新は勝手に適用せず、アプリ内の案内から再読み込みしてもらう。
+      registerType: "prompt",
+      injectRegister: false,
       workbox: {
         // 地図チャンクは初回表示まで落とさない（軽量化前提）。
         globIgnores: ["**/MapTab-*.js", "**/MapTab-*.css"],
         maximumFileSizeToCacheInBytes: 1024 * 1024,
+        cleanupOutdatedCaches: true,
       },
       manifest: {
         name: "MeteoQuake-Weather",
         short_name: "MQW",
         description: "気象専門アプリ MeteoQuake-Weather",
         lang: "ja",
+        id: "./",
+        start_url: "./",
+        scope: "./",
         display: "standalone",
         background_color: "#0b1220",
         theme_color: "#0b1220",
-        icons: [{ src: "icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" }],
+        categories: ["weather", "utilities"],
+        icons: [
+          { src: "icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+          { src: "icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+          { src: "icon-maskable-192.png", sizes: "192x192", type: "image/png", purpose: "maskable" },
+          { src: "icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+          { src: "icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" },
+        ],
+        shortcuts: [
+          { name: "ホーム", short_name: "ホーム", url: "./?tab=home", icons: [{ src: "icon-192.png", sizes: "192x192", type: "image/png" }] },
+          { name: "地図", short_name: "地図", url: "./?tab=map", icons: [{ src: "icon-192.png", sizes: "192x192", type: "image/png" }] },
+          { name: "モデル比較", short_name: "モデル比較", url: "./?tab=models", icons: [{ src: "icon-192.png", sizes: "192x192", type: "image/png" }] },
+        ],
       },
     }),
   ],

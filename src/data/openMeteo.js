@@ -5,6 +5,28 @@ export const HOME_TTL_MS = 30 * 60 * 1000;
 
 const cache = new Map();
 
+// オフライン再起動でも前回データを「古い」と明示して出せるよう、
+// ホーム天気の最終取得分だけブラウザ内に保持する。
+const PERSIST_KEY = "mqw.homeWeatherCache";
+function loadPersisted() {
+  try {
+    if (typeof localStorage === "undefined") return;
+    const raw = JSON.parse(localStorage.getItem(PERSIST_KEY) ?? "{}");
+    for (const [key, entry] of Object.entries(raw)) {
+      if (entry && Number.isFinite(entry.fetchedAt) && entry.value?.current) {
+        cache.set(key, entry);
+      }
+    }
+  } catch { /* 壊れていたら無視 */ }
+}
+function persist() {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(PERSIST_KEY, JSON.stringify(Object.fromEntries(cache)));
+  } catch { /* 容量不足などは無視 */ }
+}
+loadPersisted();
+
 export function isJapanLocation(location) {
   return (
     location.latitude >= 20 && location.latitude <= 46 &&
@@ -97,6 +119,7 @@ export async function fetchHomeWeather(location, { signal, force = false } = {})
     const fetchedAt = Date.now();
     const value = normalizeHomeWeather(data, fetchedAt);
     cache.set(key, { fetchedAt, value });
+    persist();
     return { ...value, stale: false, fromCache: false };
   } catch (error) {
     // 失敗時は古いキャッシュを「古い」と明示して返す。無ければ失敗をそのまま投げる。

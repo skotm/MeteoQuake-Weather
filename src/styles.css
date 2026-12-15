@@ -634,3 +634,42 @@ button { font: inherit; }
   color: #fff;
   width: min(320px, calc(100% - 48px));
 }
+
+/* PWA更新案内（タブバーの上に控えめに） */
+.update-banner {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(84px + env(safe-area-inset-bottom));
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(560px, calc(100% - 24px));
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: rgba(11, 18, 32, 0.92);
+  color: #f2f6fb;
+  font-size: 13px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+}
+.update-banner span { flex: 1; }
+.update-banner-button {
+  appearance: none;
+  border: 0;
+  border-radius: 10px;
+  padding: 7px 12px;
+  background: var(--mqw-accent-soft);
+  color: var(--mqw-accent-text);
+  font-weight: 600;
+  cursor: pointer;
+}
+.update-banner-close {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 16px;
+  padding: 4px;
+  cursor: pointer;
+}

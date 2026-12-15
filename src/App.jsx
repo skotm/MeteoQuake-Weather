@@ -17,6 +17,7 @@ import {
 } from "./ui/glass.jsx";
 import { accentPalette } from "./ui/accent.js";
 import { settings } from "./state/settings.js";
+import { applyUpdate, initPwa, subscribeNeedRefresh } from "./pwa.js";
 import {
   addLocation,
   loadLocations,
@@ -178,7 +179,16 @@ function TabBar({ t, tab, setTab, tokens, tabs }) {
 export default function App() {
   const [locale, setLocale] = useState(() => settings.locale.load() ?? detectLocale());
   const [t, setT] = useState(null);
-  const [tab, setTab] = useState("home");
+  // ショートカット（?tab=map など）から開かれた場合はそのタブで始める。
+  const [tab, setTab] = useState(() => {
+    const requested = new URLSearchParams(window.location.search).get("tab");
+    return TABS.some((item) => item.id === requested) ? requested : "home";
+  });
+  const [needRefresh, setNeedRefresh] = useState(false);
+  useEffect(() => {
+    initPwa();
+    return subscribeNeedRefresh(setNeedRefresh);
+  }, []);
   // 地図は一度開いたら保持する。タブ切替のたびにWebGLコンテキストを
   // 作り直すと、モバイルSafariでメモリ圧迫・クラッシュの原因になる。
   const [mapVisited, setMapVisited] = useState(false);
@@ -374,6 +384,22 @@ export default function App() {
               </footer>
             )}
           </main>
+          {needRefresh && (
+            <div className="update-banner" role="status">
+              <span>{t.updateAvailable}</span>
+              <button type="button" className="update-banner-button" onClick={applyUpdate}>
+                {t.updateReload}
+              </button>
+              <button
+                type="button"
+                className="update-banner-close"
+                aria-label={t.home.close}
+                onClick={() => setNeedRefresh(false)}
+              >
+                ×
+              </button>
+            </div>
+          )}
           <TabBar t={t} tab={tab} setTab={setTab} tokens={tokens} tabs={orderedTabs} />
         </div>
       </GlassOpaqueContext.Provider>
