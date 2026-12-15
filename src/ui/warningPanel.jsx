@@ -84,6 +84,7 @@ export function WarningPanel({ t, locale, colors, areas, state, stale, selectedC
                   )}
                   <button
                     type="button"
+                    className="warning-group-button"
                     aria-expanded={open}
                     onClick={() => toggle(group)}
                     style={{
@@ -99,17 +100,18 @@ export function WarningPanel({ t, locale, colors, areas, state, stale, selectedC
                     <span style={{ flex: 1 }} />
                     <span
                       aria-hidden="true"
+                      className="warning-chevron"
                       style={{
                         fontSize: 14, lineHeight: 1, color: `rgba(${colors.ink},0.5)`,
                         transform: open ? "rotate(90deg)" : "none",
-                        transition: "transform 0.15s ease",
+                        transition: "transform 150ms var(--ease-out)",
                       }}
                     >
                       ›
                     </span>
                   </button>
                   {open && (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "2px 2px 10px" }}>
+                    <div className="warning-accordion-body" style={{ display: "flex", flexDirection: "column", gap: 8, padding: "2px 2px 10px" }}>
                       {group.prefGroups.map((prefGroup) => (
                         <div key={prefGroup.prefCode}>
                           <div style={{

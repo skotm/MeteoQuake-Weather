@@ -91,6 +91,7 @@ class TabErrorBoundary extends Component {
 function TabBar({ t, tab, setTab, tokens, tabs }) {
   const surface = useGlassSurface({ blur: 16 });
   const barRef = useRef(null);
+  const dragRef = useRef(null);
   const [dragIndex, setDragIndex] = useState(null);
   const activeIndex = tabs.findIndex((item) => item.id === tab);
   const shownIndex = dragIndex ?? activeIndex;
@@ -103,15 +104,36 @@ function TabBar({ t, tab, setTab, tokens, tabs }) {
     return Math.max(0, Math.min(tabs.length - 1, ratio * tabs.length - 0.5));
   };
 
+  // タップではピルを滑らせ、6px以上動いたらドラッグとして指に追従させる。
   const onPointerDown = (event) => {
     barRef.current?.setPointerCapture?.(event.pointerId);
-    setDragIndex(indexFromClientX(event.clientX));
+    dragRef.current = { startX: event.clientX, dragging: false };
   };
   const onPointerMove = (event) => {
-    if (dragIndex == null) return;
+    const drag = dragRef.current;
+    if (!drag) return;
+    if (!drag.dragging && Math.abs(event.clientX - drag.startX) < 6) return;
+    drag.dragging = true;
     setDragIndex(indexFromClientX(event.clientX));
   };
-  const finishDrag = () => {
+  const finishDrag = (event) => {
+    const wasDragging = dragRef.current?.dragging;
+    dragRef.current = null;
+    if (dragIndex == null) {
+      // ポインタキャプチャ中はボタンのclickが届かないことがあるため、
+      // タップ位置のタブへここで切り替える（ピルはtransitionで滑る）。
+      if (!wasDragging && event?.clientX != null) {
+        const next = tabs[Math.round(indexFromClientX(event.clientX))];
+        if (next) setTab(next.id);
+      }
+      return;
+    }
+    const next = tabs[Math.round(dragIndex)];
+    setDragIndex(null);
+    if (next) setTab(next.id);
+  };
+  const cancelDrag = () => {
+    dragRef.current = null;
     if (dragIndex == null) return;
     const next = tabs[Math.round(dragIndex)];
     setDragIndex(null);
@@ -124,7 +146,7 @@ function TabBar({ t, tab, setTab, tokens, tabs }) {
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={finishDrag}
-      onPointerCancel={finishDrag}
+      onPointerCancel={cancelDrag}
       style={{
         position: "fixed",
         left: "50%",
@@ -147,6 +169,7 @@ function TabBar({ t, tab, setTab, tokens, tabs }) {
       <div style={{ position: "relative" }}>
         <div
           aria-hidden="true"
+          className="tab-pill"
           style={{
             position: "absolute",
             top: 0,
@@ -154,7 +177,7 @@ function TabBar({ t, tab, setTab, tokens, tabs }) {
             left: 0,
             width: `calc((100% - ${(tabs.length - 1) * 4}px) / ${tabs.length})`,
             transform: `translateX(calc(${shownIndex} * (100% + 4px)))`,
-            transition: dragIndex == null ? "transform 260ms cubic-bezier(0.22, 1, 0.36, 1)" : "none",
+            transition: dragIndex == null ? "transform 260ms var(--ease-out)" : "none",
             borderRadius: 16,
             background: tokens.navPillBg,
             boxShadow: tokens.navPillShadow,
@@ -165,6 +188,7 @@ function TabBar({ t, tab, setTab, tokens, tabs }) {
             <button
               key={id}
               type="button"
+              className="tab-nav-button"
               onClick={() => setTab(id)}
               style={{
                 appearance: "none",
@@ -176,6 +200,7 @@ function TabBar({ t, tab, setTab, tokens, tabs }) {
                 whiteSpace: "nowrap",
                 minWidth: 0,
                 color: Math.round(shownIndex) === index ? tokens.text : tokens.textSecondary,
+                transition: "color 200ms ease, opacity 160ms ease",
                 background: "transparent",
               }}
             >

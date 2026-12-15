@@ -652,6 +652,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
   const [wdistPlaying, setWdistPlaying] = useState(false);
   const [playSpeed, setPlaySpeed] = useState(1);
   const [sheetHeight, setSheetHeight] = useState(null);
+  const [sheetDragging, setSheetDragging] = useState(false);
   const [mapFailed, setMapFailed] = useState(false);
   const [mapAttempt, setMapAttempt] = useState(0);
   const sheetDragRef = useRef(null);
@@ -1590,6 +1591,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
         data-map-occluder="bottom"
         style={{
           maxHeight: sheetHeight ? `${sheetHeight}px` : "62dvh",
+          transition: sheetDragging ? "none" : "max-height 300ms var(--ease-drawer)",
           background: surface.background,
           backdropFilter: surface.backdropFilter,
           WebkitBackdropFilter: surface.backdropFilter,
@@ -1602,23 +1604,43 @@ export default function MapTab({ t, settings, locationActions, visible = true })
           aria-label="sheet"
           onPointerDown={(event) => {
             event.currentTarget.setPointerCapture?.(event.pointerId);
-            sheetDragRef.current = { startY: event.clientY, startHeight: sheetHeight ?? event.currentTarget.parentElement.getBoundingClientRect().height };
+            setSheetDragging(true);
+            sheetDragRef.current = {
+              startY: event.clientY,
+              startHeight: sheetHeight ?? event.currentTarget.parentElement.getBoundingClientRect().height,
+              lastY: event.clientY,
+              lastT: performance.now(),
+              velocity: 0,
+            };
           }}
           onPointerMove={(event) => {
-            if (!sheetDragRef.current) return;
-            const next = sheetDragRef.current.startHeight + (sheetDragRef.current.startY - event.clientY);
+            const drag = sheetDragRef.current;
+            if (!drag) return;
+            const now = performance.now();
+            if (now > drag.lastT) {
+              // 高さ方向の速度(px/ms)。上へ弾くほど正。
+              drag.velocity = (drag.lastY - event.clientY) / (now - drag.lastT);
+              drag.lastY = event.clientY;
+              drag.lastT = now;
+            }
+            const next = drag.startHeight + (drag.startY - event.clientY);
             setSheetHeight(Math.max(120, Math.min(window.innerHeight * 0.85, next)));
           }}
           onPointerUp={() => {
-            if (!sheetDragRef.current) return;
+            const drag = sheetDragRef.current;
+            if (!drag) return;
             sheetDragRef.current = null;
+            setSheetDragging(false);
             setSheetHeight((prev) => {
               if (prev == null) return prev;
               const snaps = [150, window.innerHeight * 0.45, window.innerHeight * 0.8];
+              // 弾いたら距離ではなく進行方向のスナップへ送る。
+              if (drag.velocity > 0.4) return snaps.find((snap) => snap > prev + 1) ?? snaps[snaps.length - 1];
+              if (drag.velocity < -0.4) return [...snaps].reverse().find((snap) => snap < prev - 1) ?? snaps[0];
               return snaps.reduce((best, snap) => (Math.abs(snap - prev) < Math.abs(best - prev) ? snap : best), snaps[0]);
             });
           }}
-          onPointerCancel={() => { sheetDragRef.current = null; }}
+          onPointerCancel={() => { sheetDragRef.current = null; setSheetDragging(false); }}
         >
           <span />
         </div>

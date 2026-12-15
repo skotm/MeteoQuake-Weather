@@ -855,11 +855,50 @@ function useLocationRegistration(t, settings, locationActions, onDone) {
   return { query, setQuery, results, status, full, useCurrentLocation, addPlace, addMunicipality };
 }
 
+// 空グラデーションのクロスフェード（新しい層をopacityで重ねる）。
+function SkyBackground({ sky }) {
+  const [layers, setLayers] = useState([{ id: 0, sky, animate: false }]);
+  const idRef = useRef(0);
+  useEffect(() => {
+    setLayers((prev) => {
+      if (prev[prev.length - 1]?.sky === sky) return prev;
+      idRef.current += 1;
+      return [...prev.slice(-1), { id: idRef.current, sky, animate: true }];
+    });
+    const timer = setTimeout(() => setLayers((prev) => prev.slice(-1)), 760);
+    return () => clearTimeout(timer);
+  }, [sky]);
+  return (
+    <div className="home-sky" aria-hidden="true">
+      {layers.map((layer) => (
+        <div
+          key={layer.id}
+          className={layer.animate ? "home-sky-layer is-fading-in" : "home-sky-layer"}
+          style={{ background: layer.sky }}
+        />
+      ))}
+    </div>
+  );
+}
+
 function LocationSheet({ t, settings, locationActions, onClose }) {
   const { tokens } = useContext(ThemeContext);
   const { locations, selectedId, select, remove } = locationActions;
+  // 出入りアニメーション: enter→openで滑り込み、closingで滑り出してから閉じる。
+  const [phase, setPhase] = useState("enter");
+  useEffect(() => {
+    const raf = requestAnimationFrame(() =>
+      requestAnimationFrame(() => setPhase("open")),
+    );
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  const requestClose = () => {
+    if (phase === "closing") return;
+    setPhase("closing");
+    setTimeout(onClose, 240);
+  };
   const { query, setQuery, results, status, full, useCurrentLocation, addPlace, addMunicipality } =
-    useLocationRegistration(t, settings, locationActions, onClose);
+    useLocationRegistration(t, settings, locationActions, requestClose);
   const [pickerOpen, setPickerOpen] = useState(false);
   const placeName = (location) =>
     location.id === "current" && (location.name === "現在地" || location.name === "Current location")
@@ -867,15 +906,18 @@ function LocationSheet({ t, settings, locationActions, onClose }) {
       : location.name;
 
   return createPortal(
-    <div className="home-sheet-backdrop" onClick={onClose}>
+    <div
+      className={`home-sheet-backdrop${phase === "open" ? " is-open" : ""}${phase === "closing" ? " is-closing" : ""}`}
+      onClick={requestClose}
+    >
       <div
-        className="home-sheet"
+        className={`home-sheet${phase === "open" ? " is-open" : ""}${phase === "closing" ? " is-closing" : ""}`}
         style={{ background: tokens.pageBg, color: tokens.text }}
         onClick={(event) => event.stopPropagation()}
       >
         <div className="home-sheet-head">
           <h2>{t.home.locations}</h2>
-          <button type="button" className="home-sheet-close" style={{ color: tokens.textSecondary }} onClick={onClose}>
+          <button type="button" className="home-sheet-close" style={{ color: tokens.textSecondary }} onClick={requestClose}>
             {t.home.close}
           </button>
         </div>
@@ -900,7 +942,7 @@ function LocationSheet({ t, settings, locationActions, onClose }) {
                   className="location-main"
                   onClick={() => {
                     select(location.id);
-                    onClose();
+                    requestClose();
                   }}
                 >
                   <span className="location-name">{placeName(location)}</span>
@@ -1134,11 +1176,7 @@ export default function HomeTab({ t, settings, locationActions }) {
 
   return (
     <section className="home-page">
-      <div
-        className="home-sky"
-        style={{ background: sky }}
-        aria-hidden="true"
-      />
+      <SkyBackground sky={sky} />
       <button type="button" className="home-place" onClick={() => setSheetOpen(true)}>
         {placeName}
         <span className="home-place-chevron" aria-hidden="true">▾</span>

@@ -1,6 +1,6 @@
 // ガラス面の計算と表示部品。
 // 基盤部品のため、修正時は本体側への反映要否も確認すること。
-import { createContext, forwardRef, useContext, useState } from "react";
+import { createContext, forwardRef, useContext } from "react";
 import { ThemeContext } from "./theme";
 
 
@@ -210,36 +210,5 @@ export const Glass = forwardRef(function Glass({
         {children}
       </div>
     </div>
-  );
-});
-
-/* ─────────────────────────────────────────────────────
-   PRESSABLE BUTTON
-   ガラスデザインではないフラットなボタン(設定行・一覧行・チップなど)向けの、
-   共通のタップフィードバック。押している間だけ少し縮小+暗くなり、離すと
-   すぐ戻る。個々のボタンでpressed状態を都度書かなくて済むように、ここに
-   一箇所だけ実装して使い回す(ガラス側は既にGlass+pressedで独自の
-   "膨らむ"演出があるので対象外)。
-   ───────────────────────────────────────────────────── */
-export const PressableButton = forwardRef(function PressableButton({ style, onClick, children, ...rest }, ref) {
-  const [pressed, setPressed] = useState(false);
-  return (
-    <button
-      ref={ref}
-      onClick={onClick}
-      onPointerDown={() => setPressed(true)}
-      onPointerUp={() => setPressed(false)}
-      onPointerCancel={() => setPressed(false)}
-      onPointerLeave={() => setPressed(false)}
-      style={{
-        ...style,
-        opacity: pressed ? 0.55 : (style?.opacity ?? 1),
-        transform: pressed ? "scale(0.97)" : (style?.transform ?? "scale(1)"),
-        transition: "opacity 0.12s ease, transform 0.12s ease",
-      }}
-      {...rest}
-    >
-      {children}
-    </button>
   );
 });
