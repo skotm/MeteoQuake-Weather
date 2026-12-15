@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import { Component, Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { detectLocale, loadMessages } from "./i18n/index.js";
 import {
   THEME_TOKENS,
@@ -27,12 +27,53 @@ import {
 } from "./state/locations.js";
 
 // タブ単位の遅延読み込みを最初から入れる（軽量化前提）。
+// chunk取得に失敗したら一度だけ再読み込みする（デプロイ直後の古いHTML対策）。
+function lazyTab(loader) {
+  return lazy(() =>
+    loader().catch((error) => {
+      const key = "mqw.chunkReload";
+      if (!sessionStorage.getItem(key)) {
+        sessionStorage.setItem(key, "1");
+        window.location.reload();
+        return new Promise(() => {});
+      }
+      throw error;
+    }),
+  );
+}
 const TABS = [
-  { id: "home", Component: lazy(() => import("./tabs/HomeTab.jsx")) },
-  { id: "models", Component: lazy(() => import("./tabs/ModelsTab.jsx")) },
-  { id: "map", Component: lazy(() => import("./tabs/MapTab.jsx")) },
-  { id: "settings", Component: lazy(() => import("./tabs/SettingsTab.jsx")) },
+  { id: "home", Component: lazyTab(() => import("./tabs/HomeTab.jsx")) },
+  { id: "models", Component: lazyTab(() => import("./tabs/ModelsTab.jsx")) },
+  { id: "map", Component: lazyTab(() => import("./tabs/MapTab.jsx")) },
+  { id: "settings", Component: lazyTab(() => import("./tabs/SettingsTab.jsx")) },
 ];
+
+// タブ内の例外でアプリ全体が落ちないようにする境界。
+class TabErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+  static getDerivedStateFromError(error) {
+    return { error };
+  }
+  componentDidUpdate(prev) {
+    if (prev.resetKey !== this.props.resetKey && this.state.error) this.setState({ error: null });
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="tab-error" role="alert">
+          <p>{this.props.message}</p>
+          <button type="button" className="primary-button" onClick={this.props.onRetry}>
+            {this.props.retryLabel}
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 function TabBar({ t, tab, setTab, tokens, tabs }) {
   const surface = useGlassSurface({ blur: 16 });
@@ -138,6 +179,13 @@ export default function App() {
   const [locale, setLocale] = useState(() => settings.locale.load() ?? detectLocale());
   const [t, setT] = useState(null);
   const [tab, setTab] = useState("home");
+  // 地図は一度開いたら保持する。タブ切替のたびにWebGLコンテキストを
+  // 作り直すと、モバイルSafariでメモリ圧迫・クラッシュの原因になる。
+  const [mapVisited, setMapVisited] = useState(false);
+  const [boundaryKey, setBoundaryKey] = useState(0);
+  useEffect(() => {
+    if (tab === "map") setMapVisited(true);
+  }, [tab]);
 
   const systemMode = useSystemThemeMode();
   const [modePref, setModePrefState] = useState(loadStoredThemeModePref);
@@ -181,6 +229,7 @@ export default function App() {
 
   if (!t) return null;
   const Active = TABS.find((item) => item.id === tab).Component;
+  const MapComponent = TABS.find((item) => item.id === "map").Component;
 
   const themeValue = {
     mode,
@@ -296,9 +345,29 @@ export default function App() {
           }}
         >
           <main className="app-main">
-            <Suspense fallback={null}>
-              <Active t={t} settings={appSettings} locationActions={locationActions} />
-            </Suspense>
+            <TabErrorBoundary
+              key={boundaryKey}
+              resetKey={tab}
+              message={t.tabError}
+              retryLabel={t.retry}
+              onRetry={() => setBoundaryKey((value) => value + 1)}
+            >
+              <Suspense fallback={null}>
+                {tab !== "map" && (
+                  <Active t={t} settings={appSettings} locationActions={locationActions} />
+                )}
+                {mapVisited && (
+                  <div style={{ display: tab === "map" ? "block" : "none" }}>
+                    <MapComponent
+                      t={t}
+                      settings={appSettings}
+                      locationActions={locationActions}
+                      visible={tab === "map"}
+                    />
+                  </div>
+                )}
+              </Suspense>
+            </TabErrorBoundary>
             {tab !== "map" && (
               <footer className="attribution-footer" style={{ color: tokens.textTertiary }}>
                 {t.footer}

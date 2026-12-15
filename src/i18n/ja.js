@@ -1,6 +1,8 @@
 export default {
   appName: "MeteoQuake-Weather",
   tabs: { home: "ホーム", models: "モデル比較", map: "地図", settings: "設定" },
+  tabError: "画面の読み込みに失敗しました。通信を確認して再試行してください。",
+  retry: "再試行",
   placeholder: "準備中",
   home: {
     locations: "登録地点",
@@ -100,6 +102,7 @@ export default {
     noData: "データなし",
   },
   map: {
+    failed: "地図を表示できませんでした。端末のメモリ不足の可能性があります。",
     radar: "雨雲レーダー",
     off: "なし",
     unconfirmed: "雨雲データを取得できませんでした（未確認）",

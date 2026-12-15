@@ -1,6 +1,8 @@
 export default {
   appName: "MeteoQuake-Weather",
   tabs: { home: "Home", models: "Models", map: "Map", settings: "Settings" },
+  tabError: "Failed to load this screen. Check your connection and try again.",
+  retry: "Retry",
   placeholder: "Coming soon",
   home: {
     locations: "Saved places",
@@ -100,6 +102,7 @@ export default {
     noData: "No data",
   },
   map: {
+    failed: "Could not display the map. The device may be low on memory.",
     radar: "Rain radar",
     off: "Off",
     unconfirmed: "Could not fetch radar data (unconfirmed)",

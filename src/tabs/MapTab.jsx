@@ -362,7 +362,7 @@ function removeLayerAndSource(map, layerId, sourceId) {
   if (map.getSource(sourceId)) map.removeSource(sourceId);
 }
 
-export default function MapTab({ t, settings, locationActions }) {
+export default function MapTab({ t, settings, locationActions, visible = true }) {
   const { tokens, mode } = useContext(ThemeContext);
   const surface = useGlassSurface({ blur: 16 });
   const containerRef = useRef(null);
@@ -395,6 +395,8 @@ export default function MapTab({ t, settings, locationActions }) {
   const [globalOn, setGlobalOn] = useState(false);
   const [globalState, setGlobalState] = useState("idle");
   const [sheetHeight, setSheetHeight] = useState(null);
+  const [mapFailed, setMapFailed] = useState(false);
+  const [mapAttempt, setMapAttempt] = useState(0);
   const sheetDragRef = useRef(null);
   const location =
     locationActions.locations.find((item) => item.id === locationActions.selectedId) ??
@@ -443,7 +445,9 @@ export default function MapTab({ t, settings, locationActions }) {
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return undefined;
-    const map = new maplibregl.Map({
+    let map;
+    try {
+      map = new maplibregl.Map({
       container: containerRef.current,
       style: {
         version: 8,
@@ -490,10 +494,24 @@ export default function MapTab({ t, settings, locationActions }) {
           },
         ],
       },
-      center: location ? [location.longitude, location.latitude] : [138.25, 37.5],
-      zoom: location ? 8 : 5,
-      attributionControl: false,
-    });
+        center: location ? [location.longitude, location.latitude] : [138.25, 37.5],
+        zoom: location ? 8 : 5,
+        attributionControl: false,
+        // 高解像度端末で描画バッファが膨らまないよう上限を付ける
+        pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+        maxTileCacheSize: 48,
+      });
+    } catch {
+      setMapFailed(true);
+      return undefined;
+    }
+    setMapFailed(false);
+    const canvas = map.getCanvas();
+    const onContextLost = (event) => {
+      event.preventDefault();
+      setMapFailed(true);
+    };
+    canvas.addEventListener("webglcontextlost", onContextLost);
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     mapRef.current = map;
     let marker = null;
@@ -503,13 +521,27 @@ export default function MapTab({ t, settings, locationActions }) {
         .addTo(map);
     }
     return () => {
+      canvas.removeEventListener("webglcontextlost", onContextLost);
       marker?.remove();
       map.remove();
       mapRef.current = null;
+      radarRef.current = null;
     };
     // 地点変更での作り直しはしない（中心移動は下の effect）
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [mapAttempt]);
+
+  // 非表示（他タブ）から戻ったらサイズを取り直す
+  useEffect(() => {
+    if (!visible) return undefined;
+    const map = mapRef.current;
+    if (!map) return undefined;
+    const id = requestAnimationFrame(() => {
+      map.resize();
+      map.triggerRepaint();
+    });
+    return () => cancelAnimationFrame(id);
+  }, [visible]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -962,6 +994,24 @@ export default function MapTab({ t, settings, locationActions }) {
   return (
     <section className="map-page">
       <div ref={containerRef} className="map-canvas" />
+      {mapFailed && (
+        <div className="map-failed" role="alert">
+          <p>{t.map.failed}</p>
+          <button
+            type="button"
+            className="primary-button"
+            onClick={() => {
+              mapRef.current?.remove();
+              mapRef.current = null;
+              radarRef.current = null;
+              setMapFailed(false);
+              setMapAttempt((value) => value + 1);
+            }}
+          >
+            {t.retry}
+          </button>
+        </div>
+      )}
       <div
         className="map-panel"
         style={{
