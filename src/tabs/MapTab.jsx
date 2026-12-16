@@ -307,6 +307,32 @@ function removeLayerAndSource(map, layerId, sourceId) {
   if (map.getSource(sourceId)) map.removeSource(sourceId);
 }
 
+// レイヤーの追加・除去を isStyleLoaded() で門番しないこと。あれは
+// タイル読み込み中も false になるため、オフにした瞬間に読み込み中だと
+// 除去が飛ばされてレイヤーが残り続け、代わりの once("load") も
+// 発火済みで二度と来ない（「消そうとしても消せない」の原因）。
+// 追加・除去はそのまま実行し、スタイル未構築で例外になった時だけ
+// styledata で再試行する。isAlive が落ちたら再試行も止める。
+function applyToMap(map, apply, isAlive = () => true) {
+  let tries = 0;
+  const tryApply = () => {
+    if (!isAlive()) return;
+    try {
+      apply();
+    } catch {
+      tries += 1;
+      if (tries <= 30) map.once("styledata", tryApply);
+    }
+  };
+  tryApply();
+}
+
+function clearFromMap(clear) {
+  try {
+    clear();
+  } catch { /* スタイル未構築なら足されたレイヤーも無い */ }
+}
+
 // 市区町村ポリゴン。警報面塗りと地図タップ判定で共有する。
 // タップ判定だけなら面は見せない（不透明度0）ので、通常は読まない。
 function ensureCitySource(map) {
@@ -1111,7 +1137,6 @@ export default function MapTab({ t, settings, locationActions, visible = true })
       if (viewSaveTimer) clearTimeout(viewSaveTimer);
       viewSaveTimer = setTimeout(() => persistRef.current(), 400);
     });
-    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     mapRef.current = map;
     if (location) {
       markerRef.current = new maplibregl.Marker({ element: createLocationMarkerElement(), anchor: "center" })
@@ -1154,8 +1179,9 @@ export default function MapTab({ t, settings, locationActions, visible = true })
       map.setPaintProperty("world-line", "line-color", colors.worldBoundary);
       map.setPaintProperty("pref-line", "line-color", colors.boundary);
     };
-    if (map.isStyleLoaded()) apply();
-    else map.once("load", apply);
+    let alive = true;
+    applyToMap(map, apply, () => alive);
+    return () => { alive = false; };
   }, [mode, settings?.seaColor, settings?.landColor, settings?.boundaryColor, mapAttempt]);
 
   // 拡大上限の変更を既存の地図へ即時反映する。現在のズームが上限を
@@ -1187,7 +1213,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
       removeLayerAndSource(map, "place-label-pref", "place-label-pref");
     };
     if (settings?.mapLabels === false || !municipalities) {
-      if (map.isStyleLoaded()) clear();
+      clearFromMap(clear);
       return undefined;
     }
     const labels = buildPlaceLabels(municipalities, settings?.locale);
@@ -1236,9 +1262,9 @@ export default function MapTab({ t, settings, locationActions, visible = true })
         });
       }
     };
-    if (map.isStyleLoaded()) apply();
-    else map.once("load", apply);
-    return undefined;
+    let alive = true;
+    applyToMap(map, apply, () => alive);
+    return () => { alive = false; };
   }, [municipalities, settings?.mapLabels, settings?.locale, mode, mapAttempt]);
 
   useEffect(() => {
@@ -1282,9 +1308,9 @@ export default function MapTab({ t, settings, locationActions, visible = true })
         next && next !== frames[frameIndex] ? tileUrl(next, rainScheme) : null,
       );
     };
-    if (map.isStyleLoaded()) apply();
-    else map.once("load", apply);
-    return undefined;
+    let alive = true;
+    applyToMap(map, apply, () => alive);
+    return () => { alive = false; };
   }, [frames, frameIndex, radarOn, rainScheme, radarPlaying]);
 
 
@@ -1294,7 +1320,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
     let alive = true;
     const clear = () => removeLayerAndSource(map, "risk", "risk");
     if (!riskOn) {
-      if (map.isStyleLoaded()) clear();
+      clearFromMap(clear);
       setRiskState("idle");
       return undefined;
     }
@@ -1322,8 +1348,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
               paint: { "raster-opacity": 0.75, "raster-fade-duration": 0, "raster-resampling": "nearest" },
             });
           };
-          if (map.isStyleLoaded()) apply();
-          else map.once("load", apply);
+          applyToMap(map, apply, () => alive);
           setRiskState("ok");
         })
         .catch(() => {
@@ -1350,7 +1375,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
       if (map.getSource("typhoon")) map.removeSource("typhoon");
     };
     if (!typhoonOn) {
-      if (map.isStyleLoaded()) clear();
+      clearFromMap(clear);
       setTyphoonState("idle");
       setTyphoons([]);
       setSelectedTyphoonId(null);
@@ -1411,8 +1436,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
               paint: { "circle-radius": 7, "circle-color": "#dc2626", "circle-stroke-color": "#ffffff", "circle-stroke-width": 2 },
             });
           };
-          if (map.isStyleLoaded()) apply();
-          else map.once("load", apply);
+          applyToMap(map, apply, () => alive);
         })
         .catch(() => {
           if (alive) setTyphoonState("failed");
@@ -1432,7 +1456,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
     let alive = true;
     const clear = () => removeLayerAndSource(map, "himawari", "himawari");
     if (!himawariOn) {
-      if (map.isStyleLoaded()) clear();
+      clearFromMap(clear);
       setHimawariState("idle");
       return undefined;
     }
@@ -1459,8 +1483,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
               paint: { "raster-opacity": 0.8, "raster-fade-duration": 0 },
             });
           };
-          if (map.isStyleLoaded()) apply();
-          else map.once("load", apply);
+          applyToMap(map, apply, () => alive);
           setHimawariState("ok");
         })
         .catch(() => {
@@ -1518,7 +1541,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
       removeLayerAndSource(map, "amedas", "amedas");
     };
     if (!amedasOn) {
-      if (map.isStyleLoaded()) clear();
+      clearFromMap(clear);
       setAmedasState("idle");
       setAmedasSelected(null);
       amedasSelectedRef.current = null;
@@ -1770,7 +1793,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
       if (!cityHitRef.current) removeLayerAndSource(map, "city-hit", "cities");
     };
     if (!warningOn) {
-      if (map.isStyleLoaded()) clear();
+      clearFromMap(clear);
       warningFlyTokenRef.current += 1;
       warningLoadedRef.current = false;
       setWarningState("idle");
@@ -1812,8 +1835,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
               map.setFeatureState({ source: "cities", sourceLayer: "cities", id: code }, { level });
             }
           };
-          if (map.isStyleLoaded()) apply();
-          else map.once("load", apply);
+          applyToMap(map, apply, () => alive);
         })
         .catch(() => {
           if (!alive) return;
@@ -1846,9 +1868,9 @@ export default function MapTab({ t, settings, locationActions, visible = true })
         paint: { "raster-opacity": 0.72, "raster-fade-duration": 0, "raster-resampling": "nearest" },
       });
     };
-    if (map.isStyleLoaded()) apply();
-    else map.once("load", apply);
-    return undefined;
+    let alive = true;
+    applyToMap(map, apply, () => alive);
+    return () => { alive = false; };
   }, [precipOn, precip.frames, precip.index, rainScheme, mapAttempt]);
 
   // 天気分布予報（天気5分類・気温分布）。5kmメッシュのため拡大時は
@@ -1869,9 +1891,9 @@ export default function MapTab({ t, settings, locationActions, visible = true })
         paint: { "raster-opacity": 0.72, "raster-fade-duration": 0, "raster-resampling": "nearest" },
       });
     };
-    if (map.isStyleLoaded()) apply();
-    else map.once("load", apply);
-    return undefined;
+    let alive = true;
+    applyToMap(map, apply, () => alive);
+    return () => { alive = false; };
   }, [wdistOn, wdist.frames, wdist.index, mapAttempt]);
 
   // 全球レーダー（RainViewer）
@@ -1881,7 +1903,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
     let alive = true;
     const clear = () => removeLayerAndSource(map, "global-radar", "global-radar");
     if (!globalOn) {
-      if (map.isStyleLoaded()) clear();
+      clearFromMap(clear);
       setGlobalState("idle");
       return undefined;
     }
@@ -1902,8 +1924,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
               paint: { "raster-opacity": 0.85, "raster-fade-duration": 0 },
             });
           };
-          if (map.isStyleLoaded()) apply();
-          else map.once("load", apply);
+          applyToMap(map, apply, () => alive);
         })
         .catch(() => { if (alive) setGlobalState("failed"); });
     };
