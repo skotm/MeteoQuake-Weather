@@ -768,7 +768,8 @@ export default function MapTab({ t, settings, locationActions, visible = true })
     const measure = () => {
       setChromeHeights((prev) => {
         const top = layerBarRef.current?.offsetHeight ?? prev.top;
-        const time = timeBarRef.current?.offsetHeight ?? prev.time;
+        // 時刻バーは該当レイヤーが全部オフだと出さないので、その時は0。
+        const time = timeBarRef.current?.offsetHeight ?? 0;
         return top === prev.top && time === prev.time ? prev : { top, time };
       });
     };
@@ -778,7 +779,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
     if (layerBarRef.current) observer.observe(layerBarRef.current);
     if (timeBarRef.current) observer.observe(timeBarRef.current);
     return () => observer.disconnect();
-  }, []);
+  });
   const [mapFailed, setMapFailed] = useState(false);
   const [municipalities, setMunicipalities] = useState(null);
   const [tapInfo, setTapInfo] = useState(null); // 地図タップした市区町村の情報
@@ -986,7 +987,27 @@ export default function MapTab({ t, settings, locationActions, visible = true })
       return;
     }
     const pref = prefectureForCityCode(area.code);
-    if (!pref) return;
+    const flyToMunicipality = () => {
+      if (token !== warningFlyTokenRef.current) return;
+      const known = municipalities?.find((m) => m.code === area.code);
+      if (known) {
+        focusMapPoint(map, [known.longitude, known.latitude], { zoom: 9.5, duration: 800 });
+        return;
+      }
+      loadMunicipalities()
+        .then((list) => {
+          if (token !== warningFlyTokenRef.current) return;
+          const found = list.find((m) => m.code === area.code);
+          if (found) {
+            focusMapPoint(map, [found.longitude, found.latitude], { zoom: 9.5, duration: 800 });
+          }
+        })
+        .catch(() => { /* 代表座標も取れなければ移動しない */ });
+    };
+    if (!pref) {
+      flyToMunicipality();
+      return;
+    }
     const attempt = (zoom, retriesLeft) => {
       if (token !== warningFlyTokenRef.current) return;
       const onDragStart = () => { warningFlyTokenRef.current += 1; };
@@ -997,6 +1018,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
         const found = loadedBbox();
         if (found) fitToBbox(found);
         else if (retriesLeft > 0) attempt(Math.max(3, zoom - 1.2), retriesLeft - 1);
+        else flyToMunicipality();
       });
       focusMapPoint(map, [pref.longitude, pref.latitude], { zoom, duration: 700 });
     };
@@ -1956,11 +1978,10 @@ export default function MapTab({ t, settings, locationActions, visible = true })
   if (radarOn || precipOn) {
     hudItems.push(
       <div key="rain-legend" className="map-hud-legend">
-        <span style={{ color: tokens.textSecondary }}>
-          {precipOn
-            ? `${t.map.precipAmount} ${PRECIP_MODES[precipMode].unit}`
-            : `${t.map.rainIntensity} ${RAIN_UNIT}`}
-        </span>
+        <div className="map-hud-legend-head" style={{ color: tokens.textSecondary }}>
+          <span>{precipOn ? t.map.precipAmount : t.map.rainIntensity}</span>
+          <span>{precipOn ? PRECIP_MODES[precipMode].unit : RAIN_UNIT}</span>
+        </div>
         <RainLegendBar
           schemeId={rainScheme}
           bounds={precipOn ? PRECIP_MODES[precipMode].bounds : RAIN_BOUNDS}
@@ -1971,36 +1992,30 @@ export default function MapTab({ t, settings, locationActions, visible = true })
   if (wdistOn && wdist.state !== "failed") {
     hudItems.push(
       <div key="wdist-legend" className="map-hud-legend">
-        <span style={{ color: tokens.textSecondary }}>
-          {t.map.wdist}（{t.map.wdistModes[wdistMode]}）
-        </span>
+        <div className="map-hud-legend-head" style={{ color: tokens.textSecondary }}>
+          <span>{t.map.wdistModes[wdistMode]}</span>
+          {wdistMode === "temperature" && <span>℃</span>}
+        </div>
         {wdistMode === "temperature"
-          ? (
-            <>
-              <span style={{ color: tokens.textSecondary }}>℃</span>
-              <TempLegendBar />
-            </>
-          )
+          ? <TempLegendBar />
           : <WeatherCategoryLegend t={t} />}
       </div>,
     );
   }
   if (riskOn) {
     hudItems.push(
-      <div key="risk" className="map-hud-line">
-        <strong>{t.map.risk}（{t.map.riskElements[riskElement]}）</strong>
-        <span>
-          {riskState === "failed"
-            ? t.map.layerUnconfirmed
-            : riskTime
-              ? frameTimeLabel({ validtime: riskTime }, settings.locale)
-              : t.weather.loading}
-        </span>
-      </div>,
-    );
-    if (riskState !== "failed") {
-      hudItems.push(
-        <div key="risk-legend" className="map-hud-legend">
+      <div key="risk" className="map-hud-legend">
+        <div className="map-hud-legend-head">
+          <strong>{t.map.risk}（{t.map.riskElements[riskElement]}）</strong>
+          <span style={{ color: tokens.textSecondary }}>
+            {riskState === "failed"
+              ? t.map.layerUnconfirmed
+              : riskTime
+                ? frameTimeLabel({ validtime: riskTime }, settings.locale)
+                : t.weather.loading}
+          </span>
+        </div>
+        {riskState !== "failed" && (
           <span className="map-warning-legend">
             {RISK_LEGEND_LEVELS.map((item) => (
               <span key={item.id} className="map-warning-legend-item">
@@ -2012,24 +2027,41 @@ export default function MapTab({ t, settings, locationActions, visible = true })
               </span>
             ))}
           </span>
-        </div>,
-      );
-    }
+        )}
+      </div>,
+    );
   }
   if (warningOn) {
     hudItems.push(
-      <div key="warning" className="map-hud-line">
-        <strong>{t.map.warningFill}</strong>
-        <span>{warningState === "failed" ? t.map.layerUnconfirmed : t.map.warningFillLegend}</span>
+      <div key="warning" className="map-hud-legend">
+        <div className="map-hud-legend-head">
+          <strong>{t.map.warningFill}</strong>
+          {warningState === "failed" && (
+            <span style={{ color: tokens.textSecondary }}>{t.map.layerUnconfirmed}</span>
+          )}
+        </div>
+        {warningState !== "failed" && (
+          <span className="map-warning-legend">
+            {[1, 2, 3, 4].map((level) => (
+              <span key={level} className="map-warning-legend-item">
+                <span
+                  className="map-warning-legend-swatch"
+                  style={{ background: WARNING_LEVEL_COLOR[level], borderColor: tokens.cardBorder }}
+                />
+                {t.map.warningLevels[level - 1]}
+              </span>
+            ))}
+          </span>
+        )}
       </div>,
     );
   }
   if (amedasOn && amedasState !== "failed") {
     hudItems.push(
       <div key="amedas-legend" className="map-hud-legend">
-        <span style={{ color: tokens.textSecondary }}>
-          {t.map.amedas}（{t.map.amedasElements[amedasElement]}）
-        </span>
+        <div className="map-hud-legend-head" style={{ color: tokens.textSecondary }}>
+          <span>{t.map.amedas}・{t.map.amedasElements[amedasElement]}</span>
+        </div>
         <GradientLegendBar
           stops={AMEDAS_ELEMENT_DEFS[amedasElement].stops}
           unit={AMEDAS_ELEMENT_DEFS[amedasElement].unit}
@@ -2045,25 +2077,17 @@ export default function MapTab({ t, settings, locationActions, visible = true })
           {himawariState === "failed"
             ? t.map.layerUnconfirmed
             : himawariTime
-              ? `${frameTimeLabel({ validtime: himawariTime }, settings.locale)} · ${t.map.himawariLegend[himawariType]}`
+              ? `${t.map.himawariTypes[himawariType]} ${frameTimeLabel({ validtime: himawariTime }, settings.locale)}`
               : t.weather.loading}
         </span>
       </div>,
     );
   }
-  if (typhoonOn && typhoonState === "ok") {
-    hudItems.push(
-      <div key="typhoon" className="map-hud-line">
-        <strong>{t.map.typhoon}</strong>
-        <span>{t.map.typhoonLegend}</span>
-      </div>,
-    );
-  }
-  if (globalOn) {
+  if (globalOn && globalState === "failed") {
     hudItems.push(
       <div key="global" className="map-hud-line">
         <strong>{t.map.globalRadar}</strong>
-        <span>{globalState === "failed" ? t.map.layerUnconfirmed : t.map.globalRadarLegend}</span>
+        <span style={{ color: tokens.textSecondary }}>{t.map.layerUnconfirmed}</span>
       </div>,
     );
   }
@@ -2370,7 +2394,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
         <div
           ref={panelRef}
           className="map-panel"
-          data-map-occluder="bottom"
+          data-map-occluder=""
           style={{
             maxHeight: sheetHeight ? `${sheetHeight}px` : "48dvh",
             transition: sheetDragging ? "none" : "max-height 300ms var(--ease-drawer)",
@@ -2541,8 +2565,10 @@ export default function MapTab({ t, settings, locationActions, visible = true })
           </div>
         </div>
       )}
-      {/* 時刻バー: タブバーのすぐ上に独立した細いバーとして常時表示。
-          フローティングパネルには入れない。 */}
+      {/* 時刻バー: タブバーのすぐ上に独立した細いバーとして表示。
+          フローティングパネルには入れない。時刻を操作できるレイヤーが
+          全部オフの時はバー自体を出さない（パネルはタブバーに直接連結）。 */}
+      {timeRows.length > 0 && (
       <div
         ref={timeBarRef}
         className={`map-time-bar${hasDetail ? " has-panel" : ""}`}
@@ -2557,12 +2583,9 @@ export default function MapTab({ t, settings, locationActions, visible = true })
           "--mqw-ink": tokens.ink,
         }}
       >
-        {timeRows.length > 0 ? timeRows : (
-          <div className="map-time-empty" style={{ color: tokens.textSecondary }}>
-            {t.map.timeBarEmpty}
-          </div>
-        )}
+        {timeRows}
       </div>
+      )}
     </section>
   );
 }

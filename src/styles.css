@@ -456,16 +456,30 @@ button:active:not(:disabled) { transform: scale(0.97); }
   pointer-events: none;
 }
 .map-hud {
-  border-radius: 14px;
-  padding: 8px 12px;
-  font-size: 12px;
-  line-height: 1.5;
+  border-radius: 12px;
+  padding: 7px 10px;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+/* 凡例は1レイヤー1ブロック、間はヘアラインだけ。見出し行＋色バー/色見本。 */
+.map-hud > div + div {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 0.5px solid rgba(128, 140, 155, 0.35);
 }
 .map-hud-line { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-.map-hud-line strong { font-size: 12.5px; white-space: nowrap; }
-.map-hud-legend { margin: 2px 0 4px; }
-.map-hud .map-rain-legend { width: 200px; max-width: 100%; }
-.map-hud .map-gradient-legend { max-width: 200px; }
+.map-hud-line strong, .map-hud-legend-head strong { font-size: 12px; white-space: nowrap; }
+.map-hud-legend-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.map-hud .map-rain-legend, .map-hud .map-gradient-legend { width: 176px; max-width: 100%; }
+.map-hud .map-rain-legend { margin-top: 3px; }
+.map-hud .map-gradient-legend { margin-top: 3px; }
+.map-hud .map-warning-legend { margin-top: 3px; }
 .map-tap-card { position: relative; padding-right: 34px; font-size: 12.5px; line-height: 1.5; margin-bottom: 10px; }
 .map-tap-close {
   position: absolute; top: 2px; right: 6px;
@@ -501,7 +515,7 @@ button:active:not(:disabled) { transform: scale(0.97); }
 .map-frame-ticks span.is-now { top: 0; width: 2px; height: 8px; background: #0a84ff; }
 .map-rain-legend-block { margin-top: 8px; }
 .map-rain-legend { margin-top: 5px; }
-.map-rain-legend-bar { display: flex; height: 9px; border-radius: 3px; overflow: hidden; }
+.map-rain-legend-bar { display: flex; height: 7px; border-radius: 2px; overflow: hidden; }
 .map-rain-legend-bar span { flex: 1; }
 .map-rain-legend-labels { display: flex; font-size: 10px; line-height: 1.4; font-variant-numeric: tabular-nums; }
 .map-rain-legend-labels span { flex: 1; padding-left: 1px; }
@@ -509,14 +523,14 @@ button:active:not(:disabled) { transform: scale(0.97); }
 .map-temp-legend-labels { font-size: 9px; }
 .map-temp-legend-block { margin-top: 2px; }
 .map-gradient-legend { margin-top: 4px; max-width: 280px; }
-.map-gradient-legend-bar { height: 8px; border-radius: 3px; }
+.map-gradient-legend-bar { height: 7px; border-radius: 2px; }
 .map-gradient-legend-labels {
   display: flex; justify-content: space-between; font-size: 10px; line-height: 1.4;
   font-variant-numeric: tabular-nums;
 }
-.map-warning-legend { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; vertical-align: middle; }
+.map-warning-legend { display: inline-flex; flex-wrap: wrap; gap: 2px 9px; vertical-align: middle; }
 .map-warning-legend-item { display: inline-flex; align-items: center; gap: 4px; }
-.map-warning-legend-swatch { width: 12px; height: 12px; border-radius: 3px; border: 1px solid; }
+.map-warning-legend-swatch { width: 10px; height: 10px; border-radius: 2px; border: 1px solid; flex: none; }
 .setting-category { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 14px 4px; background: none; border: none; font: inherit; font-size: 16px; text-align: left; cursor: pointer; }
 .setting-category + .setting-category { border-top: 1px solid rgba(128, 128, 128, 0.18); }
 .settings-header { display: flex; align-items: center; gap: 12px; }
@@ -634,7 +648,6 @@ button:active:not(:disabled) { transform: scale(0.97); }
     inset 0 0.5px 0 rgba(var(--mqw-ink), 0.14),
     inset 0 -0.5px 0 rgba(var(--mqw-ink), 0.14) !important;
 }
-.map-time-empty { font-size: 12px; text-align: center; padding: 3px 0; }
 .map-time-row {
   display: grid;
   grid-template-columns: minmax(92px, auto) minmax(0, 1fr);

@@ -86,3 +86,22 @@ test("最大ズーム設定より深くは寄らない", () => {
   assert.equal(map.calls[1][1].zoom, 9);
   assert.equal(map.calls[1][1].padding.bottom, 336);
 });
+
+test("横画面の右下パネルは right 扱いで縦の領域を潰さない", () => {
+  const landscape = { left: 0, top: 0, right: 844, bottom: 390, width: 844, height: 390 };
+  const chip = { rect: { left: 10, top: 8, right: 834, bottom: 51 }, edge: "top" };
+  // 辺未指定の右下パネル（幅300・高さ171）と時刻バー（下辺指定）
+  const panel = { left: 534, top: 120, right: 834, bottom: 291 };
+  const timeBar = { rect: { left: 450, top: 292, right: 834, bottom: 341 }, edge: "bottom" };
+  const padding = computeFocusPadding(landscape, [chip, panel, timeBar]);
+  assert.equal(padding.right, 844 - 534 + 16);
+  assert.equal(padding.bottom, 390 - 292 + 16);
+  assert.ok(landscape.height - padding.top - padding.bottom > 150);
+});
+
+test("縦画面の全幅パネルは bottom 扱いのまま", () => {
+  const panel = { left: 12, top: 480, right: 388, bottom: 786 };
+  const padding = computeFocusPadding(container, [panel]);
+  assert.equal(padding.bottom, 800 - 480 + 16);
+  assert.equal(padding.right, MAP_FOCUS_BASE_PADDING.right);
+});

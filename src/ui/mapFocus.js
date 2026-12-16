@@ -36,13 +36,23 @@ export function computeFocusPadding(containerRect, occluderRects = [], options =
       || rect.bottom <= containerRect.top || rect.top >= containerRect.bottom) continue;
     let edge = ["top", "right", "bottom", "left"].includes(entry?.edge) ? entry.edge : null;
     if (!edge) {
-      // 横長の要素は上下どちらか、縦長の要素は左右どちらかへ寄っているとみなす。
+      // 辺が指定されていない要素は、形と位置から寄っている辺を推定する。
+      // 画面幅の大半を占める要素は上下、そうでなければ最も近い画面端
+      // （右下のパネルなら右）を遮蔽辺とみなす。横画面の右パネルを
+      // 下辺扱いすると縦の有効領域がほぼ消えて fitBounds が効かなくなる。
       const size = rectSize(rect);
-      const centerX = (rect.left + rect.right) / 2;
       const centerY = (rect.top + rect.bottom) / 2;
-      edge = size.width / width >= size.height / height
-        ? (centerY >= containerRect.top + height / 2 ? "bottom" : "top")
-        : (centerX >= containerRect.left + width / 2 ? "right" : "left");
+      if (size.width / width >= 0.7) {
+        edge = centerY >= containerRect.top + height / 2 ? "bottom" : "top";
+      } else {
+        const distances = {
+          top: rect.top - containerRect.top,
+          bottom: containerRect.bottom - rect.bottom,
+          left: rect.left - containerRect.left,
+          right: containerRect.right - rect.right,
+        };
+        edge = Object.entries(distances).sort((a, b) => a[1] - b[1])[0][0];
+      }
     }
     const inset = {
       top: rect.bottom - containerRect.top + margin,
