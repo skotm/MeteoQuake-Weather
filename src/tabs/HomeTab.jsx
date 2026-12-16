@@ -80,7 +80,7 @@ function Tile({ label, value, sub, settings }) {
   );
 }
 
-function WarningBanner({ t, locale, location, settings, onCityResolved }) {
+function WarningBanner({ t, locale, location, onCityResolved }) {
   const japan = location && isJapanLocation(location);
   const { value, failed } = usePolled(
     async () => (japan ? (await fetchWarnings(location)) ?? false : false),
@@ -98,49 +98,45 @@ function WarningBanner({ t, locale, location, settings, onCityResolved }) {
   if (!japan || value === false) return null; // 日本国外・区域不明は出さない
   if (value === null) {
     // 取得中・失敗は明示し、正常に見せない。
-    return <p className="home-note">{failed ? t.warnings.unconfirmed : t.warnings.loading}</p>;
+    return <p className="home-warning-plain">{failed ? t.warnings.unconfirmed : t.warnings.loading}</p>;
   }
-  const note = value.city
-    ? t.warnings.cityNote(locale === "ja" ? value.city.nameJa : value.city.nameEn)
-    : t.warnings.areaNote(locale === "ja" ? value.office.nameJa : value.office.nameEn);
+  // 範囲の区別だけ小さく残す（市区町村特定か、都道府県単位のフォールバックか）。
+  const scope = value.city
+    ? t.warnings.cityScope(locale === "ja" ? value.city.nameJa : value.city.nameEn)
+    : t.warnings.areaScope(locale === "ja" ? value.office.nameJa : value.office.nameEn);
   if (value.warnings.length === 0) {
     return (
-      <p className="home-note">
-        {t.warnings.none} · {note}
+      <p className="home-warning-plain">
+        {t.warnings.none} · {scope}
         {value.stale || failed ? ` · ${t.warnings.stale}` : ""}
       </p>
     );
   }
   const maxLevel = Math.max(...value.warnings.map((warning) => warning.level));
+  const names = value.warnings.map((warning) => (locale === "ja" ? warning.ja : warning.en)).join("・");
+  const issued = value.reportDatetime ? t.warnings.issued(value.reportDatetime.slice(11, 16)) : "";
   return (
-    <HomeGlass
-      settings={settings}
-      className="home-warning-band"
-      style={{ borderLeft: `5px solid ${WARNING_LEVEL_COLOR[maxLevel]}` }}
-    >
-      <strong className="home-warning-title">{t.warnings.title}</strong>
-      <span className="home-warning-note">
-        {note}
-        {value.stale || failed ? ` · ${t.warnings.stale}` : ""}
-      </span>
-      <span className="warning-chips">
-        {value.warnings.map((warning) => (
-          <span
-            key={warning.code}
-            className="warning-chip"
-            style={{ background: WARNING_LEVEL_COLOR[warning.level], color: WARNING_LEVEL_TEXT[warning.level] }}
-          >
-            {locale === "ja" ? warning.ja : warning.en}
+    <WarningTimelineSection
+      t={t}
+      locale={locale}
+      value={value}
+      bandStyle={{ background: WARNING_LEVEL_COLOR[maxLevel], color: WARNING_LEVEL_TEXT[maxLevel] }}
+      bandLabel={(
+        <>
+          <strong className="home-warning-names">{names}</strong>
+          <span className="home-warning-meta">
+            {scope}
+            {issued ? ` · ${issued}` : ""}
+            {value.stale || failed ? ` · ${t.warnings.stale}` : ""}
           </span>
-        ))}
-      </span>
-      <WarningTimelineSection t={t} locale={locale} value={value} />
-    </HomeGlass>
+        </>
+      )}
+    />
   );
 }
 
-// バナーを開いたときだけ時系列推移を取得して表示する（約400KBのため遅延）。
-function WarningTimelineSection({ t, locale, value }) {
+// 全幅の色帯。タップで開いたときだけ時系列推移を取得して表示する（約400KBのため遅延）。
+function WarningTimelineSection({ t, locale, value, bandStyle, bandLabel }) {
   const [open, setOpen] = useState(false);
   const [state, setState] = useState({ data: null, failed: false });
   useEffect(() => {
@@ -153,25 +149,30 @@ function WarningTimelineSection({ t, locale, value }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, value.office?.code, value.city?.code]);
   return (
-    <>
+    <div className="home-warning">
       <button
         type="button"
-        className="home-warning-toggle"
+        className="home-warning-band"
+        style={bandStyle}
         aria-expanded={open}
+        aria-label={t.warnings.timelineTitle}
         onClick={() => setOpen(!open)}
       >
-        {open ? t.home.showLess : `${t.warnings.timelineTitle} ›`}
+        {bandLabel}
+        <span className="home-warning-chevron" aria-hidden="true">{open ? "⌄" : "›"}</span>
       </button>
       {open && (
-        state.data ? (
-          <WarningTimeline t={t} locale={locale} data={state.data} headline={value.headline} />
-        ) : (
-          <p className="warning-timeline-note" style={{ flexBasis: "100%" }}>
-            {state.failed ? t.warnings.timelineUnconfirmed : t.warnings.timelineLoading}
-          </p>
-        )
+        <div className="home-warning-detail">
+          {state.data ? (
+            <WarningTimeline t={t} locale={locale} data={state.data} headline={value.headline} />
+          ) : (
+            <p className="warning-timeline-note">
+              {state.failed ? t.warnings.timelineUnconfirmed : t.warnings.timelineLoading}
+            </p>
+          )}
+        </div>
       )}
-    </>
+    </div>
   );
 }
 
@@ -1224,7 +1225,6 @@ export default function HomeTab({ t, settings, locationActions }) {
         t={t}
         locale={locale}
         location={location}
-        settings={settings}
         onCityResolved={(id, city) => rename(id, { cityCode: city.code, cityNameJa: city.nameJa })}
       />
 
