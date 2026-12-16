@@ -24,6 +24,14 @@ import {
   alignSeries,
   normalizeProfile,
   PROFILE_MODEL_IDS,
+  diffValue,
+  diffColor,
+  gridDiffField,
+  nearestGridPoint,
+  gridPointSnapshot,
+  gridPointSeries,
+  GRID_LATS,
+  GRID_LONS,
 } from "../src/data/models.js";
 
 test("モデル系列を正規化できる", () => {
@@ -186,4 +194,65 @@ test("鉛直プロファイル正規化", () => {
   const row850 = profile.byModel.ecmwf_ifs025.find((r) => r.level === 850);
   assert.equal(row850.temperature[0], -2);
   assert.equal(row850.windDirection[0], 315);
+});
+
+test("差分値は欠測を含むと null、符号はA−B", () => {
+  assert.equal(diffValue(5, 2), 3);
+  assert.equal(diffValue(2, 5), -3);
+  assert.equal(diffValue(null, 2), null);
+  assert.equal(diffValue(5, null), null);
+  assert.equal(diffValue(Number.NaN, 2), null);
+});
+
+test("差分色は0付近と欠測で無色、正負で色相が分かれる", () => {
+  assert.equal(diffColor("precip", 0.4), null);
+  assert.equal(diffColor("precip", -0.4), null);
+  assert.equal(diffColor("temp850", 0.9), null);
+  assert.equal(diffColor("precip", null), null);
+  assert.ok(diffColor("precip", 3));
+  assert.notEqual(diffColor("precip", 3), diffColor("precip", -3));
+  assert.notEqual(diffColor("temp850", 4), diffColor("temp850", -4));
+  // 大きい差ほど濃い段階になる
+  assert.notEqual(diffColor("precip", 0.6), diffColor("precip", 25));
+});
+
+test("差分場は欠測格子を塗らない", () => {
+  const points = GRID_LATS.length * GRID_LONS.length;
+  const make = (precip, temp) => ({
+    id: "x",
+    precip: Array.from({ length: points }, () => [precip, precip, precip]),
+    temp850: Array.from({ length: points }, () => [temp, temp, temp]),
+  });
+  const a = make(2, -3);
+  const b = make(1, 1);
+  b.temp850[0] = [null, null, null];
+  const precipField = gridDiffField(a, b, "precip", 2);
+  assert.equal(precipField[0][0], 3); // (2*3) - (1*3)
+  const tempField = gridDiffField(a, b, "temp850", 2);
+  assert.equal(tempField[0][0], null);
+  assert.equal(tempField[0][1], -4);
+});
+
+test("最寄り格子は丸めて範囲内に寄せる", () => {
+  const point = nearestGridPoint(35.68, 139.77);
+  assert.equal(point.lat, 36);
+  assert.equal(point.lon, 140);
+  assert.equal(point.pointIndex, point.latIndex * GRID_LONS.length + point.lonIndex);
+  const edge = nearestGridPoint(20, 160);
+  assert.equal(edge.lat, GRID_LATS[0]);
+  assert.equal(edge.lon, GRID_LONS[GRID_LONS.length - 1]);
+});
+
+test("格子点スナップショットと時系列", () => {
+  const models = [
+    { id: "a", precip: [[1, 2, 3]], temp850: [[-6, -5, -4]] },
+    { id: "b", precip: [[0, 0, 1]], temp850: [[-2, null, 0]] },
+  ];
+  const snapshot = gridPointSnapshot(models, 0, 2);
+  assert.equal(snapshot.rows[0].precip, 6);
+  assert.equal(snapshot.rows[1].temp850, 0);
+  assert.equal(snapshot.precipRange, 5);
+  assert.equal(snapshot.temp850Range, 4);
+  assert.deepEqual(gridPointSeries(models[0], "precip", 0, 3), [null, null, 6]);
+  assert.deepEqual(gridPointSeries(models[1], "temp850", 0, 3), [-2, null, 0]);
 });

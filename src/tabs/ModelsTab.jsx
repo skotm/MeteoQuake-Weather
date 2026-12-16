@@ -17,6 +17,12 @@ import {
   precipColor,
   PRECIP_STOPS,
   contourSegments,
+  MODEL_DIFF_VARS,
+  diffColor,
+  gridDiffField,
+  nearestGridPoint,
+  gridPointSnapshot,
+  gridPointSeries,
   GRID_LATS,
   GRID_LONS,
   GRID_API_COST,
@@ -346,7 +352,30 @@ function hexToRgb(hex) {
   return [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
 }
 
-function ModelMap({ model, index, mode, tokens, noDataLabel }) {
+function mapPickHandler(onPick) {
+  if (!onPick) return undefined;
+  return (event) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const lon = MAP_BOUNDS.lonMin + ((event.clientX - rect.left) / rect.width) * (MAP_BOUNDS.lonMax - MAP_BOUNDS.lonMin);
+    const lat = MAP_BOUNDS.latMax - ((event.clientY - rect.top) / rect.height) * (MAP_BOUNDS.latMax - MAP_BOUNDS.latMin);
+    onPick(nearestGridPoint(lat, lon));
+  };
+}
+
+function drawSelectedPoint(ctx, point, px, py, mode) {
+  if (!point) return;
+  ctx.strokeStyle = mode === "dark" ? "#ffffff" : "#15161a";
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.arc(px(point.lon), py(point.lat), 5, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = mode === "dark" ? "#ffffff" : "#15161a";
+  ctx.beginPath();
+  ctx.arc(px(point.lon), py(point.lat), 1.6, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function ModelMap({ model, index, mode, tokens, noDataLabel, onPick, selectedPoint }) {
   const canvasRef = useRef(null);
   const width = 360;
   const height = 300;
@@ -468,23 +497,249 @@ function ModelMap({ model, index, mode, tokens, noDataLabel }) {
     ctx.lineWidth = 1;
     ctx.strokeRect(0.5, 0.5, width - 1, height - 1);
 
+    drawSelectedPoint(ctx, selectedPoint, px, py, mode);
+
     if (!hasData) {
       ctx.fillStyle = tokens.textSecondary;
       ctx.font = "600 15px sans-serif";
       ctx.textAlign = "center";
       ctx.fillText(noDataLabel, width / 2, height / 2);
     }
-  }, [model, index, mode, tokens, noDataLabel]);
+  }, [model, index, mode, tokens, noDataLabel, selectedPoint]);
 
-  return <canvas ref={canvasRef} className="model-map-canvas" style={{ width: "100%", height: "auto" }} />;
+  return (
+    <canvas
+      ref={canvasRef}
+      className="model-map-canvas"
+      style={{ width: "100%", height: "auto", cursor: onPick ? "pointer" : undefined }}
+      onClick={mapPickHandler(onPick)}
+    />
+  );
 }
 
-function MapComparison({ t, locale }) {
+// 差分図（A−B）。格子セルそのまま塗り、補間しない。
+// どちらか一方でも欠測の格子と0付近は無色。
+function DiffMap({ modelA, modelB, variable, index, mode, tokens, noDataLabel, onPick, selectedPoint }) {
+  const canvasRef = useRef(null);
+  const width = 540;
+  const height = 450;
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+    const ctx = canvas.getContext("2d");
+    ctx.scale(dpr, dpr);
+    const { lonMin, lonMax, latMin, latMax } = MAP_BOUNDS;
+    const px = (lon) => ((lon - lonMin) / (lonMax - lonMin)) * width;
+    const py = (lat) => (1 - (lat - latMin) / (latMax - latMin)) * height;
+
+    ctx.fillStyle = mode === "dark" ? "#10141a" : "#e8edf1";
+    ctx.fillRect(0, 0, width, height);
+
+    const field = gridDiffField(modelA, modelB, variable, index);
+    const hasData = field.flat().some((v) => v != null);
+    GRID_LATS.forEach((lat, j) => {
+      GRID_LONS.forEach((lon, i) => {
+        const color = diffColor(variable, field[j][i]);
+        if (!color) return;
+        ctx.fillStyle = color;
+        ctx.globalAlpha = 0.82;
+        ctx.fillRect(px(lon - 0.5), py(lat + 0.5), px(lon + 0.5) - px(lon - 0.5), py(lat - 0.5) - py(lat + 0.5));
+      });
+    });
+    ctx.globalAlpha = 1;
+
+    ctx.strokeStyle = mode === "dark" ? "rgba(255,255,255,0.45)" : "rgba(21,22,26,0.4)";
+    ctx.lineWidth = 0.7;
+    for (const ring of COASTLINE_RINGS) {
+      ctx.beginPath();
+      ring.forEach(([lon, lat], i) => {
+        if (i === 0) ctx.moveTo(px(lon), py(lat));
+        else ctx.lineTo(px(lon), py(lat));
+      });
+      ctx.stroke();
+    }
+    ctx.fillStyle = mode === "dark" ? "rgba(255,255,255,0.8)" : "rgba(21,22,26,0.7)";
+    for (const [lon, lat] of CITY_DOTS) {
+      if (lat < latMin) continue;
+      ctx.beginPath();
+      ctx.arc(px(lon), py(lat), 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.strokeStyle = tokens.divider;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(0.5, 0.5, width - 1, height - 1);
+    drawSelectedPoint(ctx, selectedPoint, px, py, mode);
+    if (!hasData) {
+      ctx.fillStyle = tokens.textSecondary;
+      ctx.font = "600 15px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(noDataLabel, width / 2, height / 2);
+    }
+  }, [modelA, modelB, variable, index, mode, tokens, noDataLabel, selectedPoint]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      className="model-map-canvas model-diff-canvas"
+      style={{ width: "100%", height: "auto", cursor: onPick ? "pointer" : undefined }}
+      onClick={mapPickHandler(onPick)}
+    />
+  );
+}
+
+// 格子点の時系列（モデルごとの細線、現在時刻に縦線）。
+function GridSeriesChart({ times, models, variable, pointIndex, index, tokens, label }) {
+  const width = 720;
+  const height = 170;
+  const pad = { left: 44, right: 10, top: 10, bottom: 24 };
+  const series = models.map((model) => ({
+    id: model.id,
+    values: gridPointSeries(model, variable, pointIndex, times.length),
+  }));
+  const all = series.flatMap((item) => item.values).filter((v) => v != null);
+  if (all.length === 0) return null;
+  let min = Math.min(...all);
+  let max = Math.max(...all);
+  if (variable === "precip") min = Math.min(0, min);
+  if (min === max) { min -= 1; max += 1; }
+  const x = (i) => pad.left + (i / Math.max(1, times.length - 1)) * (width - pad.left - pad.right);
+  const y = (v) => pad.top + (1 - (v - min) / (max - min)) * (height - pad.top - pad.bottom);
+  const segments = (arr) => {
+    const out = [];
+    let current = [];
+    arr.forEach((value, i) => {
+      if (value == null) {
+        if (current.length > 1) out.push(current.join(" "));
+        current = [];
+      } else {
+        current.push(`${x(i).toFixed(1)},${y(value).toFixed(1)}`);
+      }
+    });
+    if (current.length > 1) out.push(current.join(" "));
+    return out;
+  };
+  return (
+    <div>
+      <p className="weather-foot" style={{ color: tokens.textSecondary, margin: "10px 0 2px" }}>{label}</p>
+      <svg viewBox={`0 0 ${width} ${height}`} className="model-chart" role="img">
+        {[min, max].map((tick) => (
+          <g key={tick}>
+            <line x1={pad.left} x2={width - pad.right} y1={y(tick)} y2={y(tick)} stroke={tokens.divider} />
+            <text x={pad.left - 6} y={y(tick) + 4} textAnchor="end" fontSize="12" fill={tokens.textSecondary}>
+              {tick.toFixed(0)}
+            </text>
+          </g>
+        ))}
+        {series.map((item) => {
+          const meta = MODELS.find((entry) => entry.id === item.id);
+          return segments(item.values).map((points, segIndex) => (
+            <polyline
+              key={`${item.id}-${segIndex}`}
+              points={points}
+              fill="none"
+              stroke={meta?.color}
+              strokeWidth="1.5"
+              strokeDasharray={meta?.ai ? "5 3" : undefined}
+              opacity="0.85"
+            />
+          ));
+        })}
+        <line
+          x1={x(index)} x2={x(index)} y1={pad.top} y2={height - pad.bottom}
+          stroke={tokens.accentText} strokeWidth="1.4" strokeDasharray="4 3"
+        />
+        {Array.from({ length: Math.floor((times.length - 1) / 24) + 1 }, (_, k) => k * 24).map((i) => (
+          <text
+            key={i} x={x(i)} y={height - 6}
+            textAnchor={i === 0 ? "start" : "middle"} fontSize="12" fill={tokens.textSecondary}
+          >
+            {formatTime(times[i]).slice(0, 5)}
+          </text>
+        ))}
+      </svg>
+    </div>
+  );
+}
+
+// 格子タップ詳細シート。値は時刻スライダー（index）に追従する。
+function GridDetail({ t, grid, point, index, tokens, onClose }) {
+  const snapshot = gridPointSnapshot(grid.models, point.pointIndex, index);
+  const fmt = (value) => (value == null ? "—" : value.toFixed(1));
+  return (
+    <div className="grid-detail" style={{ borderColor: tokens.divider }}>
+      <div className="grid-detail-head">
+        <div>
+          <strong>{t.models.gridDetailTitle(point.lat.toFixed(1), point.lon.toFixed(1))}</strong>
+          <span style={{ color: tokens.textSecondary }}>
+            {" · "}{formatTime(grid.times[index])}
+          </span>
+        </div>
+        <button type="button" className="secondary-button grid-detail-close" onClick={onClose}>
+          {t.models.gridClose}
+        </button>
+      </div>
+      <p className="weather-foot" style={{ color: tokens.textTertiary }}>{t.models.gridDetailNote}</p>
+      <div className="model-table-wrap">
+        <table className="model-table grid-detail-table">
+          <thead>
+            <tr>
+              <th style={{ color: tokens.textSecondary }}>{t.models.tableModel}</th>
+              <th style={{ color: tokens.textSecondary }}>{t.models.diffPrecip}<span className="model-table-unit">mm/3h</span></th>
+              <th style={{ color: tokens.textSecondary }}>{t.models.diffTemp850}<span className="model-table-unit">°C</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {snapshot.rows.map((row) => {
+              const meta = MODELS.find((entry) => entry.id === row.id);
+              return (
+                <tr key={row.id} style={{ borderColor: tokens.divider }}>
+                  <th>
+                    <span className="model-dot" style={{ background: meta?.color }} />
+                    {meta?.label}
+                    {meta?.ai ? <span className="model-ai-tag">AI</span> : null}
+                  </th>
+                  <td>{fmt(row.precip)}</td>
+                  <td>{fmt(row.temp850)}</td>
+                </tr>
+              );
+            })}
+            <tr className="model-table-range" style={{ borderColor: tokens.divider }}>
+              <th style={{ color: tokens.textSecondary }}>{t.models.range}</th>
+              <td>{fmt(snapshot.precipRange)}</td>
+              <td>{fmt(snapshot.temp850Range)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <GridSeriesChart
+        times={grid.times} models={grid.models} variable="precip"
+        pointIndex={point.pointIndex} index={index} tokens={tokens}
+        label={`${t.models.diffPrecip} (mm/3h)`}
+      />
+      <GridSeriesChart
+        times={grid.times} models={grid.models} variable="temp850"
+        pointIndex={point.pointIndex} index={index} tokens={tokens}
+        label={`${t.models.diffTemp850} (°C)`}
+      />
+    </div>
+  );
+}
+
+function MapComparison({ t, locale, runTimes }) {
   const { mode, tokens } = useContext(ThemeContext);
   const [open, setOpen] = useState(false);
   const [grid, setGrid] = useState(null);
   const [failed, setFailed] = useState(false);
   const [step, setStep] = useState(0);
+  const [view, setView] = useState("maps");
+  const [diffA, setDiffA] = useState("ecmwf_ifs025");
+  const [diffB, setDiffB] = useState("gfs_seamless");
+  const [diffVar, setDiffVar] = useState("precip");
+  const [selectedPoint, setSelectedPoint] = useState(null);
 
   useEffect(() => {
     if (!open || grid) return undefined;
@@ -540,34 +795,166 @@ function MapComparison({ t, locale }) {
               aria-label={t.models.mapTitle}
             />
           </div>
-          <div className="model-map-grid">
-            {grid.models.filter((model) => model.temp850.some((series) => series?.[index] != null) || model.precip.some((series) => series?.[index] != null)).map((model) => {
-              const meta = MODELS.find((entry) => entry.id === model.id);
-              return (
-                <figure key={model.id} className="model-map-cell">
-                  <figcaption>
-                    <span className="model-dot" style={{ background: meta?.color }} />
-                    {meta?.label}
-                    <span style={{ color: tokens.textSecondary }}>{meta?.org}</span>
-                  </figcaption>
-                  <ModelMap model={model} index={index} mode={mode} tokens={tokens} noDataLabel={t.models.noData} />
-                </figure>
-              );
-            })}
+          <div className="map-view-controls">
+            <div
+              className="segmented"
+              style={{ background: tokens.cardBg, borderColor: tokens.cardBorder }}
+              role="group"
+              aria-label={t.models.mapTitle}
+            >
+              {[["maps", t.models.mapViewMaps], ["diff", t.models.mapViewDiff]].map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={id === view ? "is-active" : ""}
+                  style={{ color: id === view ? tokens.text : tokens.textSecondary }}
+                  onClick={() => setView(id)}
+                  aria-pressed={id === view}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {view === "diff" && (
+              <>
+                <label className="diff-model-select">
+                  A
+                  <select value={diffA} onChange={(event) => setDiffA(event.target.value)}>
+                    {MODELS.map((model) => (
+                      <option key={model.id} value={model.id}>{model.label}</option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  className="secondary-button diff-swap"
+                  aria-label={t.models.diffSwap}
+                  title={t.models.diffSwap}
+                  onClick={() => { setDiffA(diffB); setDiffB(diffA); }}
+                >
+                  ⇄
+                </button>
+                <label className="diff-model-select">
+                  B
+                  <select value={diffB} onChange={(event) => setDiffB(event.target.value)}>
+                    {MODELS.map((model) => (
+                      <option key={model.id} value={model.id}>{model.label}</option>
+                    ))}
+                  </select>
+                </label>
+                <div
+                  className="segmented"
+                  style={{ background: tokens.cardBg, borderColor: tokens.cardBorder }}
+                  role="group"
+                  aria-label={t.models.mapViewDiff}
+                >
+                  {[["precip", t.models.diffPrecip], ["temp850", t.models.diffTemp850]].map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={id === diffVar ? "is-active" : ""}
+                      style={{ color: id === diffVar ? tokens.text : tokens.textSecondary }}
+                      onClick={() => setDiffVar(id)}
+                      aria-pressed={id === diffVar}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
-          <div className="precip-legend" aria-label={t.models.precipLegend}>
-            <span style={{ color: tokens.textSecondary }}>{t.models.precipLegend}</span>
-            {PRECIP_STOPS.map(([threshold, color]) => (
-              <span key={threshold} className="precip-legend-item">
-                <span className="precip-legend-swatch" style={{ background: color }} />
-                {threshold}
-              </span>
-            ))}
-          </div>
-          <p className="weather-foot" style={{ color: tokens.textTertiary }}>
-            {t.models.mapCaption}
-            {grid.stale ? ` · ${t.weather.stale}` : ""}
-          </p>
+          {view === "maps" ? (
+            <>
+              <div className="model-map-grid">
+                {grid.models.filter((model) => model.temp850.some((series) => series?.[index] != null) || model.precip.some((series) => series?.[index] != null)).map((model) => {
+                  const meta = MODELS.find((entry) => entry.id === model.id);
+                  return (
+                    <figure key={model.id} className="model-map-cell">
+                      <figcaption>
+                        <span className="model-dot" style={{ background: meta?.color }} />
+                        {meta?.label}
+                        <span style={{ color: tokens.textSecondary }}>{meta?.org}</span>
+                      </figcaption>
+                      <ModelMap
+                        model={model} index={index} mode={mode} tokens={tokens}
+                        noDataLabel={t.models.noData}
+                        onPick={setSelectedPoint} selectedPoint={selectedPoint}
+                      />
+                    </figure>
+                  );
+                })}
+              </div>
+              <div className="precip-legend" aria-label={t.models.precipLegend}>
+                <span style={{ color: tokens.textSecondary }}>{t.models.precipLegend}</span>
+                {PRECIP_STOPS.map(([threshold, color]) => (
+                  <span key={threshold} className="precip-legend-item">
+                    <span className="precip-legend-swatch" style={{ background: color }} />
+                    {threshold}
+                  </span>
+                ))}
+              </div>
+              <p className="weather-foot" style={{ color: tokens.textTertiary }}>
+                {t.models.mapCaption} {t.models.gridTapHint}
+                {grid.stale ? ` · ${t.weather.stale}` : ""}
+              </p>
+            </>
+          ) : (
+            <>
+              <DiffMap
+                modelA={grid.models.find((model) => model.id === diffA)}
+                modelB={grid.models.find((model) => model.id === diffB)}
+                variable={diffVar} index={index} mode={mode} tokens={tokens}
+                noDataLabel={t.models.noData}
+                onPick={setSelectedPoint} selectedPoint={selectedPoint}
+              />
+              <div className="precip-legend" aria-label={t.models.mapViewDiff}>
+                <span style={{ color: tokens.textSecondary }}>
+                  {MODELS.find((model) => model.id === diffA)?.label}
+                  {" − "}
+                  {MODELS.find((model) => model.id === diffB)?.label}
+                  {" · "}{MODEL_DIFF_VARS[diffVar].unit}
+                </span>
+                {[...MODEL_DIFF_VARS[diffVar].thresholds].reverse().map((threshold, i) => (
+                  <span key={`neg-${threshold}`} className="precip-legend-item">
+                    <span
+                      className="precip-legend-swatch"
+                      style={{ background: MODEL_DIFF_VARS[diffVar].negative[MODEL_DIFF_VARS[diffVar].thresholds.length - 1 - i] }}
+                    />
+                    −{threshold}
+                  </span>
+                ))}
+                {MODEL_DIFF_VARS[diffVar].thresholds.map((threshold, i) => (
+                  <span key={`pos-${threshold}`} className="precip-legend-item">
+                    <span
+                      className="precip-legend-swatch"
+                      style={{ background: MODEL_DIFF_VARS[diffVar].positive[i] }}
+                    />
+                    +{threshold}
+                  </span>
+                ))}
+              </div>
+              <p className="weather-foot" style={{ color: tokens.textTertiary }}>
+                {[diffA, diffB].map((id) => {
+                  const meta = MODELS.find((model) => model.id === id);
+                  const run = runTimes?.[id];
+                  return run != null
+                    ? `${meta?.label} ${t.models.initTime(new Date(run * 1000).toISOString().slice(5, 16).replace("T", " ").replace("-", "/") + " UTC")}`
+                    : `${meta?.label} ${t.models.diffInitUnknown}`;
+                }).join(" · ")}
+              </p>
+              <p className="weather-foot" style={{ color: tokens.textTertiary }}>
+                {t.models.diffCaption} {t.models.gridTapHint}
+                {grid.stale ? ` · ${t.weather.stale}` : ""}
+              </p>
+            </>
+          )}
+          {selectedPoint && (
+            <GridDetail
+              t={t} grid={grid} point={selectedPoint} index={index}
+              tokens={tokens} onClose={() => setSelectedPoint(null)}
+            />
+          )}
         </>
       )}
     </Glass>
@@ -1144,7 +1531,7 @@ export default function ModelsTab({ t, settings, locationActions }) {
         <Glass className="panel" radius={20}>
           <p style={{ color: tokens.textSecondary }}>{t.models.noLocation}</p>
         </Glass>
-        <MapComparison t={t} locale={locale} />
+        <MapComparison t={t} locale={locale} runTimes={runTimes} />
       </section>
     );
   }
@@ -1328,7 +1715,7 @@ export default function ModelsTab({ t, settings, locationActions }) {
       <EnsembleSection t={t} location={location} rangeDays={rangeDays} settings={settings} />
       <MeteogramSection t={t} location={location} />
       <ProfileSection t={t} location={location} cursor={cursor} dataTimes={data?.times} settings={settings} />
-      <MapComparison t={t} locale={locale} />
+      <MapComparison t={t} locale={locale} runTimes={runTimes} />
     </section>
   );
 }

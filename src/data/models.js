@@ -256,6 +256,98 @@ export function precipColor(mm3h) {
   return color;
 }
 
+// ── モデル差分図・格子タップ詳細（既存の格子取得を再利用、追加取得なし） ──
+// 差分変数は降水3時間積算と850hPa気温。色は発散配色で、0付近は無色。
+// 降水は正（Aが多い）=青系・負=橙系、気温は正（Aが暖かい）=赤系・負=青系。
+export const MODEL_DIFF_VARS = {
+  precip: {
+    unit: "mm/3h",
+    decimals: 1,
+    thresholds: [0.5, 1, 2, 5, 10, 20],
+    positive: ["#bae6fd", "#7dd3fc", "#38bdf8", "#2563eb", "#1e40af", "#312e81"],
+    negative: ["#fed7aa", "#fdba74", "#fb923c", "#ea580c", "#c2410c", "#7c2d12"],
+  },
+  temp850: {
+    unit: "°C",
+    decimals: 1,
+    thresholds: [1, 2, 3, 5, 8, 12],
+    positive: ["#fecaca", "#fca5a5", "#f87171", "#dc2626", "#991b1b", "#450a0a"],
+    negative: ["#bfdbfe", "#93c5fd", "#60a5fa", "#2563eb", "#1e40af", "#172554"],
+  },
+};
+
+// 差分値。どちらか一方でも欠測なら null（塗らない・補間で埋めない）。
+export function diffValue(a, b) {
+  if (a == null || b == null || !Number.isFinite(a) || !Number.isFinite(b)) return null;
+  return a - b;
+}
+
+// 差分の色。最小閾値未満（0付近）と欠測は null（無色）。
+export function diffColor(variable, value) {
+  const def = MODEL_DIFF_VARS[variable];
+  if (!def || value == null || !Number.isFinite(value)) return null;
+  const abs = Math.abs(value);
+  if (abs < def.thresholds[0]) return null;
+  let stage = 0;
+  def.thresholds.forEach((threshold, i) => {
+    if (abs >= threshold) stage = i;
+  });
+  return value > 0 ? def.positive[stage] : def.negative[stage];
+}
+
+// 格子モデル1つ分の変数値（時刻 index）。降水は3時間積算。
+export function gridValueAt(model, variable, pointIndex, index) {
+  if (!model) return null;
+  if (variable === "precip") return precip3h(model.precip?.[pointIndex], index);
+  return model.temp850?.[pointIndex]?.[index] ?? null;
+}
+
+// 差分場 [緯度index][経度index]。欠測を含む格子は null。
+export function gridDiffField(modelA, modelB, variable, index) {
+  return GRID_LATS.map((_, j) =>
+    GRID_LONS.map((_, i) => {
+      const pointIndex = j * GRID_LONS.length + i;
+      return diffValue(
+        gridValueAt(modelA, variable, pointIndex, index),
+        gridValueAt(modelB, variable, pointIndex, index),
+      );
+    }),
+  );
+}
+
+// 緯度経度から最寄り格子点。格子範囲外は端に寄せる。
+export function nearestGridPoint(latitude, longitude) {
+  const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+  const latIndex = clamp(Math.round(latitude - GRID_LATS[0]), 0, GRID_LATS.length - 1);
+  const lonIndex = clamp(Math.round(longitude - GRID_LONS[0]), 0, GRID_LONS.length - 1);
+  return {
+    latIndex,
+    lonIndex,
+    lat: GRID_LATS[latIndex],
+    lon: GRID_LONS[lonIndex],
+    pointIndex: latIndex * GRID_LONS.length + lonIndex,
+  };
+}
+
+// 格子点における全モデルの値と幅（最大−最小）。欠測モデルは null のまま。
+export function gridPointSnapshot(models, pointIndex, index) {
+  const rows = (models ?? []).map((model) => ({
+    id: model.id,
+    precip: gridValueAt(model, "precip", pointIndex, index),
+    temp850: gridValueAt(model, "temp850", pointIndex, index),
+  }));
+  const rangeOf = (key) => {
+    const values = rows.map((row) => row[key]).filter((v) => v != null && Number.isFinite(v));
+    return values.length >= 2 ? Math.max(...values) - Math.min(...values) : null;
+  };
+  return { rows, precipRange: rangeOf("precip"), temp850Range: rangeOf("temp850") };
+}
+
+// 格子点の時系列（全時刻）。降水は3時間積算に直す。
+export function gridPointSeries(model, variable, pointIndex, length) {
+  return Array.from({ length }, (_, index) => gridValueAt(model, variable, pointIndex, index));
+}
+
 // 系列の平均と最小〜最大（ばらつき帯）を作る。
 export function seriesStats(series) {
   const length = series[0]?.values.length ?? 0;

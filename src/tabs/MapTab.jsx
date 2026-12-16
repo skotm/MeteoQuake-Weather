@@ -2242,7 +2242,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     const map = mapRef.current;
     if (!map) return undefined;
     const clear = () => {
-      for (const id of ["model-label", "model-line-major", "model-line", "model-arrow",
+      for (const id of ["model-label", "model-line-emphasis", "model-line-major", "model-line", "model-arrow",
         "model-fill-line", "model-fill", "model-fill-img"]) {
         if (map.getLayer(id)) map.removeLayer(id);
       }
@@ -2356,11 +2356,23 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
         filter: ["==", ["get", "major"], 1],
         paint: { "line-color": lineColor, "line-width": 1.6, "line-opacity": 0.9 },
       });
+      // 強調線（850hPa気温の-6℃）。ライト/ダーク両方で読める橙。
+      const emphasisColor = mode === "dark" ? "#fbbf24" : "#b45309";
+      if (def.emphasisLevel != null) {
+        map.addLayer({
+          id: "model-line-emphasis", type: "line", source: "model-field",
+          filter: ["==", ["get", "emphasis"], 1],
+          paint: { "line-color": emphasisColor, "line-width": 2.4, "line-opacity": 0.95 },
+        });
+      }
       const labelFeatures = labels.map((feature) => ({
         ...feature,
         properties: {
           ...feature.properties,
-          labelIconId: `${LABEL_IMAGE_PREFIX}${feature.properties.label}|${lineColor}`,
+          labelIconId: `${LABEL_IMAGE_PREFIX}${feature.properties.label}|${
+            def.emphasisLevel != null && feature.properties.level === def.emphasisLevel
+              ? emphasisColor : lineColor
+          }`,
         },
       }));
       map.addSource("model-labels", {
@@ -3026,6 +3038,22 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
               def.temperature && settings.tempUnit === "f"
                 ? Math.round(def.step * 9 / 5) : def.step,
               unit,
+            )}
+            {def.emphasisLevel != null && (
+              <>
+                {" · "}
+                <span
+                  aria-hidden="true"
+                  style={{
+                    display: "inline-block", width: 14, height: 3, borderRadius: 2,
+                    verticalAlign: "middle", marginRight: 4,
+                    background: mode === "dark" ? "#fbbf24" : "#b45309",
+                  }}
+                />
+                {t.map.modelEmphasisNote(
+                  `${Math.round(convertTemp(def.emphasisLevel, settings.tempUnit))}${unit}`,
+                )}
+              </>
             )}
           </div>
         ) : null}

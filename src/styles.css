@@ -1249,6 +1249,45 @@ button:active:not(:disabled) { transform: scale(0.97); }
 }
 .precip-legend-item { display: inline-flex; align-items: center; gap: 3px; }
 .precip-legend-swatch { width: 12px; height: 10px; border-radius: 2px; display: inline-block; }
+.map-view-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 0 0 12px;
+}
+.diff-model-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.diff-model-select select {
+  appearance: none;
+  border: 0.5px solid var(--mqw-divider, rgba(128,128,128,0.4));
+  border-radius: 8px;
+  padding: 7px 9px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+}
+.diff-swap { padding: 7px 10px; }
+.model-diff-canvas { max-width: 640px; margin-inline: auto; }
+.grid-detail {
+  border-top: 0.5px solid;
+  margin-top: 14px;
+  padding-top: 12px;
+}
+.grid-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.grid-detail-close { padding: 7px 12px; white-space: nowrap; flex-shrink: 0; }
+.model-table.grid-detail-table { min-width: 0; }
 
 .home-first { margin-top: 18px; color: #fff; }
 .home-first-title { margin: 0 0 6px; font-size: 20px; }

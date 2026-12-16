@@ -262,3 +262,14 @@ test("モデル場キャッシュは直近2モデル分まで", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+test("850hPa気温の-6℃線だけ強調フラグが立つ", () => {
+  const field = GRID_LATS.map((lat) => GRID_LONS.map((lon) => (lon - 137) * 3 + (lat - 38) - 6));
+  const { lines } = contourFeatures(field, "temp850");
+  const emphasized = lines.filter((line) => line.properties.emphasis === 1);
+  assert.ok(emphasized.length >= 1);
+  assert.ok(emphasized.every((line) => line.properties.level === -6));
+  const pressureField = GRID_LATS.map((lat) => GRID_LONS.map((lon) => 1000 + (lon - 129) * 4 + (lat - 31)));
+  const { lines: pressureLines } = contourFeatures(pressureField, "isobar");
+  assert.ok(pressureLines.every((line) => line.properties.emphasis === 0));
+});

@@ -142,7 +142,8 @@ export const MODEL_FIELD_VARS = {
     stops: PRECIP_STOPS.map(([value, color]) => [value, color, 0.62]),
   },
   temp2m: { kind: "contour", hourly: ["temperature_2m"], unit: "°C", step: 2, majorStep: 10, temperature: true },
-  temp850: { kind: "contour", hourly: ["temperature_850hPa"], unit: "°C", step: 3, majorStep: 0, temperature: true },
+  // emphasisLevel: 雪の目安になる-6℃線だけ太線・強調色で描く（固定）。
+  temp850: { kind: "contour", hourly: ["temperature_850hPa"], unit: "°C", step: 3, majorStep: 0, temperature: true, emphasisLevel: -6 },
   cloud: {
     kind: "fill", hourly: ["cloud_cover"], unit: "%",
     stops: [10, 30, 50, 70, 90].map((value) => [value, "#8b98a5", 0.1 + (value / 100) * 0.45]),
@@ -288,7 +289,11 @@ export function contourFeatures(field, varId, { labelFor } = {}) {
       : ((level % def.majorStep) + def.majorStep) % def.majorStep === 0;
     lines.push({
       type: "Feature",
-      properties: { level, major: major ? 1 : 0 },
+      properties: {
+        level,
+        major: major ? 1 : 0,
+        emphasis: def.emphasisLevel != null && level === def.emphasisLevel ? 1 : 0,
+      },
       geometry: {
         type: "MultiLineString",
         coordinates: segments.map(([x1, y1, x2, y2]) => [[x1, y1], [x2, y2]]),
