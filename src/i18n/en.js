@@ -163,6 +163,7 @@ export default {
     weeklyJma: "JMA",
     weeklyModel: "Model",
     reliability: "Reliability",
+    tempFromShort: "Temps: short-term",
     timeSeries: "3-hourly forecast",
     timeSeriesUnconfirmed: "Could not fetch the 3-hourly forecast (unconfirmed)",
     popNote: "Rain chance 6-hourly",

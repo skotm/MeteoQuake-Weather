@@ -723,6 +723,15 @@ button:active:not(:disabled) { transform: scale(0.97); }
   text-shadow: 0 1px 12px rgba(0, 0, 0, 0.25);
 }
 .home-place-chevron { font-size: 16px; opacity: 0.75; margin-left: 6px; vertical-align: 3px; }
+/* 先頭の日付。地点名の上に小さく置き、固定ヘッダーの高さを増やしすぎない */
+.home-date {
+  text-align: center;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.92);
+  margin-bottom: -10px;
+  padding-top: 2px;
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.25);
+}
 /* 地点名＋警報帯の固定ヘッダー。負マージンで上部パディング分を引き上げ、
    safe-area込みで画面最上部に貼り付く。背景は空グラデーションを画面高で
    敷くので、固定前も固定後も空と継ぎ目なく、下の文字は透けない */
@@ -1618,6 +1627,7 @@ button:active:not(:disabled) { transform: scale(0.97); }
 @media (orientation: landscape) and (max-height: 500px) {
   :root { --main-pad-top: calc(8px + env(safe-area-inset-top, 0px)); }
   .home-sticky-head { gap: 8px; }
+  .home-date { font-size: 12px; margin-bottom: -6px; }
   .home-warning-detail { max-height: 40dvh; }
   .tab-page h1 { font-size: 17px; margin-bottom: 6px; }
   .panel { padding: 12px 16px; }

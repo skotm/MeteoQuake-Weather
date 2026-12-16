@@ -940,6 +940,22 @@ export function normalizeForecast(json, class10Code, amedasCode) {
     shortTemps.set(date, entry);
   });
 
+  // 週間予報の初日（明日）は仕様で降水確率・信頼度・気温が空。
+  // 気温だけは同じ気象庁の短期予報に明日の値があるので補完する
+  // （補完した日は tempFromShort で分かるようにする）。
+  for (const day of weeklyDays) {
+    const temps = shortTemps.get(day.date);
+    if (!temps) continue;
+    if (day.tempMin == null && temps.tempMin != null) {
+      day.tempMin = temps.tempMin;
+      day.tempFromShort = true;
+    }
+    if (day.tempMax == null && temps.tempMax != null) {
+      day.tempMax = temps.tempMax;
+      day.tempFromShort = true;
+    }
+  }
+
   const weatherSeries = shortTerm?.timeSeries?.[0];
   const weatherArea = pickArea(weatherSeries, class10Code);
   if (!weatherArea && weeklyDays.length === 0) return null;

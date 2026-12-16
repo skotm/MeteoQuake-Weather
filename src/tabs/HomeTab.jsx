@@ -410,6 +410,23 @@ function TideCard({ t, locale, location, settings }) {
 
 const WEEKDAY_JA = ["日", "月", "火", "水", "木", "金", "土"];
 const WEEKDAY_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTH_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+// ホーム先頭の日付。地点の現地日付（現在天気の時刻）を優先し、
+// 未取得時は端末の日付を使う。
+function todayLabel(locale, currentTime) {
+  const date = /^\d{4}-\d{2}-\d{2}/.test(currentTime ?? "")
+    ? currentTime.slice(0, 10)
+    : (() => {
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, "0");
+        return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+      })();
+  const month = Number(date.slice(5, 7));
+  const day = Number(date.slice(8, 10));
+  const weekday = (locale === "ja" ? WEEKDAY_JA : WEEKDAY_EN)[new Date(`${date}T12:00:00Z`).getUTCDay()];
+  return locale === "ja" ? `${month}月${day}日(${weekday})` : `${MONTH_EN[month - 1]} ${day} (${weekday})`;
+}
 
 // 予報日（YYYY-MM-DD、JST）の表示名。発表日を基準に今日・明日・明後日を決める。
 function forecastDayLabel(t, locale, date, reportDatetime) {
@@ -607,7 +624,11 @@ function WeeklySection({ t, locale, settings, japan, official, officialFailed, w
               weeklyRow({
                 key: day.dateTime,
                 date: day.date,
-                sub: day.reliability ? `${t.official.reliability} ${day.reliability}` : null,
+                sub: day.reliability
+                  ? `${t.official.reliability} ${day.reliability}`
+                  : day.tempFromShort
+                    ? t.official.tempFromShort
+                    : null,
                 iconCode: jmaWeatherIconCode(day.weatherCode),
                 iconAlt: "",
                 pop: day.pop,
@@ -1462,6 +1483,7 @@ export default function HomeTab({ t, settings, locationActions }) {
       {/* 地点名と警報帯はスクロールしても上部に固定する。
           背景は空グラデーションそのもの（CSS側で画面高に合わせて敷く） */}
       <div className="home-sticky-head" ref={headRef} style={{ "--home-sky": sky }}>
+        <div className="home-date">{todayLabel(locale, current?.time)}</div>
         <button type="button" className="home-place" onClick={() => setSheetOpen(true)}>
           {placeName}
           <span className="home-place-chevron" aria-hidden="true">▾</span>

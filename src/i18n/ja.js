@@ -157,6 +157,7 @@ export default {
     weeklyJma: "気象庁",
     weeklyModel: "モデル",
     reliability: "信頼度",
+    tempFromShort: "気温は短期予報",
     timeSeries: "3時間ごとの予報",
     timeSeriesUnconfirmed: "3時間ごとの予報を取得できませんでした（未確認）",
     popNote: "降水確率6時間ごと",

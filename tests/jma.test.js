@@ -221,6 +221,11 @@ test("normalizeForecast reads short, weekly, pops and temps by date", () => {
   assert.equal(result.shortDays[2].tempMax, 14);
   assert.equal(result.weeklyDays[2].reliability, "B");
   assert.equal(result.weeklyDays[0].pop, null);
+  // 週間初日（明日）の気温は仕様で空。短期予報の明日の気温で補完する
+  assert.equal(result.weeklyDays[0].tempMin, 5);
+  assert.equal(result.weeklyDays[0].tempMax, 10);
+  assert.equal(result.weeklyDays[0].tempFromShort, true);
+  assert.equal(result.weeklyDays[1].tempFromShort, undefined);
   assert.equal(normalizeForecast(null, "130010", "44132"), null);
   assert.equal(normalizeForecast([], "130010", "44132"), null);
 });
