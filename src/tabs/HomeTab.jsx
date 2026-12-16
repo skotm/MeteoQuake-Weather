@@ -384,18 +384,9 @@ function forecastDayLabel(t, locale, date, reportDatetime) {
   return relative ? `${relative} ${md}(${weekday})` : `${md}(${weekday})`;
 }
 
-function OfficialForecastCard({ t, locale, location, settings }) {
-  const japan = location && isJapanLocation(location);
-  const { value, failed } = usePolled(
-    async () => (japan ? (await fetchOfficialForecast(location)) ?? false : false),
-    [location?.id, location?.latitude, location?.longitude, location?.cityCode],
-    60 * 60 * 1000,
-  );
-  if (!japan) return null; // 海外地点では出さない
-  if (value === false) return <p className="home-note">{t.official.areaUnknown}</p>;
-  if (value === null) {
-    return <p className="home-note">{failed ? t.official.unconfirmed : t.official.loading}</p>;
-  }
+// 気象庁公式予報のうち今日〜明後日と3時間時系列。週間は下の
+// WeeklySection に統合した（モデル週間と切替表示）。
+function OfficialForecastSection({ t, locale, settings, value, failed }) {
   const areaName = locale === "ja"
     ? value.target.areaNameJa ?? value.areaName
     : value.target.areaNameEn ?? value.areaName;
@@ -441,26 +432,6 @@ function OfficialForecastCard({ t, locale, location, settings }) {
           </div>
         ))}
       </div>
-      {value.weeklyDays.length > 0 && (
-        <>
-          <div className="home-official-heading">{t.official.weekly}</div>
-          <ul className="home-official-weekly">
-            {value.weeklyDays.map((day) => (
-              <li key={day.dateTime}>
-                <span className="home-official-weekly-date">
-                  {forecastDayLabel(t, locale, day.date, value.reportDatetime)}
-                </span>
-                <WeatherIcon code={jmaWeatherIconCode(day.weatherCode)} size={24} alt="" />
-                <span className="home-precip">{fmt(day.pop, "%")}</span>
-                <span className="home-official-reliability">
-                  {day.reliability ? `${t.official.reliability} ${day.reliability}` : ""}
-                </span>
-                <span className="home-official-weekly-temp">{tempText(day)}</span>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
       <div className="home-official-heading">{t.official.timeSeries}</div>
       {value.timeSeries ? (
         <>
@@ -503,6 +474,159 @@ function OfficialForecastCard({ t, locale, location, settings }) {
         </span>
       </div>
     </HomeSection>
+  );
+}
+
+const WEEKLY_SOURCE_KEY = "mqw.weeklySource";
+
+// 週間予報は気象庁公式とモデル予報を1セクションに統合し、見出し行の
+// 文字タップで切り替える（面・ピルは使わず、選択中は太字＋下線）。
+// 選択は保存する。海外地点は公式週間が無いのでモデルだけ出し切替は出さない。
+// 公式の取得失敗・区域不明でも切替は維持し、気象庁側は未確認と明示する。
+function WeeklySection({ t, locale, settings, japan, official, officialFailed, weather, weatherFailed }) {
+  const [source, setSource] = useState(() => {
+    try {
+      return localStorage.getItem(WEEKLY_SOURCE_KEY) === "model" ? "model" : "jma";
+    } catch {
+      return "jma";
+    }
+  });
+  const select = (next) => {
+    setSource(next);
+    try {
+      localStorage.setItem(WEEKLY_SOURCE_KEY, next);
+    } catch {
+      // 保存できなくても表示切替自体は効かせる
+    }
+  };
+  const effective = japan ? source : "model";
+  const tempText = (day) =>
+    `${fmt(convertTemp(day.tempMax, settings.tempUnit), "°")} / ${fmt(convertTemp(day.tempMin, settings.tempUnit), "°")}`;
+  const daily = weather?.daily ?? [];
+  const weekMin = daily.length ? Math.min(...daily.map((day) => day.tempMin ?? Infinity)) : 0;
+  const weekMax = daily.length ? Math.max(...daily.map((day) => day.tempMax ?? -Infinity)) : 1;
+  const weekSpan = Math.max(1, weekMax - weekMin);
+  return (
+    <HomeSection>
+      <div className="home-weekly-head">
+        <span className="home-card-label home-weekly-title">{t.weather.daily}</span>
+        {japan && (
+          <span className="home-weekly-toggle" role="group" aria-label={t.weather.daily}>
+            {[
+              ["jma", t.official.weeklyJma],
+              ["model", t.official.weeklyModel],
+            ].map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                className={effective === key ? "is-selected" : ""}
+                aria-pressed={effective === key}
+                onClick={() => select(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </span>
+        )}
+      </div>
+      {effective === "jma" ? (
+        official && official !== false && official.weeklyDays.length > 0 ? (
+          <ul className="home-official-weekly">
+            {official.weeklyDays.map((day) => (
+              <li key={day.dateTime}>
+                <span className="home-official-weekly-date">
+                  {forecastDayLabel(t, locale, day.date, official.reportDatetime)}
+                </span>
+                <WeatherIcon code={jmaWeatherIconCode(day.weatherCode)} size={24} alt="" />
+                <span className="home-precip">{fmt(day.pop, "%")}</span>
+                <span className="home-official-reliability">
+                  {day.reliability ? `${t.official.reliability} ${day.reliability}` : ""}
+                </span>
+                <span className="home-official-weekly-temp">{tempText(day)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="home-weekly-note">
+            {official === false
+              ? t.official.areaUnknown
+              : official === null && !officialFailed
+                ? t.official.loading
+                : t.official.unconfirmed}
+          </p>
+        )
+      ) : daily.length > 0 ? (
+        <ul className="home-daily">
+          {daily.map((day) => (
+            <li key={day.date}>
+              <span className="home-daily-date">{day.date.slice(5).replace("-", "/")}</span>
+              <WeatherIcon code={day.weatherCode} size={26} alt={weatherCodeLabel(day.weatherCode, locale)} />
+              <span className="home-precip">{fmt(day.precipitationProbability, "%")}</span>
+              <span className="home-daily-low">{fmt(convertTemp(day.tempMin, settings.tempUnit), "°")}</span>
+              <span className="home-temp-track">
+                <span
+                  className="home-temp-bar"
+                  style={{
+                    left: `${(((day.tempMin ?? weekMin) - weekMin) / weekSpan) * 100}%`,
+                    width: `${Math.max(4, (((day.tempMax ?? weekMax) - (day.tempMin ?? weekMin)) / weekSpan) * 100)}%`,
+                  }}
+                />
+              </span>
+              <span className="home-daily-high">{fmt(convertTemp(day.tempMax, settings.tempUnit), "°")}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="home-weekly-note">{weatherFailed ? t.weather.unconfirmed : t.weather.loading}</p>
+      )}
+    </HomeSection>
+  );
+}
+
+// 公式予報（今日〜明後日＋3時間時系列）と統合週間。公式データの取得は
+// ここで1回だけ行い、両セクションで共有する。
+function OfficialAndWeekly({ t, locale, location, settings, weather, weatherFailed }) {
+  const japan = location && isJapanLocation(location);
+  const { value, failed } = usePolled(
+    async () => (japan ? (await fetchOfficialForecast(location)) ?? false : false),
+    [location?.id, location?.latitude, location?.longitude, location?.cityCode],
+    60 * 60 * 1000,
+  );
+  if (!japan) {
+    // 海外地点はモデル週間だけ（モデル未取得時はホーム側の注記に任せる）
+    return weather ? (
+      <WeeklySection
+        t={t}
+        locale={locale}
+        settings={settings}
+        japan={false}
+        official={null}
+        officialFailed={false}
+        weather={weather}
+        weatherFailed={weatherFailed}
+      />
+    ) : null;
+  }
+  return (
+    <>
+      {value === false ? (
+        <p className="home-note">{t.official.areaUnknown}</p>
+      ) : value === null ? (
+        <p className="home-note">{failed ? t.official.unconfirmed : t.official.loading}</p>
+      ) : (
+        <OfficialForecastSection t={t} locale={locale} settings={settings} value={value} failed={failed} />
+      )}
+      <WeeklySection
+        t={t}
+        locale={locale}
+        settings={settings}
+        japan
+        official={value}
+        officialFailed={failed}
+        weather={weather}
+        weatherFailed={weatherFailed}
+      />
+    </>
   );
 }
 
@@ -1236,9 +1360,6 @@ export default function HomeTab({ t, settings, locationActions }) {
         minute: "2-digit",
       })
     : "";
-  const weekMin = weather ? Math.min(...weather.daily.map((day) => day.tempMin ?? Infinity)) : 0;
-  const weekMax = weather ? Math.max(...weather.daily.map((day) => day.tempMax ?? -Infinity)) : 1;
-  const weekSpan = Math.max(1, weekMax - weekMin);
 
   const phase = sunPhase(current?.time, weather?.daily);
   const sky = skyGradient(current?.weatherCode, current?.isDay, phase);
@@ -1275,8 +1396,15 @@ export default function HomeTab({ t, settings, locationActions }) {
       ) : !weather ? (
         <>
           <p className="home-note">{failed ? t.weather.unconfirmed : t.weather.loading}</p>
-          {/* モデル側が取得できなくても公式予報は独立して表示する */}
-          <OfficialForecastCard t={t} locale={locale} location={location} settings={settings} />
+          {/* モデル側が取得できなくても公式予報と週間は独立して表示する */}
+          <OfficialAndWeekly
+            t={t}
+            locale={locale}
+            location={location}
+            settings={settings}
+            weather={null}
+            weatherFailed={failed}
+          />
         </>
       ) : (
         <>
@@ -1319,31 +1447,14 @@ export default function HomeTab({ t, settings, locationActions }) {
           </div>
 
           <div className="home-col">
-          <OfficialForecastCard t={t} locale={locale} location={location} settings={settings} />
-
-          <HomeSection>
-            <div className="home-card-label">{t.weather.daily}</div>
-            <ul className="home-daily">
-              {weather.daily.map((day) => (
-                <li key={day.date}>
-                  <span className="home-daily-date">{day.date.slice(5).replace("-", "/")}</span>
-                  <WeatherIcon code={day.weatherCode} size={26} alt={weatherCodeLabel(day.weatherCode, locale)} />
-                  <span className="home-precip">{fmt(day.precipitationProbability, "%")}</span>
-                  <span className="home-daily-low">{fmt(convertTemp(day.tempMin, settings.tempUnit), "°")}</span>
-                  <span className="home-temp-track">
-                    <span
-                      className="home-temp-bar"
-                      style={{
-                        left: `${(((day.tempMin ?? weekMin) - weekMin) / weekSpan) * 100}%`,
-                        width: `${Math.max(4, (((day.tempMax ?? weekMax) - (day.tempMin ?? weekMin)) / weekSpan) * 100)}%`,
-                      }}
-                    />
-                  </span>
-                  <span className="home-daily-high">{fmt(convertTemp(day.tempMax, settings.tempUnit), "°")}</span>
-                </li>
-              ))}
-            </ul>
-          </HomeSection>
+          <OfficialAndWeekly
+            t={t}
+            locale={locale}
+            location={location}
+            settings={settings}
+            weather={weather}
+            weatherFailed={failed}
+          />
 
           <HomeSection>
             <div className="home-card-label">{t.tiles.title}</div>

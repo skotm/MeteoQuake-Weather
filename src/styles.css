@@ -1245,6 +1245,28 @@ button:active:not(:disabled) { transform: scale(0.97); }
 }
 .home-official-weekly li + li { border-top: 1px solid rgba(255, 255, 255, 0.22); }
 .home-official-reliability { font-size: 12px; color: rgba(255, 255, 255, 0.97); }
+/* 週間予報の見出し行。気象庁/モデルの切替は装飾なしの文字で、
+   選択中だけ太字＋下線にする（ピル・面は使わない） */
+.home-weekly-head {
+  display: flex; align-items: baseline; gap: 16px; margin-bottom: 10px;
+}
+.home-weekly-title { margin-bottom: 0; }
+.home-weekly-toggle { display: flex; gap: 14px; margin-left: auto; }
+.home-weekly-toggle button {
+  appearance: none; border: 0; background: transparent;
+  padding: 4px 2px; cursor: pointer;
+  font-size: 13px; color: rgba(255, 255, 255, 0.82);
+  text-shadow: inherit;
+}
+.home-weekly-toggle button.is-selected {
+  color: #fff; font-weight: 700;
+  text-decoration: underline; text-underline-offset: 4px;
+  text-decoration-thickness: 1.5px;
+}
+.home-weekly-toggle button:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.85); outline-offset: 2px;
+}
+.home-weekly-note { margin: 0; font-size: 13px; color: rgba(255, 255, 255, 0.97); }
 .home-official-weekly-temp { text-align: right; font-weight: 600; white-space: nowrap; }
 .home-official-series { display: flex; overflow-x: auto; padding-bottom: 6px; }
 .home-official-slot {
