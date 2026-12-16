@@ -95,3 +95,117 @@ test("風の成分と格子補間", () => {
   assert.ok(sampled.u > 9.9); // 西風は東向き成分
   assert.equal(sampleWind(speedField, directionField, 20, 139), null);
 });
+
+import {
+  MODEL_FIELD_HOURLY, MODEL_FIELD_IDS, fetchModelField, modelFieldHasOutput,
+  modelFieldValuesAtTime, modelFillFeatures, modelFillStyle, nearestTimeIndex,
+  nextParticleBudget, particleCountForArea, particleSpawnBounds,
+} from "../src/data/mapPlus.js";
+
+test("モデル場は10変数を束ねる（消費据え置きの上限）", () => {
+  assert.equal(MODEL_FIELD_HOURLY.length, 10);
+  assert.deepEqual(MODEL_FIELD_IDS, [
+    "isobar", "height500", "wind", "precip", "temp2m", "temp850",
+    "cloud", "humidity", "cape",
+  ]);
+});
+
+test("面塗りの色段階と格子セル", () => {
+  assert.equal(modelFillStyle("precip", 0.05), null);
+  assert.ok(modelFillStyle("precip", 3));
+  assert.equal(modelFillStyle("cape", 50), null);
+  assert.ok(modelFillStyle("cape", 1500).opacity > modelFillStyle("cape", 150).opacity);
+  assert.equal(modelFillStyle("cloud", null), null);
+  const points = GRID_LATS.length * GRID_LONS.length;
+  const values = Array.from({ length: points }, () => 80);
+  const features = modelFillFeatures(values, "cloud");
+  assert.equal(features.length, points);
+  const ring = features[0].geometry.coordinates[0];
+  assert.deepEqual(ring[0], [GRID_LONS[0] - 0.5, GRID_LATS[0] - 0.5]);
+  assert.deepEqual(ring[2], [GRID_LONS[0] + 0.5, GRID_LATS[0] + 0.5]);
+});
+
+test("降水量は3時間積算、欠測はnull", () => {
+  const data = { byVariable: { precipitation: [[1, 2, 3, null]] } };
+  assert.deepEqual(modelFieldValuesAtTime(data, "precip", 2), [6]);
+  assert.deepEqual(modelFieldValuesAtTime(data, "precip", 3), [null]);
+  assert.deepEqual(modelFieldValuesAtTime(data, "precip", 1), [null]);
+});
+
+test("出力なしモデル×変数を判定する", () => {
+  const data = {
+    byVariable: {
+      cape: [[null, null]], temperature_2m: [[8, 9]],
+      wind_speed_10m: [[3]], wind_direction_10m: [[null]],
+    },
+  };
+  assert.equal(modelFieldHasOutput(data, "cape"), false);
+  assert.equal(modelFieldHasOutput(data, "temp2m"), true);
+  assert.equal(modelFieldHasOutput(data, "wind"), false);
+  assert.equal(modelFieldHasOutput(null, "cape"), false);
+});
+
+test("850hPa気温は0℃線だけ主線、ラベル換算できる", () => {
+  const field = GRID_LATS.map((lat) => GRID_LONS.map((lon) => (lon - 137) * 3 + (lat - 38)));
+  const { lines, labels } = contourFeatures(field, "temp850", {
+    labelFor: (level) => String(Math.round(level * 9 / 5 + 32)),
+  });
+  const majors = lines.filter((line) => line.properties.major === 1);
+  assert.ok(majors.length >= 1);
+  assert.ok(majors.every((line) => line.properties.level === 0));
+  assert.ok(labels.some((label) => label.properties.label === "32")); // 0℃=32°F
+});
+
+test("現在時刻に最も近いコマ", () => {
+  const times = ["2026-12-16T00:00", "2026-12-16T01:00", "2026-12-16T02:00"];
+  assert.equal(nearestTimeIndex(times, new Date("2026-12-16T01:20").getTime()), 1);
+  assert.equal(nearestTimeIndex([], Date.now()), -1);
+});
+
+test("粒子密度は面積比で増え上限がある", () => {
+  assert.equal(particleCountForArea("medium", 390, 700), 640);
+  assert.equal(particleCountForArea("standard", 390, 700), 320);
+  assert.ok(particleCountForArea("medium", 844, 390) > 640);
+  assert.ok(particleCountForArea("max", 2560, 1440) <= 2400);
+  assert.equal(particleCountForArea("unknown", 390, 700), 640);
+});
+
+test("粒子はフレーム時間が長いときだけ自動で間引く", () => {
+  assert.equal(nextParticleBudget(1600, 20), 1600);
+  assert.equal(nextParticleBudget(1600, 50), 1200);
+  assert.equal(nextParticleBudget(100, 90), 80);
+});
+
+test("粒子の発生範囲は画面＋余白と格子の重なり", () => {
+  const bounds = particleSpawnBounds({ west: 138, east: 140, south: 35, north: 36 });
+  assert.ok(bounds.west < 138 && bounds.east > 140);
+  assert.ok(bounds.south < 35 && bounds.north > 36);
+  const edge = particleSpawnBounds({ west: 145, east: 150, south: 35, north: 36 });
+  assert.equal(edge.east, GRID_LONS[GRID_LONS.length - 1]);
+  assert.equal(particleSpawnBounds({ west: 160, east: 165, south: 35, north: 36 }), null);
+  assert.equal(particleSpawnBounds(null), null);
+});
+
+test("モデル場キャッシュは直近2モデル分まで", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return {
+      ok: true,
+      json: async () => [{ hourly: { time: ["2026-12-16T00:00"], pressure_msl: [1013] } }],
+    };
+  };
+  try {
+    await fetchModelField("ecmwf_ifs025");
+    await fetchModelField("gfs_seamless");
+    await fetchModelField("jma_gsm");
+    assert.equal(calls, 3);
+    await fetchModelField("jma_gsm"); // キャッシュ内
+    assert.equal(calls, 3);
+    await fetchModelField("ecmwf_ifs025"); // 破棄済みなので再取得
+    assert.equal(calls, 4);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

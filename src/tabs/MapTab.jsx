@@ -32,10 +32,14 @@ import {
 import { RISK_ELEMENTS, RISK_LEGEND_LEVELS, fetchRiskTileUrl, riskLevelForPixel, riskTilePixel } from "../data/risk.js";
 import { normalizeMapMaxZoom, resolveMapColors } from "../ui/mapDisplay.js";
 import {
-  MODEL_FIELD_API_COST, MODEL_FIELD_IDS,
-  contourFeatures, fetchModelField, fetchTapWeather, fieldAtTime, scaleBar,
-  sampleWind, windArrowFeatures,
+  MODEL_FIELD_API_COST, MODEL_FIELD_IDS, MODEL_FIELD_VARS, PARTICLE_DENSITIES,
+  PARTICLE_DENSITY_IDS, contourFeatures, fetchModelField, fetchTapWeather,
+  fieldAtTime, modelFieldHasOutput, modelFieldValuesAtTime, modelFillFeatures,
+  nearestTimeIndex, nextParticleBudget, particleCountForArea,
+  particleSpawnBounds, randomParticlePoint, scaleBar, sampleWind,
+  windArrowFeatures,
 } from "../data/mapPlus.js";
+import { convertTemp, tempUnitLabel, windUnitLabel } from "../data/units.js";
 import { MODELS } from "../data/models.js";
 import { weatherCodeLabel } from "../data/weatherCodes.js";
 import { WeatherIcon } from "../ui/weatherIcon.jsx";
@@ -854,6 +858,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
   const [modelVar, setModelVar] = useState(restored.elements.modelVar);
   const [modelId, setModelId] = useState(restored.elements.modelId);
   const [particleMode, setParticleMode] = useState(restored.elements.particleMode);
+  const [particleDensity, setParticleDensity] = useState(restored.elements.particleDensity);
   const [tapWeather, setTapWeather] = useState(null); // 任意地点の天気
   const [shareOpen, setShareOpen] = useState(false);
   const [shareExcludeMarker, setShareExcludeMarker] = useState(true);
@@ -944,7 +949,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
       },
       elements: {
         riskElement, himawariType, amedasElement, precipMode, wdistMode,
-        snowMode, modelVar, modelId, particleMode,
+        snowMode, modelVar, modelId, particleMode, particleDensity,
       },
       playSpeed,
       sheetHeight: sheetHeightRef.current,
@@ -963,7 +968,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
   }, [radarOn, riskOn, typhoonOn, amedasOn, himawariOn, warningOn, precipOn,
     wdistOn, globalOn, lightningOn, snowOn, modelOn, riskElement, himawariType,
     amedasElement, precipMode, wdistMode, snowMode, modelVar, modelId,
-    particleMode, playSpeed]);
+    particleMode, particleDensity, playSpeed]);
 
   // 観測点をタップしたら詳細パネル先頭で見せる。畳んだパネルのままだと
   // 主要数値が見えないため、縦画面では50%まで開いて先頭へスクロールする。
@@ -2171,26 +2176,30 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     return () => { alive = false; };
   }, [modelOn, modelId, active, retryNonce.model ?? 0]);
 
-  // モデル場の描画。等値線＋値ラベル、または風矢印。
+  // モデル場の描画。面塗り（格子セル）・等値線＋値ラベル・風矢印。
+  // 面塗りは警報・キキクル・レーダー系の下（境界線の下）に描き、
+  // 等値線・矢印・ラベルはその上、地名ラベルは最上位（styledataで維持）。
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return undefined;
     const clear = () => {
-      for (const id of ["model-label", "model-line-major", "model-line", "model-arrow"]) {
+      for (const id of ["model-label", "model-line-major", "model-line", "model-arrow",
+        "model-fill-line", "model-fill"]) {
         if (map.getLayer(id)) map.removeLayer(id);
       }
-      for (const id of ["model-field", "model-labels", "model-wind"]) {
+      for (const id of ["model-field", "model-labels", "model-wind", "model-cells"]) {
         if (map.getSource(id)) map.removeSource(id);
       }
     };
-    if (!modelOn || !modelData) {
+    if (!modelOn || !modelData || !modelFieldHasOutput(modelData, modelVar)) {
       clearFromMap(clear);
       return undefined;
     }
     const apply = () => {
       clear();
       const lineColor = mode === "dark" ? "#e8eef4" : "#334155";
-      if (modelVar === "wind") {
+      const def = MODEL_FIELD_VARS[modelVar];
+      if (def.kind === "wind") {
         const features = windArrowFeatures(
           modelData.byVariable.wind_speed_10m,
           modelData.byVariable.wind_direction_10m,
@@ -2213,9 +2222,37 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
         });
         return;
       }
-      const variable = modelVar === "isobar" ? "pressure_msl" : "geopotential_height_500hPa";
+      if (def.kind === "fill") {
+        const values = modelFieldValuesAtTime(modelData, modelVar, modelIndex);
+        map.addSource("model-cells", {
+          type: "geojson",
+          data: { type: "FeatureCollection", features: modelFillFeatures(values, modelVar) },
+          attribution: "Open-Meteo",
+        });
+        const beforeId = ["pref-line", "world-line", "place-label-pref"]
+          .find((id) => map.getLayer(id));
+        map.addLayer({
+          id: "model-fill", type: "fill", source: "model-cells",
+          paint: {
+            "fill-color": ["get", "color"],
+            "fill-opacity": ["get", "opacity"],
+          },
+        }, beforeId);
+        map.addLayer({
+          id: "model-fill-line", type: "line", source: "model-cells",
+          paint: {
+            "line-color": mode === "dark" ? "rgba(232,238,244,0.25)" : "rgba(51,65,85,0.25)",
+            "line-width": 0.5,
+          },
+        }, beforeId);
+        return;
+      }
+      const variable = def.hourly[0];
       const field = fieldAtTime(modelData.byVariable[variable], modelIndex);
-      const { lines, labels } = contourFeatures(field, modelVar);
+      const labelFor = def.temperature
+        ? (level) => String(Math.round(convertTemp(level, settings.tempUnit)))
+        : undefined;
+      const { lines, labels } = contourFeatures(field, modelVar, { labelFor });
       map.addSource("model-field", {
         type: "geojson",
         data: { type: "FeatureCollection", features: lines },
@@ -2250,9 +2287,11 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     let alive = true;
     applyToMap(map, apply, () => alive);
     return () => { alive = false; };
-  }, [modelOn, modelData, modelVar, modelIndex, mode, mapAttempt]);
+  }, [modelOn, modelData, modelVar, modelIndex, mode, mapAttempt, settings.tempUnit]);
 
-  // 風パーティクル。任意オン・低粒子数・非表示/reduced-motionで即停止。
+  // 風パーティクル。任意オン・画面範囲＋余白で発生・密度4段階・
+  // フレーム時間が目標を超え続けたら自動で間引く。非表示/
+  // reduced-motionで即停止しcanvasを消す。残像方式にはしない。
   useEffect(() => {
     const canvas = particleCanvasRef.current;
     const map = mapRef.current;
@@ -2263,35 +2302,69 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     const speedField = fieldAtTime(windData.byVariable.wind_speed_10m, modelIndex);
     const directionField = fieldAtTime(windData.byVariable.wind_direction_10m, modelIndex);
     const ctx = canvas.getContext("2d");
+    const density = PARTICLE_DENSITIES[particleDensity] ?? PARTICLE_DENSITIES.medium;
+    let budget = 0; // 現在の粒子数上限（自動間引きでだけ減る）
+    let particles = [];
+    const spawnBounds = () => {
+      const bounds = map.getBounds();
+      return particleSpawnBounds({
+        west: bounds.getWest(), east: bounds.getEast(),
+        south: bounds.getSouth(), north: bounds.getNorth(),
+      });
+    };
+    const respawn = (particle, bounds) => {
+      const point = randomParticlePoint(bounds);
+      particle.lon = point.lon;
+      particle.lat = point.lat;
+      particle.age = 0;
+    };
     const resize = () => {
       const rect = canvas.parentElement.getBoundingClientRect();
       canvas.width = Math.max(1, Math.round(rect.width));
       canvas.height = Math.max(1, Math.round(rect.height));
+      budget = particleCountForArea(particleDensity, canvas.width, canvas.height);
+      const bounds = spawnBounds();
+      particles = bounds
+        ? Array.from({ length: budget }, () => {
+          const particle = { lon: 0, lat: 0, age: Math.random() * 90 };
+          respawn(particle, bounds);
+          particle.age = Math.random() * 90;
+          return particle;
+        })
+        : [];
     };
     resize();
-    const COUNT = 320;
-    const particles = Array.from({ length: COUNT }, () => ({
-      lon: 129 + Math.random() * 17,
-      lat: 31 + Math.random() * 14,
-      age: Math.random() * 90,
-    }));
+    let resizeObserver = null;
+    if (typeof ResizeObserver !== "undefined" && canvas.parentElement) {
+      resizeObserver = new ResizeObserver(resize);
+      resizeObserver.observe(canvas.parentElement);
+    }
     let raf = 0;
     let last = performance.now();
+    let frameMsTotal = 0;
+    let frameCount = 0;
     const step = (now) => {
       raf = requestAnimationFrame(step);
       if (now - last < 33) return; // 30fps上限
+      const frameStart = performance.now();
       last = now;
+      const bounds = spawnBounds();
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.strokeStyle = mode === "dark" ? "rgba(220,235,250,0.55)" : "rgba(40,70,110,0.5)";
-      ctx.lineWidth = 1.1;
+      if (!bounds) return;
+      if (particles.length === 0) resize();
+      const rgb = mode === "dark" ? "220,235,250" : "40,70,110";
+      ctx.strokeStyle = `rgba(${rgb},${density.alpha})`;
+      ctx.lineWidth = density.lineWidth;
       ctx.beginPath();
-      for (const particle of particles) {
+      const activeCount = Math.min(budget, particles.length);
+      for (let i = 0; i < activeCount; i += 1) {
+        const particle = particles[i];
         const wind = sampleWind(speedField, directionField, particle.lat, particle.lon);
         particle.age += 1;
-        if (!wind || particle.age > 110) {
-          particle.lon = 129 + Math.random() * 17;
-          particle.lat = 31 + Math.random() * 14;
-          particle.age = 0;
+        const outside = particle.lon < bounds.west || particle.lon > bounds.east
+          || particle.lat < bounds.south || particle.lat > bounds.north;
+        if (!wind || particle.age > 110 || outside) {
+          respawn(particle, bounds);
           continue;
         }
         const scale = 0.004;
@@ -2307,13 +2380,22 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
         particle.lat = nextLat;
       }
       ctx.stroke();
+      // 描画時間の平均で自動間引きを判定する（選択密度は上限）。
+      frameMsTotal += performance.now() - frameStart;
+      frameCount += 1;
+      if (frameCount >= 30) {
+        budget = nextParticleBudget(budget, frameMsTotal / frameCount);
+        frameMsTotal = 0;
+        frameCount = 0;
+      }
     };
     raf = requestAnimationFrame(step);
     return () => {
       cancelAnimationFrame(raf);
+      resizeObserver?.disconnect();
       ctx.clearRect(0, 0, canvas.width, canvas.height);
     };
-  }, [modelOn, particleMode, active, modelData, modelIndex, mode, mapAttempt]);
+  }, [modelOn, particleMode, particleDensity, active, modelData, modelIndex, mode, mapAttempt]);
 
   // 雷ナウキャスト（活動度タイル＋落雷点）。失敗時は「未確認」とし、
   // 雷なしに見せない。
@@ -2717,15 +2799,51 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
   }
   if (modelOn && modelState !== "failed") {
     const modelLabel = MODELS.find((item) => item.id === modelId)?.label ?? modelId;
+    const def = MODEL_FIELD_VARS[modelVar];
+    const noOutput = modelData && !modelFieldHasOutput(modelData, modelVar);
+    const unit = def.temperature
+      ? tempUnitLabel(settings.tempUnit)
+      : modelVar === "wind" ? windUnitLabel(settings.windUnit) : def.unit;
     hudItems.push(
-      <div key="model" className="map-hud-line">
-        <strong>{t.map.modelField}</strong>
-        <span style={{ color: tokens.textSecondary }}>
-          {t.map.modelVars[modelVar]}・{modelLabel}
-          {modelData?.times[modelIndex]
-            ? ` ${new Date(modelData.times[modelIndex]).toLocaleString(settings.locale === "ja" ? "ja-JP" : "en-GB", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}`
-            : ""}
-        </span>
+      <div key="model" className="map-hud-legend">
+        <div className="map-hud-legend-head">
+          <strong>{t.map.modelField}（{t.map.modelVars[modelVar]}）</strong>
+          <span style={{ color: tokens.textSecondary }}>
+            {modelLabel}・{unit}
+            {modelData?.times[modelIndex]
+              ? ` ${new Date(modelData.times[modelIndex]).toLocaleString(settings.locale === "ja" ? "ja-JP" : "en-GB", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}`
+              : ""}
+          </span>
+        </div>
+        {noOutput ? (
+          <div style={{ color: tokens.textSecondary, fontSize: 11 }}>{t.map.modelNoOutput}</div>
+        ) : def.kind === "fill" ? (
+          <>
+            <div className="map-rain-legend" aria-hidden="true">
+              <div className="map-rain-legend-bar">
+                {def.stops.map(([value, color, opacity]) => (
+                  <span key={value} style={{ background: color, opacity: Math.max(0.35, opacity) }} />
+                ))}
+              </div>
+              <div className="map-rain-legend-labels" style={{ color: tokens.textSecondary }}>
+                {def.stops.map(([value], i) => (
+                  <span key={value}>
+                    {def.stops.length <= 8 || i % 2 === 0 ? value : ""}
+                  </span>
+                ))}
+              </div>
+            </div>
+            <div style={{ color: tokens.textSecondary, fontSize: 11 }}>{t.map.modelCellNote}</div>
+          </>
+        ) : def.kind === "contour" ? (
+          <div style={{ color: tokens.textSecondary, fontSize: 11 }}>
+            {t.map.modelContourNote(
+              def.temperature && settings.tempUnit === "f"
+                ? Math.round(def.step * 9 / 5) : def.step,
+              unit,
+            )}
+          </div>
+        ) : null}
       </div>,
     );
   }
@@ -2906,7 +3024,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
             onTogglePlay={toggleModelPlay}
             speed={playSpeed}
             onCycleSpeed={cyclePlaySpeed}
-            nowIndex={-1}
+            nowIndex={nearestTimeIndex(modelData.times)}
             ariaLabel={t.map.modelField}
           />
         )}
@@ -3037,25 +3155,47 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     ));
   } else if (expandedDef?.key === "model") {
     const modelLabel = MODELS.find((item) => item.id === modelId)?.label ?? modelId;
+    // 意味が重複する面塗り同士は読み取れないため、モデル降水量を
+    // 選んだら降水系レイヤーを、モデル2m気温を選んだら気温分布を
+    // 自動でオフにする（雲量×ひまわり等、比較価値のある組は残す）。
+    const selectModelVar = (varId) => {
+      setModelVar(varId);
+      if (varId === "precip") {
+        setRadarOn(false);
+        setPrecipOn(false);
+        setGlobalOn(false);
+      }
+      if (varId === "temp2m" && wdistMode === "temperature") setWdistOn(false);
+    };
     layerOptions = (
-      <>
-        {MODEL_FIELD_IDS.map((varId) => optionChip(
-          varId, t.map.modelVars[varId], modelVar === varId,
-          () => setModelVar(varId),
-        ))}
-        {optionChip(
-          "particles", t.map.modelParticles, particleMode === "on",
-          () => setParticleMode((prev) => (prev === "on" ? "off" : "on")),
-        )}
-        <span className="map-option-label" style={{ color: tokens.textSecondary }}>|</span>
-        {MODELS.map((item) => optionChip(
-          item.id, item.label, modelId === item.id,
-          () => setModelId(item.id),
-        ))}
-        <span className="map-option-label" style={{ color: tokens.textSecondary }}>
-          {t.map.modelNote(modelLabel, MODEL_FIELD_API_COST)}
-        </span>
-      </>
+      <div className="map-model-options">
+        <div className="map-layer-options">
+          {MODEL_FIELD_IDS.map((varId) => optionChip(
+            varId, t.map.modelVars[varId], modelVar === varId,
+            () => selectModelVar(varId),
+          ))}
+        </div>
+        <div className="map-layer-options">
+          {MODELS.map((item) => optionChip(
+            item.id, item.label, modelId === item.id,
+            () => setModelId(item.id),
+          ))}
+        </div>
+        <div className="map-layer-options">
+          {optionChip(
+            "particles", t.map.modelParticles, particleMode === "on",
+            () => setParticleMode((prev) => (prev === "on" ? "off" : "on")),
+          )}
+          {PARTICLE_DENSITY_IDS.map((densityId) => optionChip(
+            densityId, t.map.modelParticleDensities[densityId],
+            particleDensity === densityId,
+            () => setParticleDensity(densityId),
+          ))}
+          <span className="map-option-label" style={{ color: tokens.textSecondary }}>
+            {t.map.modelNote(modelLabel, MODEL_FIELD_API_COST)}
+          </span>
+        </div>
+      </div>
     );
   }
 
@@ -3178,7 +3318,9 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
             </span>
           ))}
         </div>
-        {layerOptions && <div className="map-layer-options">{layerOptions}</div>}
+        {layerOptions && (expandedDef?.key === "model"
+          ? layerOptions
+          : <div className="map-layer-options">{layerOptions}</div>)}
       </div>
       {hudItems.length > 0 && (
         <div className="map-overlay">

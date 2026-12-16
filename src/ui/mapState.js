@@ -14,10 +14,12 @@ const ELEMENT_VALUES = {
   precipMode: ["precip1h", "precip3h", "precip24h"],
   wdistMode: ["weather", "temperature"],
   snowMode: ["depth", "snow3h", "snow6h", "snow12h", "snow24h", "snow48h", "snow72h"],
-  modelVar: ["isobar", "height500", "wind"],
+  modelVar: ["isobar", "height500", "wind", "precip", "temp2m", "temp850",
+    "cloud", "humidity", "cape"],
   modelId: ["ecmwf_ifs025", "ecmwf_aifs025_single", "gfs_seamless", "ncep_aigfs025",
     "jma_gsm", "jma_msm", "icon_seamless", "ukmo_seamless"],
   particleMode: ["off", "on"],
+  particleDensity: ["standard", "medium", "dense", "max"],
 };
 
 export const MAP_STATE_DEFAULTS = {
@@ -36,6 +38,7 @@ export const MAP_STATE_DEFAULTS = {
     modelVar: "isobar",
     modelId: "ecmwf_ifs025",
     particleMode: "off",
+    particleDensity: "medium",
   },
   playSpeed: 1,
   sheetHeight: null,

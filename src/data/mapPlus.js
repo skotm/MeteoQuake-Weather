@@ -1,7 +1,9 @@
 // 地図タブ追加機能のデータ層（タップ地点天気・モデル場・
 // スケール計算）。取得は表示中・操作時だけに限定し、失敗は例外にして
 // 呼び出し側で「未確認」と表示させる（正常に見せない）。
-import { GRID_LATS, GRID_LONS, MODELS, contourSegments } from "./models.js";
+import {
+  GRID_LATS, GRID_LONS, MODELS, PRECIP_STOPS, contourSegments, precip3h, precipColor,
+} from "./models.js";
 
 // スケール表示: 中心緯度での 1px あたり距離から、見やすい長さ
 // （1/2/5×10^n m）を選んで幅(px)とラベルを返す。
@@ -121,26 +123,76 @@ export async function fetchTapWeather(latitude, longitude, { signal } = {}) {
   }
 }
 
-// ---- モデル場（等圧線・500hPa高度・風） ----
+// ---- モデル場（等圧線・500hPa高度・風・降水・気温・雲量・湿度・CAPE） ----
 // 選択モデル1つ・開いたときだけ取得。格子は既存の日本周辺1°格子
-// （270地点）。消費は地点ごとの下限1回が支配的で、1変数でも4変数でも
-// 同じ約270回分になるため、等圧線・500hPa高度・風の4変数を1回に
-// 束ねて取り、要素切替・粒子表示を追加消費なしにする。
-// 1時間キャッシュし、失敗時は古いキャッシュを stale として返す。
+// （270地点）。消費は地点ごとの下限1回が支配的で、10変数までは
+// 同じ約270回分になるため、10変数を1回に束ねて取り、要素切替・
+// 粒子表示を追加消費なしにする。
+// 1時間キャッシュ（保持は直近2モデル分まで）し、失敗時は古い
+// キャッシュを stale として返す。
+// 面塗りは格子セルそのままで、補間で細部を作らない。色は
+// [下限値, 色, 不透明度] の段階で、凡例と共通に使う。
 export const MODEL_FIELD_VARS = {
-  isobar: { hourly: ["pressure_msl"], unit: "hPa", step: 4, majorStep: 20 },
-  height500: { hourly: ["geopotential_height_500hPa"], unit: "m", step: 60, majorStep: 300 },
-  wind: { hourly: ["wind_speed_10m", "wind_direction_10m"], unit: "m/s" },
+  isobar: { kind: "contour", hourly: ["pressure_msl"], unit: "hPa", step: 4, majorStep: 20 },
+  height500: { kind: "contour", hourly: ["geopotential_height_500hPa"], unit: "m", step: 60, majorStep: 300 },
+  wind: { kind: "wind", hourly: ["wind_speed_10m", "wind_direction_10m"], unit: "m/s" },
+  precip: {
+    kind: "fill", hourly: ["precipitation"], unit: "mm/3h", accumulationHours: 3,
+    stops: PRECIP_STOPS.map(([value, color]) => [value, color, 0.62]),
+  },
+  temp2m: { kind: "contour", hourly: ["temperature_2m"], unit: "°C", step: 2, majorStep: 10, temperature: true },
+  temp850: { kind: "contour", hourly: ["temperature_850hPa"], unit: "°C", step: 3, majorStep: 0, temperature: true },
+  cloud: {
+    kind: "fill", hourly: ["cloud_cover"], unit: "%",
+    stops: [10, 30, 50, 70, 90].map((value) => [value, "#8b98a5", 0.1 + (value / 100) * 0.45]),
+  },
+  humidity: {
+    kind: "fill", hourly: ["relative_humidity_2m"], unit: "%",
+    stops: [30, 50, 70, 85, 95].map((value) => [value, "#0e7490", 0.12 + (value / 100) * 0.5]),
+  },
+  cape: {
+    kind: "fill", hourly: ["cape"], unit: "J/kg",
+    stops: [
+      [100, "#facc15", 0.4], [250, "#f59e0b", 0.5], [500, "#ea580c", 0.55],
+      [1000, "#dc2626", 0.6], [2000, "#9333ea", 0.62], [3000, "#581c87", 0.65],
+    ],
+  },
 };
 export const MODEL_FIELD_IDS = Object.keys(MODEL_FIELD_VARS);
 export const MODEL_FIELD_API_COST = GRID_LATS.length * GRID_LONS.length;
 
 const fieldCache = new Map();
 export const MODEL_FIELD_TTL_MS = 60 * 60 * 1000;
+export const MODEL_FIELD_CACHE_LIMIT = 2;
 
 export const MODEL_FIELD_HOURLY = [
   "pressure_msl", "geopotential_height_500hPa", "wind_speed_10m", "wind_direction_10m",
+  "precipitation", "temperature_2m", "temperature_850hPa", "cloud_cover",
+  "relative_humidity_2m", "cape",
 ];
+
+// 選択変数にそのモデルの出力があるか。無い組み合わせは補間や
+// 他モデル代替をせず「出力なし」と明示するために使う。
+export function modelFieldHasOutput(data, varId) {
+  const def = MODEL_FIELD_VARS[varId];
+  if (!def || !data?.byVariable) return false;
+  return def.hourly.every((variable) => (
+    (data.byVariable[variable] ?? []).some(
+      (series) => (series ?? []).some((value) => value != null && Number.isFinite(value)),
+    )
+  ));
+}
+
+// 時刻 index の値を地点順の配列で返す。降水量は3時間積算
+// （欠測があれば null）に直す。
+export function modelFieldValuesAtTime(data, varId, timeIndex) {
+  const def = MODEL_FIELD_VARS[varId];
+  const series = data?.byVariable?.[def?.hourly[0]] ?? [];
+  if (def?.accumulationHours === 3) {
+    return series.map((values) => precip3h(values, timeIndex));
+  }
+  return series.map((values) => values?.[timeIndex] ?? null);
+}
 
 export function normalizeModelField(data, modelId) {
   const locations = Array.isArray(data) ? data : [data];
@@ -160,6 +212,9 @@ export async function fetchModelField(modelId, { signal } = {}) {
   const key = model.id;
   const cached = fieldCache.get(key);
   if (cached && Date.now() - cached.fetchedAt < MODEL_FIELD_TTL_MS) {
+    // 直近に使った順へ寄せ、保持上限の破棄対象から外す。
+    fieldCache.delete(key);
+    fieldCache.set(key, cached);
     return { ...cached.value, stale: false };
   }
   const latitudes = [];
@@ -183,7 +238,12 @@ export async function fetchModelField(modelId, { signal } = {}) {
     if (!response.ok) throw new Error(`open-meteo ${response.status}`);
     const fetchedAt = Date.now();
     const value = { ...normalizeModelField(await response.json(), model.id), fetchedAt, modelId: model.id };
+    fieldCache.delete(key);
     fieldCache.set(key, { fetchedAt, value });
+    // 10変数×96時刻×270地点は保持メモリが大きいため直近2モデル分まで。
+    while (fieldCache.size > MODEL_FIELD_CACHE_LIMIT) {
+      fieldCache.delete(fieldCache.keys().next().value);
+    }
     return { ...value, stale: false };
   } catch (error) {
     if (cached) return { ...cached.value, stale: true };
@@ -208,7 +268,7 @@ export function fieldAtTime(values, timeIndex) {
 
 // 等値線の GeoJSON。level ごとに線分をまとめ、主線（major）を分ける。
 // 値ラベルは線分の中点に置く（格子1°の粗さを過信させないため間引く）。
-export function contourFeatures(field, varId) {
+export function contourFeatures(field, varId, { labelFor } = {}) {
   const def = MODEL_FIELD_VARS[varId];
   if (!def?.step) return { lines: [], labels: [] };
   const flat = field.flat().filter((v) => v != null && Number.isFinite(v));
@@ -221,7 +281,10 @@ export function contourFeatures(field, varId) {
   for (let level = start; level <= max; level += def.step) {
     const segments = contourSegments(field, GRID_LATS, GRID_LONS, level);
     if (segments.length === 0) continue;
-    const major = ((level % def.majorStep) + def.majorStep) % def.majorStep === 0;
+    // majorStep=0 は0の線だけ主線（850hPa気温の0℃線）。
+    const major = def.majorStep === 0
+      ? level === 0
+      : ((level % def.majorStep) + def.majorStep) % def.majorStep === 0;
     lines.push({
       type: "Feature",
       properties: { level, major: major ? 1 : 0 },
@@ -243,7 +306,7 @@ export function contourFeatures(field, varId) {
     if (best) {
       labels.push({
         type: "Feature",
-        properties: { level, label: String(level) },
+        properties: { level, label: labelFor ? labelFor(level) : String(level) },
         geometry: { type: "Point", coordinates: best },
       });
     }
@@ -310,4 +373,111 @@ export function sampleWind(speedField, directionField, latitude, longitude) {
   }
   if (weightSum === 0) return null;
   return { u: u / weightSum, v: v / weightSum };
+}
+
+// 面塗りの色。段階の下限未満・欠測は null（描かない）。
+export function modelFillStyle(varId, value) {
+  const def = MODEL_FIELD_VARS[varId];
+  if (!def?.stops || value == null || !Number.isFinite(value)) return null;
+  if (varId === "precip") {
+    const color = precipColor(value);
+    return color ? { color, opacity: 0.62 } : null;
+  }
+  let style = null;
+  for (const [threshold, color, opacity] of def.stops) {
+    if (value >= threshold) style = { color, opacity };
+  }
+  return style;
+}
+
+// 面塗りの格子セル GeoJSON。値はセル中心の格子点値で、補間はしない。
+// 境界を薄く残して1°格子の粗さが見えるようにする（描画側）。
+export function modelFillFeatures(values, varId) {
+  const features = [];
+  let point = 0;
+  for (let j = 0; j < GRID_LATS.length; j += 1) {
+    for (let i = 0; i < GRID_LONS.length; i += 1) {
+      const value = values?.[point] ?? null;
+      point += 1;
+      const style = modelFillStyle(varId, value);
+      if (!style) continue;
+      const lon = GRID_LONS[i];
+      const lat = GRID_LATS[j];
+      features.push({
+        type: "Feature",
+        properties: { value, color: style.color, opacity: style.opacity },
+        geometry: {
+          type: "Polygon",
+          coordinates: [[
+            [lon - 0.5, lat - 0.5], [lon + 0.5, lat - 0.5],
+            [lon + 0.5, lat + 0.5], [lon - 0.5, lat + 0.5],
+            [lon - 0.5, lat - 0.5],
+          ]],
+        },
+      });
+    }
+  }
+  return features;
+}
+
+// 現在時刻に最も近いコマ。時刻バーの目盛り強調に使う。
+export function nearestTimeIndex(times, nowMs = Date.now()) {
+  let best = -1;
+  let bestDiff = Infinity;
+  (times ?? []).forEach((time, index) => {
+    const ms = new Date(time).getTime();
+    if (!Number.isFinite(ms)) return;
+    const diff = Math.abs(ms - nowMs);
+    if (diff < bestDiff) { bestDiff = diff; best = index; }
+  });
+  return best;
+}
+
+// ---- 風パーティクル密度 ----
+// 密度は縦画面（約390×700px）で見える個数を基準にし、画面面積比で
+// 増やす（上限あり）。密度が上がるほど線は細く・薄くする。
+export const PARTICLE_DENSITIES = {
+  standard: { count: 320, lineWidth: 1.1, alpha: 0.55 },
+  medium: { count: 640, lineWidth: 1.0, alpha: 0.45 },
+  dense: { count: 1000, lineWidth: 0.9, alpha: 0.38 },
+  max: { count: 1600, lineWidth: 0.8, alpha: 0.32 },
+};
+export const PARTICLE_DENSITY_IDS = Object.keys(PARTICLE_DENSITIES);
+const PARTICLE_BASE_AREA = 390 * 700;
+const PARTICLE_MAX_COUNT = 2400;
+
+export function particleCountForArea(densityId, width, height) {
+  const base = PARTICLE_DENSITIES[densityId]?.count ?? PARTICLE_DENSITIES.medium.count;
+  if (!(width > 0) || !(height > 0)) return base;
+  const ratio = Math.min(2, Math.max(0.5, (width * height) / PARTICLE_BASE_AREA));
+  return Math.min(PARTICLE_MAX_COUNT, Math.round(base * ratio));
+}
+
+// フレーム時間が目標（33ms）を継続的に超えたら粒子数を段階的に減らす。
+// 選択した密度は上限として扱い、増やす方向には戻さない。
+export function nextParticleBudget(current, avgFrameMs, minCount = 80) {
+  if (!Number.isFinite(avgFrameMs) || avgFrameMs <= 40) return current;
+  return Math.max(minCount, Math.floor(current * 0.75));
+}
+
+// 粒子の発生範囲。画面範囲＋余白（約20%）と格子範囲の重なり。
+// 重なりが無ければ null（その領域では粒子を出さない）。
+export function particleSpawnBounds(bounds, marginRatio = 0.2) {
+  if (!bounds) return null;
+  const width = bounds.east - bounds.west;
+  const height = bounds.north - bounds.south;
+  if (!(width > 0) || !(height > 0)) return null;
+  const west = Math.max(GRID_LONS[0], bounds.west - width * marginRatio);
+  const east = Math.min(GRID_LONS[GRID_LONS.length - 1], bounds.east + width * marginRatio);
+  const south = Math.max(GRID_LATS[0], bounds.south - height * marginRatio);
+  const north = Math.min(GRID_LATS[GRID_LATS.length - 1], bounds.north + height * marginRatio);
+  if (east <= west || north <= south) return null;
+  return { west, east, south, north };
+}
+
+export function randomParticlePoint(bounds, random = Math.random) {
+  return {
+    lon: bounds.west + random() * (bounds.east - bounds.west),
+    lat: bounds.south + random() * (bounds.north - bounds.south),
+  };
 }

@@ -42,3 +42,13 @@ test("正しい保存値はそのまま残る", () => {
   assert.equal(state.sheetHeight, 300);
   assert.deepEqual(state.view, { longitude: 139.7, latitude: 35.7, zoom: 9.5 });
 });
+
+test("モデル場の新変数と粒子密度を保存・復元する", () => {
+  const state = normalizeMapState({
+    elements: { modelVar: "cape", particleDensity: "dense" },
+  });
+  assert.equal(state.elements.modelVar, "cape");
+  assert.equal(state.elements.particleDensity, "dense");
+  const broken = normalizeMapState({ elements: { particleDensity: "huge" } });
+  assert.equal(broken.elements.particleDensity, "medium");
+});
