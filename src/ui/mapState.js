@@ -4,20 +4,27 @@
 export const MAP_LAYER_IDS = [
   "radar", "risk", "typhoon", "amedas", "himawari",
   "warning", "precip", "wdist", "global",
+  "lightning", "snow", "model",
 ];
 
 const ELEMENT_VALUES = {
   riskElement: ["land", "rain_mesh"],
-  himawariType: ["infrared", "truecolor"],
+  himawariType: ["infrared", "truecolor", "visible", "vapor", "cloudtop"],
   amedasElement: ["temp", "precipitation1h", "wind", "humidity", "snow", "sun1h"],
   precipMode: ["precip1h", "precip3h", "precip24h"],
   wdistMode: ["weather", "temperature"],
+  snowMode: ["depth", "snow3h", "snow6h", "snow12h", "snow24h", "snow48h", "snow72h"],
+  modelVar: ["isobar", "height500", "wind"],
+  modelId: ["ecmwf_ifs025", "ecmwf_aifs025_single", "gfs_seamless", "ncep_aigfs025",
+    "jma_gsm", "jma_msm", "icon_seamless", "ukmo_seamless"],
+  particleMode: ["off", "on"],
 };
 
 export const MAP_STATE_DEFAULTS = {
   layers: {
     radar: true, risk: false, typhoon: false, amedas: false, himawari: false,
     warning: false, precip: false, wdist: false, global: false,
+    lightning: false, snow: false, model: false,
   },
   elements: {
     riskElement: "land",
@@ -25,6 +32,10 @@ export const MAP_STATE_DEFAULTS = {
     amedasElement: "temp",
     precipMode: "precip1h",
     wdistMode: "weather",
+    snowMode: "depth",
+    modelVar: "isobar",
+    modelId: "ecmwf_ifs025",
+    particleMode: "off",
   },
   playSpeed: 1,
   sheetHeight: null,
@@ -48,6 +59,9 @@ export function normalizeMapState(value) {
   // 全球レーダーを付けると国内レーダーは消す仕様なので、両方オンの
   // 保存値は全球側を優先して片方に寄せる。
   if (layers.global) layers.radar = false;
+  // モデル場は開くたび約270回分の取得を伴うため、オン状態は復元せず
+  // 明示タップを同意とみなす（モデル・要素の選択だけ保存する）。
+  layers.model = false;
 
   const elements = {};
   for (const [key, allowed] of Object.entries(ELEMENT_VALUES)) {

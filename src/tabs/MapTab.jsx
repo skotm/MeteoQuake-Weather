@@ -25,11 +25,20 @@ import {
 import { settings as storedSettings } from "../state/settings.js";
 import {
   PRECIP_MODE_IDS, PRECIP_MODES, TEMP_LEGEND_BOUNDS, TEMP_LEGEND_COLORS,
-  WEATHER_CATEGORIES, WDIST_MODE_IDS, fetchPrecipFrames, fetchWdistFrames,
+  LIGHTNING_LEVEL_COLORS, WEATHER_CATEGORIES, WDIST_MODE_IDS, fetchLightning,
+  fetchPrecipFrames, fetchSnowFrames, fetchWdistFrames,
   nearestFrameIndex, validtimeMs,
 } from "../data/distForecast.js";
 import { RISK_ELEMENTS, RISK_LEGEND_LEVELS, fetchRiskTileUrl, riskLevelForPixel, riskTilePixel } from "../data/risk.js";
 import { normalizeMapMaxZoom, resolveMapColors } from "../ui/mapDisplay.js";
+import {
+  MODEL_FIELD_API_COST, MODEL_FIELD_IDS,
+  contourFeatures, fetchModelField, fetchTapWeather, fieldAtTime, scaleBar,
+  sampleWind, windArrowFeatures,
+} from "../data/mapPlus.js";
+import { MODELS } from "../data/models.js";
+import { weatherCodeLabel } from "../data/weatherCodes.js";
+import { WeatherIcon } from "../ui/weatherIcon.jsx";
 import { focusMapBounds, focusMapPoint } from "../ui/mapFocus.js";
 
 // 代替配色のタイル変換用プロトコル。標準配色では使わない（元のURLを
@@ -126,6 +135,43 @@ const RADAR_LEVELS = [
   { id: "d", z: 10, minzoom: 8, maxzoom: 22, tileSize: 128 },
 ];
 const RADAR_BOUNDS = [118, 20, 150, 48];
+
+// 偶数ズームのタイルしか実在しない製品（雷 z4/6/8、雪 z4/6/8/10）用。
+// {z} をそのまま渡すと奇数ズームで透明タイルになり消えるため、
+// ズーム帯ごとに固定zのソースを分ける。
+function addFixedZoomRaster(map, id, url, levels, opacity = 0.75) {
+  for (const level of levels) {
+    const source = `${id}-${level.z}`;
+    map.addSource(source, {
+      type: "raster",
+      tiles: [url.replace("{z}", String(level.z))],
+      tileSize: level.tileSize,
+      minzoom: 0,
+      maxzoom: level.z,
+      bounds: RADAR_BOUNDS,
+      attribution: "気象庁",
+    });
+    map.addLayer({
+      id: source, type: "raster", source,
+      minzoom: level.minzoom, maxzoom: level.maxzoom,
+      paint: { "raster-opacity": opacity, "raster-fade-duration": 0, "raster-resampling": "nearest" },
+    });
+  }
+}
+function removeFixedZoomRaster(map, id, levels) {
+  for (const level of levels) removeLayerAndSource(map, `${id}-${level.z}`, `${id}-${level.z}`);
+}
+const LIGHTNING_LEVELS = [
+  { z: 4, minzoom: 0, maxzoom: 5, tileSize: 128 },
+  { z: 6, minzoom: 5, maxzoom: 7, tileSize: 128 },
+  { z: 8, minzoom: 7, maxzoom: 22, tileSize: 128 },
+];
+const SNOW_LEVELS = [
+  { z: 4, minzoom: 0, maxzoom: 5, tileSize: 128 },
+  { z: 6, minzoom: 5, maxzoom: 7, tileSize: 128 },
+  { z: 8, minzoom: 7, maxzoom: 9, tileSize: 128 },
+  { z: 10, minzoom: 9, maxzoom: 22, tileSize: 128 },
+];
 
 function createRadarRenderer(map) {
   const buffers = new Map(); // url -> { sources: [], layers: [] }
@@ -228,18 +274,48 @@ const HIMAWARI_INDEX = "https://www.jma.go.jp/bosai/himawari/data/satimg/targetT
 const HIMAWARI_TYPES = {
   infrared: { band: "B13", kind: "TBB" },
   truecolor: { band: "REP", kind: "ETC" },
+  visible: { band: "B03", kind: "ALBD" },
+  vapor: { band: "B08", kind: "TBB" },
+  cloudtop: { band: "SND", kind: "ETC" },
 };
 
-async function fetchHimawariTileUrl(type) {
+// 選択中の時刻（レーダー等のスライダー）に最も近いコマを選ぶ。
+// 未来コマを現在として見せないため、実時刻は呼び出し側で明示する。
+async function fetchHimawariTileUrl(type, targetMs = null) {
   const response = await fetch(HIMAWARI_INDEX);
   if (!response.ok) throw new Error(`himawari ${response.status}`);
   const times = await response.json();
-  const latest = Array.isArray(times) ? times[times.length - 1] : null;
-  if (!latest?.basetime || !latest?.validtime) throw new Error("himawari empty");
-  const { band, kind } = HIMAWARI_TYPES[type];
+  const entries = Array.isArray(times)
+    ? times.filter((item) => item?.basetime && item?.validtime)
+    : [];
+  if (entries.length === 0) throw new Error("himawari empty");
+  let chosen = entries[entries.length - 1];
+  if (targetMs != null) {
+    let bestDiff = Infinity;
+    for (const entry of entries) {
+      const ms = validtimeMs(entry.validtime);
+      if (ms == null) continue;
+      const diff = Math.abs(ms - targetMs);
+      if (diff < bestDiff) { bestDiff = diff; chosen = entry; }
+    }
+  }
+  // 可視は夜間に写らないため、夜間（日本時間おおむね18時〜6時）は
+  // 赤外へ自動切替し、その旨を呼び出し側で表示する。
+  let effectiveType = type;
+  let nightFallback = false;
+  if (type === "visible") {
+    const ms = validtimeMs(chosen.validtime);
+    const jstHour = ms == null ? 12 : new Date(ms + 9 * 3600000).getUTCHours();
+    if (jstHour < 6 || jstHour >= 18) {
+      effectiveType = "infrared";
+      nightFallback = true;
+    }
+  }
+  const { band, kind } = HIMAWARI_TYPES[effectiveType];
   return {
-    url: `https://www.jma.go.jp/bosai/himawari/data/satimg/${latest.basetime}/fd/${latest.validtime}/${band}/${kind}/{z}/{x}/{y}.jpg`,
-    validtime: latest.validtime,
+    url: `https://www.jma.go.jp/bosai/himawari/data/satimg/${chosen.basetime}/fd/${chosen.validtime}/${band}/${kind}/{z}/{x}/{y}.jpg`,
+    validtime: chosen.validtime,
+    nightFallback,
   };
 }
 
@@ -459,10 +535,12 @@ function pruneLabelImages(map, neededIds) {
 // 分布予報（降水量・天気分布）のコマ取得。表示中だけ取得し、定期的に
 // 取り直す。取り直しでは選択中の時刻を保ち、要素切替では現在に最も
 // 近いコマへ戻す。
-function useDistFrames({ on, modeId, fetcher, refreshMs, active = true }) {
+function useDistFrames({ on, modeId, fetcher, refreshMs, active = true, retryNonce = 0 }) {
   const [frames, setFrames] = useState([]);
   const [index, setIndex] = useState(0);
   const [state, setState] = useState("idle"); // idle|loading|ok|failed
+  const [stale, setStale] = useState(false);
+  const [fetchedAt, setFetchedAt] = useState(null);
   const framesRef = useRef([]);
   const indexRef = useRef(0);
   framesRef.current = frames;
@@ -497,10 +575,15 @@ function useDistFrames({ on, modeId, fetcher, refreshMs, active = true }) {
           setFrames(next);
           setIndex(kept >= 0 ? kept : Math.max(0, nearestFrameIndex(next)));
           setState(next.length ? "ok" : "failed");
+          setStale(false);
+          setFetchedAt(Date.now());
           first = false;
         })
         .catch(() => {
-          if (alive && framesRef.current.length === 0) setState("failed");
+          if (!alive) return;
+          // 更新失敗時は前のコマを残して「古いデータ」と明示する。
+          if (framesRef.current.length === 0) setState("failed");
+          else setStale(true);
         });
     };
     load();
@@ -509,8 +592,8 @@ function useDistFrames({ on, modeId, fetcher, refreshMs, active = true }) {
       alive = false;
       clearInterval(timer);
     };
-  }, [on, modeId, fetcher, refreshMs, active]);
-  return { frames, index, setIndex, state };
+  }, [on, modeId, fetcher, refreshMs, active, retryNonce]);
+  return { frames, index, setIndex, state, stale, fetchedAt };
 }
 
 // 時刻スライダーの再生。表示中（active）だけ刻み、非表示・レイヤーオフで
@@ -556,6 +639,14 @@ function FrameSlider({ t, length, index, onChange, playing, onTogglePlay, speed,
           </svg>
         )}
       </button>
+      <button
+        type="button"
+        className="map-step-button"
+        aria-label={t.map.prevFrame}
+        disabled={length < 2 || (index ?? 0) <= 0}
+        style={{ color: tokens.text, borderColor: tokens.cardBorder }}
+        onClick={() => onChange(Math.max(0, (index ?? 0) - 1))}
+      >‹</button>
       <div className="map-frame-track">
         <input
           type="range"
@@ -576,6 +667,14 @@ function FrameSlider({ t, length, index, onChange, playing, onTogglePlay, speed,
           ))}
         </div>
       </div>
+      <button
+        type="button"
+        className="map-step-button"
+        aria-label={t.map.nextFrame}
+        disabled={length < 2 || (index ?? 0) >= length - 1}
+        style={{ color: tokens.text, borderColor: tokens.cardBorder }}
+        onClick={() => onChange(Math.min(length - 1, (index ?? 0) + 1))}
+      >›</button>
       <button
         type="button"
         className="map-speed-button"
@@ -712,6 +811,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
   const [himawariType, setHimawariType] = useState(restored.elements.himawariType);
   const [himawariState, setHimawariState] = useState("idle");
   const [himawariTime, setHimawariTime] = useState("");
+  const [himawariNight, setHimawariNight] = useState(false);
   const [amedasOn, setAmedasOn] = useState(restored.layers.amedas);
   const [amedasElement, setAmedasElement] = useState(restored.elements.amedasElement);
   const [amedasState, setAmedasState] = useState("idle"); // idle|loading|ok|failed
@@ -733,17 +833,50 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
   const [selectedWarningCode, setSelectedWarningCode] = useState(null);
   const warningFlyTokenRef = useRef(0);
   const warningLoadedRef = useRef(false);
+  // レイヤーごとの再取得カウンタ。失敗・古さ表示の再取得ボタンで進める。
+  const [retryNonce, setRetryNonce] = useState({});
+  const retryLayer = (key) => setRetryNonce((prev) => ({ ...prev, [key]: (prev[key] ?? 0) + 1 }));
   const [precipOn, setPrecipOn] = useState(restored.layers.precip);
   const [precipMode, setPrecipMode] = useState(restored.elements.precipMode);
   const precip = useDistFrames({
-    on: precipOn, modeId: precipMode, fetcher: fetchPrecipFrames, refreshMs: 10 * 60 * 1000, active,
+    on: precipOn, modeId: precipMode, fetcher: fetchPrecipFrames, refreshMs: 10 * 60 * 1000, active, retryNonce: retryNonce.precip ?? 0,
   });
   const [wdistOn, setWdistOn] = useState(restored.layers.wdist);
   const [wdistMode, setWdistMode] = useState(restored.elements.wdistMode);
   const wdist = useDistFrames({
-    on: wdistOn, modeId: wdistMode, fetcher: fetchWdistFrames, refreshMs: 30 * 60 * 1000, active,
+    on: wdistOn, modeId: wdistMode, fetcher: fetchWdistFrames, refreshMs: 30 * 60 * 1000, active, retryNonce: retryNonce.wdist ?? 0,
   });
   const [globalOn, setGlobalOn] = useState(restored.layers.global);
+  const [lightningOn, setLightningOn] = useState(restored.layers.lightning);
+  const [snowOn, setSnowOn] = useState(restored.layers.snow);
+  const [snowMode, setSnowMode] = useState(restored.elements.snowMode);
+  const [modelOn, setModelOn] = useState(restored.layers.model);
+  const [modelVar, setModelVar] = useState(restored.elements.modelVar);
+  const [modelId, setModelId] = useState(restored.elements.modelId);
+  const [particleMode, setParticleMode] = useState(restored.elements.particleMode);
+  const [tapWeather, setTapWeather] = useState(null); // 任意地点の天気
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareExcludeMarker, setShareExcludeMarker] = useState(true);
+  const [shareState, setShareState] = useState("idle"); // idle|working|failed
+  const [scale, setScale] = useState(null);
+  const particleCanvasRef = useRef(null);
+  const [modelData, setModelData] = useState(null);
+  const [modelState, setModelState] = useState("idle"); // idle|loading|ok|failed
+  const [modelIndex, setModelIndex] = useState(0);
+  const [modelPlaying, setModelPlaying] = useState(false);
+  const modelWindRef = useRef(null); // 粒子用の風場 {speedField, directionField}
+  const snow = useDistFrames({
+    on: snowOn, modeId: snowMode, fetcher: fetchSnowFrames, refreshMs: 30 * 60 * 1000,
+    active, retryNonce: retryNonce.snow ?? 0,
+  });
+  const [snowPlaying, setSnowPlaying] = useState(false);
+  const [lightningFrames, setLightningFrames] = useState([]);
+  const [lightningIndex, setLightningIndex] = useState(0);
+  const [lightningState, setLightningState] = useState("idle");
+  const [lightningStrikes, setLightningStrikes] = useState(null);
+  const [lightningPlaying, setLightningPlaying] = useState(false);
+  const lightningFrame = lightningFrames[lightningIndex] ?? null;
+  const lightningNowIndex = nearestFrameIndex(lightningFrames);
   const [globalState, setGlobalState] = useState("idle");
   const [rainScheme, setRainScheme] = useState(() => storedSettings.rainColorScheme.load());
   const [radarPlaying, setRadarPlaying] = useState(false);
@@ -807,8 +940,12 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
         radar: radarOn, risk: riskOn, typhoon: typhoonOn, amedas: amedasOn,
         himawari: himawariOn, warning: warningOn, precip: precipOn,
         wdist: wdistOn, global: globalOn,
+        lightning: lightningOn, snow: snowOn, model: modelOn,
       },
-      elements: { riskElement, himawariType, amedasElement, precipMode, wdistMode },
+      elements: {
+        riskElement, himawariType, amedasElement, precipMode, wdistMode,
+        snowMode, modelVar, modelId, particleMode,
+      },
       playSpeed,
       sheetHeight: sheetHeightRef.current,
       view: viewRef.current,
@@ -824,8 +961,9 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
   useEffect(() => {
     persistRef.current();
   }, [radarOn, riskOn, typhoonOn, amedasOn, himawariOn, warningOn, precipOn,
-    wdistOn, globalOn, riskElement, himawariType, amedasElement, precipMode,
-    wdistMode, playSpeed]);
+    wdistOn, globalOn, lightningOn, snowOn, modelOn, riskElement, himawariType,
+    amedasElement, precipMode, wdistMode, snowMode, modelVar, modelId,
+    particleMode, playSpeed]);
 
   // 観測点をタップしたら詳細パネル先頭で見せる。畳んだパネルのままだと
   // 主要数値が見えないため、縦画面では50%まで開いて先頭へスクロールする。
@@ -855,11 +993,27 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     playing: wdistPlaying, setPlaying: setWdistPlaying,
     active: visible && wdistOn, length: wdist.frames.length, setIndex: wdist.setIndex, speed: playSpeed,
   });
+  useFramePlayback({
+    playing: lightningPlaying, setPlaying: setLightningPlaying,
+    active: visible && lightningOn, length: lightningFrames.length,
+    setIndex: setLightningIndex, speed: playSpeed,
+  });
+  useFramePlayback({
+    playing: snowPlaying, setPlaying: setSnowPlaying,
+    active: visible && snowOn, length: snow.frames.length, setIndex: snow.setIndex, speed: playSpeed,
+  });
+  useFramePlayback({
+    playing: modelPlaying, setPlaying: setModelPlaying,
+    active: visible && modelOn, length: modelData?.times.length ?? 0,
+    setIndex: setModelIndex, speed: playSpeed,
+  });
   useEffect(() => {
     if (!visible) {
       setRadarPlaying(false);
       setPrecipPlaying(false);
       setWdistPlaying(false);
+      setModelPlaying(false);
+      setSnowPlaying(false);
     }
   }, [visible]);
   useEffect(() => {
@@ -907,6 +1061,30 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     setWdistPlaying(true);
   };
   const cyclePlaySpeed = () => setPlaySpeed((prev) => nextPlaySpeed(prev));
+  const toggleLightningPlay = () => {
+    if (lightningPlaying) { setLightningPlaying(false); return; }
+    setRadarPlaying(false); setPrecipPlaying(false); setWdistPlaying(false);
+    setModelPlaying(false); setSnowPlaying(false);
+    if (lightningIndex >= lightningFrames.length - 1) setLightningIndex(0);
+    setLightningPlaying(true);
+  };
+  const toggleSnowPlay = () => {
+    if (snowPlaying) { setSnowPlaying(false); return; }
+    setRadarPlaying(false); setPrecipPlaying(false); setWdistPlaying(false); setModelPlaying(false);
+    if (snow.index >= snow.frames.length - 1) snow.setIndex(0);
+    setSnowPlaying(true);
+  };
+  const toggleModelPlay = () => {
+    if (modelPlaying) {
+      setModelPlaying(false);
+      return;
+    }
+    setRadarPlaying(false);
+    setPrecipPlaying(false);
+    setWdistPlaying(false);
+    if (modelData && modelIndex >= modelData.times.length - 1) setModelIndex(0);
+    setModelPlaying(true);
+  };
   const changeRainScheme = (schemeId) => {
     setRainScheme(schemeId);
     storedSettings.rainColorScheme.save(schemeId);
@@ -1064,7 +1242,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
       alive = false;
       clearInterval(timer);
     };
-  }, [active]);
+  }, [active, retryNonce.radar ?? 0]);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return undefined;
@@ -1153,6 +1331,12 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     });
     // 地図位置は操作の区切りで保存し、再起動後に復元する。
     let viewSaveTimer = null;
+    const updateScale = () => {
+      const center = map.getCenter();
+      setScale(scaleBar(center.lat, map.getZoom()));
+    };
+    map.on("move", updateScale);
+    map.once("load", updateScale);
     map.on("moveend", () => {
       const center = map.getCenter();
       viewRef.current = { longitude: center.lng, latitude: center.lat, zoom: map.getZoom() };
@@ -1385,7 +1569,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
       alive = false;
       clearInterval(timer);
     };
-  }, [riskOn, riskElement, active]);
+  }, [riskOn, riskElement, active, retryNonce.risk ?? 0]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1470,7 +1654,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
       alive = false;
       clearInterval(timer);
     };
-  }, [typhoonOn, active]);
+  }, [typhoonOn, active, retryNonce.typhoon ?? 0]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1484,10 +1668,15 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     }
     if (!active) return undefined;
     const load = () => {
-      fetchHimawariTileUrl(himawariType)
-        .then(({ url, validtime }) => {
+      const targetFrame = radarOn ? frames[frameIndex]
+        : precipOn ? precip.frames[precip.index]
+          : wdistOn ? wdist.frames[wdist.index] : null;
+      const targetMs = targetFrame ? validtimeMs(targetFrame.validtime) : null;
+      fetchHimawariTileUrl(himawariType, targetMs)
+        .then(({ url, validtime, nightFallback }) => {
           if (!alive) return;
           setHimawariTime(validtime);
+          setHimawariNight(Boolean(nightFallback));
           const apply = () => {
             clear();
             map.addSource("himawari", {
@@ -1495,7 +1684,8 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
               tiles: [url],
               tileSize: 256,
               minzoom: 3,
-                attribution: "気象庁",
+              maxzoom: 5,
+              attribution: "気象庁",
             });
             map.addLayer({
               id: "himawari",
@@ -1518,7 +1708,9 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
       alive = false;
       clearInterval(timer);
     };
-  }, [himawariOn, himawariType, active]);
+  }, [himawariOn, himawariType, active, retryNonce.himawari ?? 0,
+    radarOn, frames, frameIndex, precipOn, precip.frames, precip.index,
+    wdistOn, wdist.frames, wdist.index]);
 
   // アメダス: 最新時刻の取得（10分ごと）。最新を見ている間は追従し、
   // 過去へ巻き戻している間は選択中の時刻を保つ。
@@ -1548,7 +1740,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
       alive = false;
       clearInterval(timer);
     };
-  }, [amedasOn, active]);
+  }, [amedasOn, active, retryNonce.amedas ?? 0]);
 
   // アメダス: 選択中の時刻のコマを表示する。全国コマは大きいため取得は
   // キャッシュ付き（data/amedas.js）で、要素切替では取り直さない。
@@ -1717,11 +1909,32 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
           setAmedasSelected(station);
           setAmedasDetailEntry(amedasEntriesRef.current.get(station.code) ?? null);
           setTapInfo(null);
+          setTapWeather(null);
           return;
         }
       }
-      // 市区町村の警報・注意報は警報区域レイヤーがオンのときだけ出す
-      if (!ctx.warningOn) return;
+      // 優先順位: アメダス観測点 > 市区町村警報（警報区域オン時）>
+      // 任意地点の天気。警報区域オフ時や海など市区町村が無い場所では
+      // その地点の天気を出す。閉じるボタンで閉じ、別の場所をタップ
+      // すれば置き換わる。
+      const showPointWeather = async () => {
+        setTapInfo(null);
+        setTapWeather({ status: "loading", latitude: event.lngLat.lat, longitude: event.lngLat.lng });
+        try {
+          const value = await fetchTapWeather(event.lngLat.lat, event.lngLat.lng);
+          if (token !== tapTokenRef.current) return;
+          setTapWeather({ status: "ok", ...value });
+        } catch {
+          if (token !== tapTokenRef.current) return;
+          setTapWeather({
+            status: "failed", latitude: event.lngLat.lat, longitude: event.lngLat.lng,
+          });
+        }
+      };
+      if (!ctx.warningOn) {
+        await showPointWeather();
+        return;
+      }
       // 市区町村ポリゴンはタップされて初めて読む（通常時の通信を増やさない）
       const queryCity = () => (map.getLayer("city-hit")
         ? map.queryRenderedFeatures(event.point, { layers: ["city-hit"] })[0]
@@ -1732,6 +1945,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
         try {
           ensureCitySource(map);
         } catch {
+          await showPointWeather();
           return;
         }
         await new Promise((resolve) => {
@@ -1742,14 +1956,15 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
         cityFeature = queryCity();
       }
       if (!cityFeature) {
-        setTapInfo(null);
+        await showPointWeather();
         return;
       }
       const code = String(cityFeature.properties?.code ?? cityFeature.id ?? "");
       if (!code) {
-        setTapInfo(null);
+        await showPointWeather();
         return;
       }
+      setTapWeather(null);
       setTapInfo({ status: "loading", code });
       const municipality = ctx.municipalities?.find((m) => m.code === code) ?? null;
       const pref = prefectureForCityCode(code);
@@ -1875,7 +2090,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     load();
     const timer = setInterval(load, 5 * 60 * 1000);
     return () => { alive = false; clearInterval(timer); };
-  }, [warningOn, active]);
+  }, [warningOn, active, retryNonce.warning ?? 0]);
 
   // 降水量予報（1時間・3時間・24時間積算）。配色はレーダーと共通で、
   // 代替配色の変換も同じ経路を通す。
@@ -1923,6 +2138,254 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     return () => { alive = false; };
   }, [wdistOn, wdist.frames, wdist.index, mapAttempt]);
 
+
+  // モデル場（等圧線・500hPa高度・風矢印）。選択モデル1つ・表示中
+  // 変数だけ・オンのときだけ取得し、1時間キャッシュする。
+  // 粒子がオンのときは風データも併せて取る（風表示中は同じ取得）。
+  useEffect(() => {
+    if (!modelOn || !active) {
+      if (!modelOn) { setModelState("idle"); setModelData(null); modelWindRef.current = null; }
+      return undefined;
+    }
+    let alive = true;
+    setModelState((prev) => (prev === "ok" ? prev : "loading"));
+    fetchModelField(modelId)
+      .then((field) => {
+        if (!alive) return;
+        setModelData(field);
+        setModelState("ok");
+        modelWindRef.current = field;
+        setModelIndex((prev) => {
+          if (prev > 0 && prev < field.times.length) return prev;
+          const now = Date.now();
+          let best = 0;
+          let bestDiff = Infinity;
+          field.times.forEach((time, index) => {
+            const diff = Math.abs(new Date(time).getTime() - now);
+            if (diff < bestDiff) { bestDiff = diff; best = index; }
+          });
+          return best;
+        });
+      })
+      .catch(() => { if (alive) setModelState("failed"); });
+    return () => { alive = false; };
+  }, [modelOn, modelId, active, retryNonce.model ?? 0]);
+
+  // モデル場の描画。等値線＋値ラベル、または風矢印。
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return undefined;
+    const clear = () => {
+      for (const id of ["model-label", "model-line-major", "model-line", "model-arrow"]) {
+        if (map.getLayer(id)) map.removeLayer(id);
+      }
+      for (const id of ["model-field", "model-labels", "model-wind"]) {
+        if (map.getSource(id)) map.removeSource(id);
+      }
+    };
+    if (!modelOn || !modelData) {
+      clearFromMap(clear);
+      return undefined;
+    }
+    const apply = () => {
+      clear();
+      const lineColor = mode === "dark" ? "#e8eef4" : "#334155";
+      if (modelVar === "wind") {
+        const features = windArrowFeatures(
+          modelData.byVariable.wind_speed_10m,
+          modelData.byVariable.wind_direction_10m,
+          modelIndex,
+        );
+        const arrowId = `${ARROW_IMAGE_PREFIX}${lineColor}`;
+        map.addSource("model-wind", {
+          type: "geojson",
+          data: { type: "FeatureCollection", features },
+          attribution: "Open-Meteo",
+        });
+        map.addLayer({
+          id: "model-arrow", type: "symbol", source: "model-wind",
+          layout: {
+            "icon-image": arrowId,
+            "icon-rotate": ["get", "rot"], "icon-rotation-alignment": "map",
+            "icon-size": ["get", "size"],
+            "icon-allow-overlap": true,
+          },
+        });
+        return;
+      }
+      const variable = modelVar === "isobar" ? "pressure_msl" : "geopotential_height_500hPa";
+      const field = fieldAtTime(modelData.byVariable[variable], modelIndex);
+      const { lines, labels } = contourFeatures(field, modelVar);
+      map.addSource("model-field", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: lines },
+        attribution: "Open-Meteo",
+      });
+      map.addLayer({
+        id: "model-line", type: "line", source: "model-field",
+        filter: ["==", ["get", "major"], 0],
+        paint: { "line-color": lineColor, "line-width": 0.8, "line-opacity": 0.75 },
+      });
+      map.addLayer({
+        id: "model-line-major", type: "line", source: "model-field",
+        filter: ["==", ["get", "major"], 1],
+        paint: { "line-color": lineColor, "line-width": 1.6, "line-opacity": 0.9 },
+      });
+      const labelFeatures = labels.map((feature) => ({
+        ...feature,
+        properties: {
+          ...feature.properties,
+          labelIconId: `${LABEL_IMAGE_PREFIX}${feature.properties.label}|${lineColor}`,
+        },
+      }));
+      map.addSource("model-labels", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: labelFeatures },
+      });
+      map.addLayer({
+        id: "model-label", type: "symbol", source: "model-labels", minzoom: 5,
+        layout: { "icon-image": ["get", "labelIconId"], "icon-allow-overlap": false },
+      });
+    };
+    let alive = true;
+    applyToMap(map, apply, () => alive);
+    return () => { alive = false; };
+  }, [modelOn, modelData, modelVar, modelIndex, mode, mapAttempt]);
+
+  // 風パーティクル。任意オン・低粒子数・非表示/reduced-motionで即停止。
+  useEffect(() => {
+    const canvas = particleCanvasRef.current;
+    const map = mapRef.current;
+    if (!canvas || !map || !modelOn || particleMode !== "on" || !active) return undefined;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return undefined;
+    const windData = modelWindRef.current;
+    if (!windData) return undefined;
+    const speedField = fieldAtTime(windData.byVariable.wind_speed_10m, modelIndex);
+    const directionField = fieldAtTime(windData.byVariable.wind_direction_10m, modelIndex);
+    const ctx = canvas.getContext("2d");
+    const resize = () => {
+      const rect = canvas.parentElement.getBoundingClientRect();
+      canvas.width = Math.max(1, Math.round(rect.width));
+      canvas.height = Math.max(1, Math.round(rect.height));
+    };
+    resize();
+    const COUNT = 320;
+    const particles = Array.from({ length: COUNT }, () => ({
+      lon: 129 + Math.random() * 17,
+      lat: 31 + Math.random() * 14,
+      age: Math.random() * 90,
+    }));
+    let raf = 0;
+    let last = performance.now();
+    const step = (now) => {
+      raf = requestAnimationFrame(step);
+      if (now - last < 33) return; // 30fps上限
+      last = now;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = mode === "dark" ? "rgba(220,235,250,0.55)" : "rgba(40,70,110,0.5)";
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      for (const particle of particles) {
+        const wind = sampleWind(speedField, directionField, particle.lat, particle.lon);
+        particle.age += 1;
+        if (!wind || particle.age > 110) {
+          particle.lon = 129 + Math.random() * 17;
+          particle.lat = 31 + Math.random() * 14;
+          particle.age = 0;
+          continue;
+        }
+        const scale = 0.004;
+        const nextLon = particle.lon + wind.u * scale;
+        const nextLat = particle.lat + wind.v * scale;
+        const from = map.project([particle.lon, particle.lat]);
+        const to = map.project([nextLon, nextLat]);
+        if (to.x >= -20 && to.x <= canvas.width + 20 && to.y >= -20 && to.y <= canvas.height + 20) {
+          ctx.moveTo(from.x, from.y);
+          ctx.lineTo(to.x, to.y);
+        }
+        particle.lon = nextLon;
+        particle.lat = nextLat;
+      }
+      ctx.stroke();
+    };
+    raf = requestAnimationFrame(step);
+    return () => {
+      cancelAnimationFrame(raf);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    };
+  }, [modelOn, particleMode, active, modelData, modelIndex, mode, mapAttempt]);
+
+  // 雷ナウキャスト（活動度タイル＋落雷点）。失敗時は「未確認」とし、
+  // 雷なしに見せない。
+  useEffect(() => {
+    if (!lightningOn || !active) {
+      if (!lightningOn) setLightningState("idle");
+      return undefined;
+    }
+    let alive = true;
+    const load = () => {
+      fetchLightning()
+        .then(({ frames: next, strikes }) => {
+          if (!alive) return;
+          setLightningFrames(next);
+          setLightningStrikes(strikes);
+          setLightningState("ok");
+          setLightningIndex((prev) => (
+            prev > 0 && prev < next.length ? prev : Math.max(0, nearestFrameIndex(next))
+          ));
+        })
+        .catch(() => { if (alive) setLightningState("failed"); });
+    };
+    load();
+    const timer = setInterval(load, 5 * 60 * 1000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [lightningOn, active, retryNonce.lightning ?? 0]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return undefined;
+    const clear = () => {
+      removeLayerAndSource(map, "lightning-strikes", "lightning-strikes");
+      removeFixedZoomRaster(map, "lightning", LIGHTNING_LEVELS);
+    };
+    if (!lightningOn || !lightningFrame) {
+      clearFromMap(clear);
+      return undefined;
+    }
+    const apply = () => {
+      clear();
+      addFixedZoomRaster(map, "lightning", lightningFrame.url, LIGHTNING_LEVELS);
+      if (lightningStrikes?.features?.length) {
+        map.addSource("lightning-strikes", { type: "geojson", data: lightningStrikes });
+        map.addLayer({
+          id: "lightning-strikes", type: "circle", source: "lightning-strikes",
+          paint: {
+            "circle-radius": 4, "circle-color": "#facc15",
+            "circle-stroke-color": "#7c2d12", "circle-stroke-width": 1.2,
+          },
+        });
+      }
+    };
+    let alive = true;
+    applyToMap(map, apply, () => alive);
+    return () => { alive = false; };
+  }, [lightningOn, lightningFrame, lightningStrikes, mapAttempt]);
+
+  // 積雪・降雪分布
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return undefined;
+    const frame = snowOn ? snow.frames[snow.index] : null;
+    const apply = () => {
+      removeFixedZoomRaster(map, "snow", SNOW_LEVELS);
+      if (!frame) return;
+      addFixedZoomRaster(map, "snow", frame.url, SNOW_LEVELS);
+    };
+    let alive = true;
+    applyToMap(map, apply, () => alive);
+    return () => { alive = false; };
+  }, [snowOn, snow.frames, snow.index, mapAttempt]);
+
   // 全球レーダー（RainViewer）
   useEffect(() => {
     const map = mapRef.current;
@@ -1962,7 +2425,82 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     load();
     const timer = setInterval(load, 10 * 60 * 1000);
     return () => { alive = false; clearInterval(timer); map.off("error", onError); };
-  }, [globalOn, active]);
+  }, [globalOn, active, retryNonce.global ?? 0]);
+
+
+  const returnToPlace = () => {
+    const map = mapRef.current;
+    if (!map || !location) return;
+    map.easeTo({
+      center: [location.longitude, location.latitude],
+      zoom: Math.max(map.getZoom(), 8),
+      duration: 700,
+    });
+  };
+
+  // 地図画像の共有・保存。canvas を描画直後に取り（preserveDrawingBuffer
+  // は常時有効化しない）、凡例・時刻・出典を下部に合成する。外部タイルの
+  // CORS で汚染された場合は失敗として「未確認」を出す。
+  const shareMapImage = async (legendLines) => {
+    const map = mapRef.current;
+    if (!map || shareState === "working") return;
+    setShareState("working");
+    const markerEl = markerRef.current?.getElement();
+    const prevVisibility = markerEl?.style.visibility;
+    try {
+      if (shareExcludeMarker && markerEl) markerEl.style.visibility = "hidden";
+      const blob = await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("capture timeout")), 5000);
+        map.once("render", () => {
+          clearTimeout(timer);
+          try {
+            const source = map.getCanvas();
+            const footerH = 34 + legendLines.length * 20;
+            const out = document.createElement("canvas");
+            out.width = source.width;
+            out.height = source.height + footerH;
+            const ctx = out.getContext("2d");
+            ctx.fillStyle = mode === "dark" ? "#141a21" : "#ffffff";
+            ctx.fillRect(0, 0, out.width, out.height);
+            ctx.drawImage(source, 0, 0);
+            ctx.fillStyle = mode === "dark" ? "#e8eef4" : "#1c2733";
+            ctx.font = "600 15px system-ui, sans-serif";
+            ctx.fillText(
+              `MeteoQuake-Weather ${new Date().toLocaleString(settings.locale === "ja" ? "ja-JP" : "en-GB")}`,
+              14, source.height + 24,
+            );
+            ctx.font = "13px system-ui, sans-serif";
+            legendLines.forEach((line, i) => {
+              ctx.fillText(line, 14, source.height + 48 + i * 20);
+            });
+            out.toBlob((value) => (value ? resolve(value) : reject(new Error("toBlob"))), "image/png");
+          } catch (error) {
+            reject(error);
+          }
+        });
+        map.triggerRepaint();
+      });
+      const file = new File([blob], "meteoquake-weather-map.png", { type: "image/png" });
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title: "MeteoQuake-Weather" });
+      } else {
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = "meteoquake-weather-map.png";
+        anchor.click();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+      }
+      setShareState("idle");
+      setShareOpen(false);
+    } catch (error) {
+      // 共有シートを閉じただけ（AbortError）は失敗にしない
+      if (error?.name === "AbortError") setShareState("idle");
+      else setShareState("failed");
+    } finally {
+      if (markerEl) markerEl.style.visibility = prevVisibility ?? "";
+    }
+  };
 
   const frame = frameIndex != null ? frames[frameIndex] : null;
   // 目盛りで目立たせる「現在」: レーダーは最後の実況コマ、
@@ -1979,7 +2517,55 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
   // 凡例は地図上の固定表示（HUD）に出す。
   // 時刻の表示と操作はタブバー上の時刻バーに集約するので、HUDには
   // 時刻行を重ねて出さない（時刻操作できないレイヤーの時刻だけ出す）。
+
+  // 失敗・古さ・再取得の統一表示。レイヤーごとに文言や導線が
+  // ばらつかないよう、ここで一括して出す。
+  const statusRows = [];
+  const addStatus = (key, label, state, stale, fetchedAt) => {
+    if (state === "failed") {
+      statusRows.push({ key, label, text: t.map.layerUnconfirmed, retry: true });
+    } else if (stale) {
+      statusRows.push({
+        key, label,
+        text: fetchedAt
+          ? `${t.map.staleData}（${t.map.fetchedAt(new Date(fetchedAt).toLocaleTimeString(settings.locale === "ja" ? "ja-JP" : "en-GB", { hour: "2-digit", minute: "2-digit" }))}）`
+          : t.map.staleData,
+        retry: true,
+      });
+    }
+  };
+  if (radarOn) addStatus("radar", t.map.radar, failed && frames.length === 0 ? "failed" : "ok", failed && frames.length > 0, null);
+  if (riskOn) addStatus("risk", t.map.risk, riskState, false, null);
+  if (typhoonOn) addStatus("typhoon", t.map.typhoon, typhoonState, false, null);
+  if (amedasOn) addStatus("amedas", t.map.amedas, amedasState, false, null);
+  if (himawariOn) addStatus("himawari", t.map.himawari, himawariState, false, null);
+  if (warningOn) addStatus("warning", t.map.warningFill, warningState, warningStale, null);
+  if (precipOn) addStatus("precip", t.map.precipForecast, precip.state, precip.stale, precip.fetchedAt);
+  if (wdistOn) addStatus("wdist", t.map.wdist, wdist.state, wdist.stale, wdist.fetchedAt);
+  if (globalOn) addStatus("global", t.map.globalRadar, globalState, false, null);
+  if (modelOn) addStatus("model", t.map.modelField, modelState, Boolean(modelData?.stale), modelData?.fetchedAt);
+  if (snowOn) addStatus("snow", t.map.snow, snow.state, snow.stale, snow.fetchedAt);
+  if (lightningOn) addStatus("lightning", t.map.lightning, lightningState, false, null);
+
   const hudItems = [];
+  for (const row of statusRows) {
+    hudItems.push(
+      <div key={`status-${row.key}`} className="map-hud-line map-status-line">
+        <strong>{row.label}</strong>
+        <span style={{ color: tokens.textSecondary }}>{row.text}</span>
+        {row.retry && (
+          <button
+            type="button"
+            className="map-retry-button"
+            style={{ color: tokens.text, borderColor: tokens.cardBorder }}
+            onClick={() => retryLayer(row.key)}
+          >
+            {t.map.retryLayer}
+          </button>
+        )}
+      </div>,
+    );
+  }
   if (radarOn || precipOn) {
     hudItems.push(
       <div key="rain-legend" className="map-hud-legend">
@@ -2084,6 +2670,61 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
             : himawariTime
               ? `${t.map.himawariTypes[himawariType]} ${frameTimeLabel({ validtime: himawariTime }, settings.locale)}`
               : t.weather.loading}
+        </span>
+        {himawariNight && (
+          <span style={{ color: tokens.textSecondary }}>{t.map.himawariNight}</span>
+        )}
+      </div>,
+    );
+  }
+  if (snowOn && snow.state !== "failed") {
+    hudItems.push(
+      <div key="snow" className="map-hud-legend">
+        <div className="map-hud-legend-head">
+          <strong>{t.map.snow}（{t.map.snowModes[snowMode]}）</strong>
+          <span style={{ color: tokens.textSecondary }}>{t.map.snowUnit}</span>
+        </div>
+        <div style={{ color: tokens.textSecondary, fontSize: 11 }}>{t.map.snowNote}</div>
+      </div>,
+    );
+  }
+  if (lightningOn) {
+    hudItems.push(
+      <div key="lightning" className="map-hud-legend">
+        <div className="map-hud-legend-head">
+          <strong>{t.map.lightning}</strong>
+          <span style={{ color: tokens.textSecondary }}>
+            {lightningState === "failed"
+              ? t.map.layerUnconfirmed
+              : lightningFrame
+                ? frameTimeLabel(lightningFrame, settings.locale)
+                : t.weather.loading}
+          </span>
+        </div>
+        <span className="map-warning-legend">
+          {LIGHTNING_LEVEL_COLORS.map((color, i) => (
+            <span key={color} className="map-warning-legend-item">
+              <span className="map-warning-legend-swatch" style={{ background: color, borderColor: tokens.cardBorder }} />
+              {t.map.lightningLevels[i]}
+            </span>
+          ))}
+        </span>
+        <div style={{ color: tokens.textSecondary, fontSize: 11 }}>
+          {t.map.lightningStrikes}。{t.map.lightningNote}
+        </div>
+      </div>,
+    );
+  }
+  if (modelOn && modelState !== "failed") {
+    const modelLabel = MODELS.find((item) => item.id === modelId)?.label ?? modelId;
+    hudItems.push(
+      <div key="model" className="map-hud-line">
+        <strong>{t.map.modelField}</strong>
+        <span style={{ color: tokens.textSecondary }}>
+          {t.map.modelVars[modelVar]}・{modelLabel}
+          {modelData?.times[modelIndex]
+            ? ` ${new Date(modelData.times[modelIndex]).toLocaleString(settings.locale === "ja" ? "ja-JP" : "en-GB", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}`
+            : ""}
         </span>
       </div>,
     );
@@ -2192,6 +2833,86 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
       </div>,
     );
   }
+  if (snowOn) {
+    const snowFrame = snow.frames[snow.index] ?? null;
+    timeRows.push(
+      <div key="snow" className="map-time-row">
+        <div className="map-time-head" style={{ color: tokens.text }}>
+          <strong>{t.map.snow}（{t.map.snowModes[snowMode]}）</strong>
+          <span style={{ color: tokens.textSecondary }}>
+            {snow.state === "failed"
+              ? t.map.layerUnconfirmed
+              : snowFrame
+                ? frameDateTimeLabel(snowFrame, settings.locale)
+                : t.weather.loading}
+          </span>
+        </div>
+        {snow.frames.length > 1 && (
+          <FrameSlider
+            t={t} length={snow.frames.length} index={snow.index} onChange={snow.setIndex}
+            playing={snowPlaying} onTogglePlay={toggleSnowPlay}
+            speed={playSpeed} onCycleSpeed={cyclePlaySpeed}
+            nowIndex={nearestFrameIndex(snow.frames)} ariaLabel={t.map.snow}
+          />
+        )}
+      </div>,
+    );
+  }
+  if (lightningOn) {
+    timeRows.push(
+      <div key="lightning" className="map-time-row">
+        <div className="map-time-head" style={{ color: tokens.text }}>
+          <strong>{t.map.lightning}</strong>
+          <span style={{ color: tokens.textSecondary }}>
+            {lightningState === "failed"
+              ? t.map.layerUnconfirmed
+              : lightningFrame
+                ? `${frameTimeLabel(lightningFrame, settings.locale)} · ${lightningFrame.kind === "forecast" ? t.map.forecast : t.map.observed}`
+                : t.weather.loading}
+          </span>
+        </div>
+        {lightningFrames.length > 1 && (
+          <FrameSlider
+            t={t} length={lightningFrames.length} index={lightningIndex}
+            onChange={setLightningIndex}
+            playing={lightningPlaying} onTogglePlay={toggleLightningPlay}
+            speed={playSpeed} onCycleSpeed={cyclePlaySpeed}
+            nowIndex={lightningNowIndex} ariaLabel={t.map.lightning}
+          />
+        )}
+      </div>,
+    );
+  }
+  if (modelOn) {
+    timeRows.push(
+      <div key="model" className="map-time-row">
+        <div className="map-time-head" style={{ color: tokens.text }}>
+          <strong>{t.map.modelField}（{t.map.modelVars[modelVar]}）</strong>
+          <span style={{ color: tokens.textSecondary }}>
+            {modelState === "failed"
+              ? t.map.layerUnconfirmed
+              : modelData?.times[modelIndex]
+                ? new Date(modelData.times[modelIndex]).toLocaleString(settings.locale === "ja" ? "ja-JP" : "en-GB", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })
+                : t.weather.loading}
+          </span>
+        </div>
+        {modelData && modelData.times.length > 1 && (
+          <FrameSlider
+            t={t}
+            length={modelData.times.length}
+            index={modelIndex}
+            onChange={setModelIndex}
+            playing={modelPlaying}
+            onTogglePlay={toggleModelPlay}
+            speed={playSpeed}
+            onCycleSpeed={cyclePlaySpeed}
+            nowIndex={-1}
+            ariaLabel={t.map.modelField}
+          />
+        )}
+      </div>,
+    );
+  }
   if (amedasOn) {
     timeRows.push(
       <div key="amedas" className="map-time-row">
@@ -2238,6 +2959,9 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     { key: "precip", label: t.map.precipForecast, on: precipOn, setOn: setPrecipOn, hasOptions: true },
     { key: "wdist", label: t.map.wdist, on: wdistOn, setOn: setWdistOn, hasOptions: true },
     { key: "global", label: t.map.globalRadar, on: globalOn, setOn: setGlobalOn },
+    { key: "lightning", label: t.map.lightning, on: lightningOn, setOn: setLightningOn },
+    { key: "snow", label: t.map.snow, on: snowOn, setOn: setSnowOn, hasOptions: true },
+    { key: "model", label: t.map.modelField, on: modelOn, setOn: setModelOn, hasOptions: true },
   ];
   const toggleLayer = (def) => {
     const next = !def.on;
@@ -2306,10 +3030,37 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
       modeId, t.map.wdistModes[modeId], wdistMode === modeId,
       () => setWdistMode(modeId),
     ));
+  } else if (expandedDef?.key === "snow") {
+    layerOptions = Object.keys(t.map.snowModes).map((modeId) => optionChip(
+      modeId, t.map.snowModes[modeId], snowMode === modeId,
+      () => setSnowMode(modeId),
+    ));
+  } else if (expandedDef?.key === "model") {
+    const modelLabel = MODELS.find((item) => item.id === modelId)?.label ?? modelId;
+    layerOptions = (
+      <>
+        {MODEL_FIELD_IDS.map((varId) => optionChip(
+          varId, t.map.modelVars[varId], modelVar === varId,
+          () => setModelVar(varId),
+        ))}
+        {optionChip(
+          "particles", t.map.modelParticles, particleMode === "on",
+          () => setParticleMode((prev) => (prev === "on" ? "off" : "on")),
+        )}
+        <span className="map-option-label" style={{ color: tokens.textSecondary }}>|</span>
+        {MODELS.map((item) => optionChip(
+          item.id, item.label, modelId === item.id,
+          () => setModelId(item.id),
+        ))}
+        <span className="map-option-label" style={{ color: tokens.textSecondary }}>
+          {t.map.modelNote(modelLabel, MODEL_FIELD_API_COST)}
+        </span>
+      </>
+    );
   }
 
   // フローティングパネルは詳細専用。詳細があるときだけ出す。
-  const hasDetail = Boolean((warningOn && tapInfo) || (amedasOn && amedasSelected) || typhoonOn || warningOn);
+  const hasDetail = Boolean(tapWeather || (warningOn && tapInfo) || (amedasOn && amedasSelected) || typhoonOn || warningOn);
   const hasTimeBar = timeRows.length > 0;
   // タブバーの連結形状は、時刻バーか詳細パネルが実際に表示されている
   // ときだけ。どちらも無い（レイヤー未選択など）時は通常のピルに戻す。
@@ -2326,6 +3077,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
       }}
     >
       <div ref={containerRef} className="map-canvas" />
+      <canvas ref={particleCanvasRef} className="map-particles" aria-hidden="true" />
       {/* 表示レイヤー選択: 地図上部の横スクロールチップ行に常時表示 */}
       <div
         ref={layerBarRef}
@@ -2333,6 +3085,60 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
         data-map-occluder="top"
         style={overlayStyle}
       >
+        <div className="map-tool-row">
+          <span className="map-tool-spacer" />
+          {location && (
+            <button
+              type="button"
+              className="map-tool-button"
+              aria-label={t.map.returnToPlace}
+              title={t.map.returnToPlace}
+              style={{ color: tokens.text, borderColor: tokens.cardBorder }}
+              onClick={returnToPlace}
+            >
+              ◎
+            </button>
+          )}
+          <button
+            type="button"
+            className="map-tool-button"
+            aria-label={t.map.share}
+            title={t.map.share}
+            aria-expanded={shareOpen}
+            style={{ color: tokens.text, borderColor: tokens.cardBorder }}
+            onClick={() => { setShareOpen((prev) => !prev); setShareState("idle"); }}
+          >
+            ⤴
+          </button>
+        </div>
+        {shareOpen && (
+          <div className="map-share-row">
+            <label style={{ color: tokens.text }}>
+              <input
+                type="checkbox"
+                checked={shareExcludeMarker}
+                onChange={(event) => setShareExcludeMarker(event.target.checked)}
+              />
+              {t.map.shareExcludeMarker}
+            </label>
+            <span style={{ color: tokens.textSecondary }}>{t.map.shareNote}</span>
+            <button
+              type="button"
+              className="map-retry-button"
+              disabled={shareState === "working"}
+              style={{ color: tokens.text, borderColor: tokens.cardBorder }}
+              onClick={() => shareMapImage([
+                layerDefs.filter((def) => def.on).map((def) => def.label).join(" / ") || t.map.off,
+                globalOn ? `${t.map.attribution} / RainViewer` : t.map.attribution,
+              ])}
+            >
+              {shareState === "working" ? t.weather.loading : t.map.shareSave}
+            </button>
+            {shareState === "failed" && (
+              <span role="alert" style={{ color: tokens.textSecondary }}>{t.map.shareFailed}</span>
+            )}
+          </div>
+        )}
         <div className="map-layer-chips" role="group" aria-label={t.map.layerOptions}>
           {layerDefs.map((def) => (
             <span
@@ -2395,6 +3201,12 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
           >
             {t.retry}
           </button>
+        </div>
+      )}
+      {scale && (
+        <div className="map-scale" aria-hidden="true" style={{ color: tokens.textSecondary }}>
+          <span className="map-scale-bar" style={{ width: `${Math.round(scale.widthPx)}px`, borderColor: tokens.textSecondary }} />
+          <span>{scale.label}</span>
         </div>
       )}
       <div className="map-attribution" style={{ color: tokens.textTertiary }}>
@@ -2466,6 +3278,67 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
             <span />
           </div>
           <div className="map-panel-scroll" ref={panelScrollRef}>
+            {tapWeather && (
+              <div className="map-tap-card" role="status">
+                <button
+                  type="button"
+                  className="map-tap-close"
+                  aria-label={t.home.close}
+                  style={{ color: tokens.textSecondary }}
+                  onClick={() => { tapTokenRef.current += 1; setTapWeather(null); }}
+                >
+                  ×
+                </button>
+                <div className="map-tap-name">
+                  <strong>{t.map.tapWeatherTitle}</strong>
+                  <span style={{ color: tokens.textSecondary }}>
+                    {t.map.tapCoord(
+                      Number(tapWeather.latitude).toFixed(2),
+                      Number(tapWeather.longitude).toFixed(2),
+                    )}
+                  </span>
+                </div>
+                {tapWeather.status === "loading" && (
+                  <div style={{ color: tokens.textSecondary }}>{t.weather.loading}</div>
+                )}
+                {tapWeather.status === "failed" && (
+                  <div style={{ color: tokens.textSecondary }}>{t.map.tapWeatherUnconfirmed}</div>
+                )}
+                {tapWeather.status === "ok" && (
+                  <>
+                    <div className="map-tap-weather-main">
+                      <WeatherIcon code={tapWeather.weatherCode} isDay={tapWeather.isDay === 1} size={34} />
+                      <strong>{tapWeather.temperature != null ? `${Math.round(tapWeather.temperature)}°` : "—"}</strong>
+                      <span>{weatherCodeLabel(tapWeather.weatherCode, settings.locale)}</span>
+                      <span style={{ color: tokens.textSecondary }}>
+                        {t.weather.feelsLike} {tapWeather.apparentTemperature != null ? `${Math.round(tapWeather.apparentTemperature)}°` : "—"}
+                        {" · "}{t.weather.wind} {tapWeather.windSpeed != null ? `${tapWeather.windSpeed.toFixed(1)} m/s` : "—"}
+                        {" · "}{t.weather.humidity} {tapWeather.humidity != null ? `${Math.round(tapWeather.humidity)}%` : "—"}
+                      </span>
+                    </div>
+                    <div style={{ color: tokens.textSecondary }}>
+                      {tapWeather.outlook.kind === "starts"
+                        ? t.tiles.rainStarts(tapWeather.outlook.hours)
+                        : tapWeather.outlook.kind === "stops"
+                          ? t.tiles.rainStops(tapWeather.outlook.hours)
+                          : tapWeather.outlook.kind === "continues"
+                            ? t.tiles.rainContinues
+                            : t.tiles.rainNone}
+                      {tapWeather.stale ? ` · ${t.map.staleData}` : ""}
+                    </div>
+                    <div className="map-tap-hours">
+                      {tapWeather.nextHours.map((hour) => (
+                        <span key={hour.time}>
+                          {new Date(hour.time).toLocaleTimeString(settings.locale === "ja" ? "ja-JP" : "en-GB", { hour: "2-digit", minute: "2-digit" })}
+                          {" "}{hour.temperature != null ? `${Math.round(hour.temperature)}°` : "—"}
+                          {hour.precipitation != null && hour.precipitation >= 0.1 ? ` ${hour.precipitation.toFixed(1)}mm` : ""}
+                        </span>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
             {warningOn && tapInfo && (
               <div className="map-tap-card" role="status">
                 <button

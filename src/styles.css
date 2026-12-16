@@ -1665,3 +1665,49 @@ button:active:not(:disabled) { transform: scale(0.97); }
   .home-band-readout { font-size: 13px; gap: 2px 8px; }
   .home-conclusion { font-size: 13.5px; line-height: 1.55; }
 }
+
+/* 地図追加機能: ツール・共有・スケール・粒子・タップ天気 */
+.map-tool-row {
+  display: flex; align-items: center; gap: 6px;
+  overflow-x: auto; scrollbar-width: none; padding: 0 2px 6px;
+}
+.map-tool-row::-webkit-scrollbar { display: none; }
+.map-tool-button, .map-retry-button, .map-step-button {
+  appearance: none; background: transparent; border: 1px solid;
+  border-radius: 999px; cursor: pointer; flex: none;
+}
+.map-tool-spacer { flex: 1; min-width: 4px; }
+.map-tool-button { width: 28px; height: 24px; font-size: 14px; line-height: 1; }
+.map-share-row {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 2px 4px 8px; font-size: 12px;
+}
+.map-share-row label { display: inline-flex; align-items: center; gap: 5px; }
+.map-retry-button { padding: 2px 10px; font-size: 11.5px; }
+.map-retry-button:disabled { opacity: 0.5; cursor: default; }
+.map-step-button { width: 26px; height: 28px; font-size: 16px; line-height: 1; }
+.map-step-button:disabled { opacity: 0.4; cursor: default; }
+.map-status-line { align-items: center; }
+.map-particles {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  pointer-events: none; z-index: 2;
+}
+.map-scale {
+  position: absolute; z-index: 4; pointer-events: none;
+  left: calc(12px + env(safe-area-inset-left, 0px));
+  bottom: calc(118px + env(safe-area-inset-bottom) + var(--map-time-h, 0px));
+  display: flex; flex-direction: column; gap: 1px;
+  font-size: 10px; font-variant-numeric: tabular-nums;
+}
+.map-scale-bar {
+  display: block; height: 5px;
+  border-left: 1.5px solid; border-right: 1.5px solid; border-bottom: 1.5px solid;
+}
+.map-tap-weather-main {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px;
+}
+.map-tap-weather-main strong { font-size: 24px; font-variant-numeric: tabular-nums; }
+.map-tap-hours {
+  display: flex; gap: 10px; flex-wrap: wrap; margin-top: 5px;
+  font-size: 11.5px; font-variant-numeric: tabular-nums;
+}

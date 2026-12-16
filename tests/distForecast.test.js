@@ -65,3 +65,28 @@ test("validtimeの解釈と現在に最も近いコマ", () => {
   assert.equal(nearestFrameIndex(frames, Date.UTC(2026, 0, 2, 0, 0)), 2);
   assert.equal(nearestFrameIndex([], Date.now()), -1);
 });
+
+import { LIGHTNING_LEVEL_COLORS, parseLightningFrames, pickLidenEntry } from "../src/data/distForecast.js";
+
+test("雷コマは thns だけを時系列に並べ実況/予測を分ける", () => {
+  const frames = parseLightningFrames([
+    { basetime: "20261216114000", validtime: "20261216124000", elements: ["thns", "trns"] },
+    { basetime: "20261216114000", validtime: "20261216114000", elements: ["thns", "liden"] },
+    { basetime: "20261216113500", validtime: "20261216113500", elements: ["liden"] },
+  ]);
+  assert.equal(frames.length, 2);
+  assert.equal(frames[0].kind, "observed");
+  assert.equal(frames[1].kind, "forecast");
+  assert.match(frames[0].url, /surf\/thns\/\{z\}\/\{x\}\/\{y\}\.png$/);
+  assert.equal(LIGHTNING_LEVEL_COLORS.length, 4);
+});
+
+test("落雷点は liden を含む最新エントリを選ぶ", () => {
+  const entry = pickLidenEntry([
+    { basetime: "20261216113500", validtime: "20261216113500", elements: ["liden"] },
+    { basetime: "20261216114000", validtime: "20261216124000", elements: ["thns"] },
+    { basetime: "20261216114000", validtime: "20261216114000", elements: ["thns", "liden"] },
+  ]);
+  assert.equal(entry.validtime, "20261216114000");
+  assert.equal(pickLidenEntry([]), null);
+});

@@ -7,6 +7,7 @@
 
 const RASRF_BASE = "https://www.jma.go.jp/bosai/jmatile/data/rasrf";
 const WDIST_BASE = "https://www.jma.go.jp/bosai/jmatile/data/wdist";
+const SNOW_BASE = "https://www.jma.go.jp/bosai/jmatile/data/snow";
 
 // 降水量予報。配色は雨雲レーダーと共通のパレットで、区分の下限だけが
 // 積算時間ごとに違う（気象庁の凡例の値）。表示名は i18n 側で持つ。
@@ -100,4 +101,74 @@ export function nearestFrameIndex(frames, nowMs = Date.now()) {
     }
   });
   return best;
+}
+
+// 積雪・降雪分布（現在の雪／今後の雪）。解析積雪深 snowd と
+// 降雪量 snowf03h 等。時刻一覧は snow/targetTimes.json（1時間刻み、
+// 過去〜6時間先）。member はエントリに無いため none。
+export const SNOW_MODES = {
+  depth: { element: "snowd" },
+  snow3h: { element: "snowf03h" },
+  snow6h: { element: "snowf06h" },
+  snow12h: { element: "snowf12h" },
+  snow24h: { element: "snowf24h" },
+  snow48h: { element: "snowf48h" },
+  snow72h: { element: "snowf72h" },
+};
+export const SNOW_MODE_IDS = Object.keys(SNOW_MODES);
+
+export async function fetchSnowFrames(modeId) {
+  const mode = SNOW_MODES[modeId] ?? SNOW_MODES.depth;
+  const response = await fetch(`${SNOW_BASE}/targetTimes.json`);
+  if (!response.ok) throw new Error(`snow ${response.status}`);
+  return parseDistFrames(await response.json(), SNOW_BASE, mode.element);
+}
+
+// 雷ナウキャスト。時刻一覧は nowc/targetTimes_N3.json で、雷活動度は
+// thns タイル、落雷点は liden の GeoJSON（前5分間）。
+// 活動度1〜4の凡例色（気象庁の凡例）。
+export const LIGHTNING_LEVEL_COLORS = ["#faf500", "#ffaa00", "#ff2800", "#c800ff"];
+
+export function parseLightningFrames(times) {
+  if (!Array.isArray(times)) return [];
+  return times
+    .filter((item) => item?.basetime && item?.validtime
+      && Array.isArray(item.elements) && item.elements.includes("thns"))
+    .sort((a, b) => String(a.validtime).localeCompare(String(b.validtime)))
+    .map((item) => ({
+      basetime: item.basetime,
+      validtime: item.validtime,
+      kind: item.validtime > item.basetime ? "forecast" : "observed",
+      url: `https://www.jma.go.jp/bosai/jmatile/data/nowc/${item.basetime}/none/${item.validtime}/surf/thns/{z}/{x}/{y}.png`,
+    }));
+}
+
+export function pickLidenEntry(times) {
+  if (!Array.isArray(times)) return null;
+  let best = null;
+  for (const item of times) {
+    if (!item?.basetime || !item?.validtime) continue;
+    if (!Array.isArray(item.elements) || !item.elements.includes("liden")) continue;
+    if (!best || String(item.validtime) > String(best.validtime)) best = item;
+  }
+  return best;
+}
+
+export async function fetchLightning() {
+  const response = await fetch("https://www.jma.go.jp/bosai/jmatile/data/nowc/targetTimes_N3.json");
+  if (!response.ok) throw new Error(`lightning ${response.status}`);
+  const times = await response.json();
+  const frames = parseLightningFrames(times);
+  if (frames.length === 0) throw new Error("lightning empty");
+  let strikes = null;
+  const liden = pickLidenEntry(times);
+  if (liden) {
+    try {
+      const strikeResponse = await fetch(
+        `https://www.jma.go.jp/bosai/jmatile/data/nowc/${liden.basetime}/none/${liden.validtime}/surf/liden/data.geojson?id=liden`,
+      );
+      if (strikeResponse.ok) strikes = await strikeResponse.json();
+    } catch { /* 落雷点だけ取れなくても活動度は出す */ }
+  }
+  return { frames, strikes };
 }
