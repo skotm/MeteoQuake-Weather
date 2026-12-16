@@ -739,6 +739,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
   const cityHitRef = useRef(false); // 市区町村ポリゴンをタップ判定用に読んだか
   const [mapAttempt, setMapAttempt] = useState(0);
   const sheetDragRef = useRef(null);
+  const panelRef = useRef(null);
   const location =
     locationActions.locations.find((item) => item.id === locationActions.selectedId) ??
     locationActions.locations[0] ??
@@ -774,6 +775,21 @@ export default function MapTab({ t, settings, locationActions, visible = true })
   }, [radarOn, riskOn, typhoonOn, amedasOn, himawariOn, warningOn, precipOn,
     wdistOn, globalOn, riskElement, himawariType, amedasElement, precipMode,
     wdistMode, playSpeed]);
+
+  // 観測点をタップしたら詳細をシート先頭で見せる。畳んだシートのままだと
+  // 主要数値が見えないため、縦画面では55%まで開いて先頭へスクロールする。
+  useEffect(() => {
+    if (!amedasSelected) return;
+    if (window.innerHeight > window.innerWidth) {
+      setSheetHeight((prev) => {
+        const target = window.innerHeight * 0.55;
+        return prev == null || prev >= target ? prev : target;
+      });
+    }
+    requestAnimationFrame(() => {
+      if (panelRef.current) panelRef.current.scrollTop = 0;
+    });
+  }, [amedasSelected]);
 
   // 再生は地図タブ表示中だけ。タブ離脱・画面非表示で止める。
   useFramePlayback({
@@ -2148,6 +2164,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
         </div>
       )}
       <div
+        ref={panelRef}
         className="map-panel"
         data-map-occluder="bottom"
         style={{
@@ -2205,6 +2222,24 @@ export default function MapTab({ t, settings, locationActions, visible = true })
         >
           <span />
         </div>
+        {amedasOn && amedasSelected && (
+          <div style={{ marginBottom: 14, color: tokens.text }}>
+            <AmedasDetailPanel
+              t={t}
+              locale={settings.locale}
+              settings={settings}
+              colors={{ text: tokens.text, ink: tokens.ink }}
+              station={amedasSelected}
+              entry={amedasDetailEntry}
+              timeMs={amedasShownMs}
+              latestMs={amedasLatestMs}
+              onClose={() => {
+                amedasSelectedRef.current = null;
+                setAmedasSelected(null);
+              }}
+            />
+          </div>
+        )}
         <div className="map-panel-head">
           <strong>{t.map.radar}</strong>
           <button
@@ -2443,24 +2478,6 @@ export default function MapTab({ t, settings, locationActions, visible = true })
                     state={amedasState === "failed" ? "failed" : amedasState === "loading" ? "loading" : "ok"}
                     note={amedasElement === "snow" ? t.amedas.snowHourly : null}
                   />
-                )}
-                {amedasSelected && (
-                  <div style={{ marginTop: 12, color: tokens.text }}>
-                    <AmedasDetailPanel
-                      t={t}
-                      locale={settings.locale}
-                      settings={settings}
-                      colors={{ text: tokens.text, ink: tokens.ink }}
-                      station={amedasSelected}
-                      entry={amedasDetailEntry}
-                      timeMs={amedasShownMs}
-                      latestMs={amedasLatestMs}
-                      onClose={() => {
-                        amedasSelectedRef.current = null;
-                        setAmedasSelected(null);
-                      }}
-                    />
-                  </div>
                 )}
               </div>
             )}

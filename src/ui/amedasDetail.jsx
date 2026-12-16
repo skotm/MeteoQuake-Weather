@@ -64,11 +64,11 @@ export function AmedasTimeSlider({ t, frames, index, onChange, state = "ok", not
 }
 
 const CHART_W = 300;
-const CHART_H = 118;
-const PAD_L = 32;
+const CHART_H = 132;
+const PAD_L = 38;
 const PAD_R = 10;
 const PAD_T = 12;
-const PAD_B = 22;
+const PAD_B = 24;
 
 // 縦軸・横軸（正時）の目盛り付きミニグラフ。なぞった位置の値は吹き出しで出し、
 // 位置はグラフ間で共有する（同じ時刻の気温・降水・風を同時に見られる）。
@@ -142,18 +142,18 @@ function MiniChart({ t, title, unit, decimals = 1, rows, pick, kind, color, colo
   }
 
   return (
-    <div style={{ marginTop: 10 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", fontSize: 11.5, marginBottom: 3 }}>
+    <div style={{ marginTop: 14, paddingTop: 10, borderTop: `0.5px solid rgba(${colors.ink},0.14)` }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", fontSize: 13.5, marginBottom: 2 }}>
         <span style={{ fontWeight: 700 }}>
-          {title} <span style={{ fontWeight: 500, color: `rgba(${colors.ink},0.55)` }}>{unit}</span>
+          {title} <span style={{ fontWeight: 500, color: `rgba(${colors.ink},0.7)` }}>{unit}</span>
         </span>
-        <span style={{ fontVariantNumeric: "tabular-nums", color: `rgba(${colors.ink},0.65)` }}>
+        <span style={{ fontSize: 12, fontVariantNumeric: "tabular-nums", color: `rgba(${colors.ink},0.75)` }}>
           {allZeroBar
             ? t.amedas.noRain
             : t.amedas.minMax(formatAmedasValue(Math.min(...vals), decimals), formatAmedasValue(Math.max(...vals), decimals))}
         </span>
       </div>
-      <div style={{ background: `rgba(${colors.ink},0.05)`, borderRadius: 10, padding: "2px 0" }}>
+      <div>
         <svg
           ref={svgRef}
           viewBox={`0 0 ${CHART_W} ${CHART_H}`}
@@ -170,8 +170,8 @@ function MiniChart({ t, title, unit, decimals = 1, rows, pick, kind, color, colo
           </defs>
           {axis.ticks.map((v) => (
             <g key={v}>
-              <line x1={PAD_L} x2={CHART_W - PAD_R} y1={y(v)} y2={y(v)} stroke={`rgba(${colors.ink},${v === axis.min ? 0.28 : 0.1})`} strokeWidth="1" />
-              <text x={PAD_L - 5} y={y(v) + 3} fontSize="9.5" textAnchor="end" fill={`rgba(${colors.ink},0.55)`}>
+              <line x1={PAD_L} x2={CHART_W - PAD_R} y1={y(v)} y2={y(v)} stroke={`rgba(${colors.ink},${v === axis.min ? 0.35 : 0.14})`} strokeWidth="1" />
+              <text x={PAD_L - 5} y={y(v) + 3} fontSize="11" textAnchor="end" fill={`rgba(${colors.ink},0.72)`}>
                 {formatAmedasValue(v, axis.decimals)}
               </text>
             </g>
@@ -180,7 +180,7 @@ function MiniChart({ t, title, unit, decimals = 1, rows, pick, kind, color, colo
             <g key={ms}>
               <line x1={x(ms)} x2={x(ms)} y1={PAD_T} y2={PAD_T + plotH} stroke={`rgba(${colors.ink},0.08)`} strokeWidth="1" />
               <line x1={x(ms)} x2={x(ms)} y1={PAD_T + plotH} y2={PAD_T + plotH + 3} stroke={`rgba(${colors.ink},0.35)`} strokeWidth="1" />
-              <text x={x(ms)} y={CHART_H - 6} fontSize="9.5" textAnchor="middle" fill={`rgba(${colors.ink},0.55)`}>
+              <text x={x(ms)} y={CHART_H - 6} fontSize="11" textAnchor="middle" fill={`rgba(${colors.ink},0.72)`}>
                 {amedasTimeLabel(ms)}
               </text>
             </g>
@@ -196,7 +196,7 @@ function MiniChart({ t, title, unit, decimals = 1, rows, pick, kind, color, colo
             : (
               <>
                 <path d={area} fill={`url(#${gradId})`} stroke="none" />
-                <path d={path} fill="none" stroke={color} strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round" />
+                <path d={path} fill="none" stroke={color} strokeWidth="2.8" strokeLinejoin="round" strokeLinecap="round" />
                 {!hp && lastPt && <circle cx={x(lastPt.t)} cy={y(lastPt.v)} r="3.6" fill={color} stroke="#fff" strokeWidth="1.5" />}
               </>
             )}
@@ -300,7 +300,7 @@ export function AmedasDetailPanel({
               <div style={{ fontSize: 20, fontWeight: 800, lineHeight: 1.15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {locale === "ja" ? station.nameJa : station.nameEn}
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 3, fontSize: 11.5, color: `rgba(${colors.ink},0.55)` }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 3, fontSize: 12.5, color: `rgba(${colors.ink},0.7)` }}>
                 <span>{t.map.amedas} {station.code}</span>
                 <span style={{ flex: 1 }} />
                 {timeMs != null && <span style={{ whiteSpace: "nowrap" }}>{t.amedas.observedAt(amedasDateTimeLabel(timeMs))}</span>}
@@ -317,27 +317,27 @@ export function AmedasDetailPanel({
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", padding: "8px 0 10px", marginTop: 6, borderTop: hair, borderBottom: hair }}>
             <div style={{ textAlign: "center" }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 5, height: 16, fontSize: 11, fontWeight: 700, color: `rgba(${colors.ink},0.6)` }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 5, height: 18, fontSize: 12.5, fontWeight: 700, color: `rgba(${colors.ink},0.72)` }}>
                 {heroColor && <span style={{ width: 8, height: 8, borderRadius: 4, background: heroColor, boxShadow: `0 0 0 1px rgba(${colors.ink},0.15)` }} />}
                 {t.amedas.temp}
               </div>
               <div style={{ display: "flex", alignItems: "baseline", justifyContent: "center", gap: 3 }}>
-                <span style={{ fontSize: 32, fontWeight: 800, lineHeight: 1.15, fontVariantNumeric: "tabular-nums" }}>
+                <span style={{ fontSize: 36, fontWeight: 800, lineHeight: 1.15, fontVariantNumeric: "tabular-nums" }}>
                   {entry?.temp != null ? fmtTemp(entry.temp) : "--"}
                 </span>
-                <span style={{ fontSize: 13, fontWeight: 700, color: `rgba(${colors.ink},0.55)` }}>{tempUnit}</span>
+                <span style={{ fontSize: 14, fontWeight: 700, color: `rgba(${colors.ink},0.65)` }}>{tempUnit}</span>
               </div>
             </div>
             <div style={{ textAlign: "center", borderLeft: hair }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 4, height: 16, fontSize: 11, fontWeight: 700, color: `rgba(${colors.ink},0.6)` }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 4, height: 18, fontSize: 12.5, fontWeight: 700, color: `rgba(${colors.ink},0.72)` }}>
                 {entry && has("wind") && <WindMark rot={windArrowRotation(entry.windDirection)} color="#26a69a" />}
                 {t.amedas.wind}{windDir ? ` ${windDir}` : ""}
               </div>
               <div style={{ display: "flex", alignItems: "baseline", justifyContent: "center", gap: 3 }}>
-                <span style={{ fontSize: 32, fontWeight: 800, lineHeight: 1.15, fontVariantNumeric: "tabular-nums" }}>
+                <span style={{ fontSize: 36, fontWeight: 800, lineHeight: 1.15, fontVariantNumeric: "tabular-nums" }}>
                   {entry?.wind != null ? fmtWind(entry.wind) : "--"}
                 </span>
-                <span style={{ fontSize: 13, fontWeight: 700, color: `rgba(${colors.ink},0.55)` }}>{windUnit}</span>
+                <span style={{ fontSize: 14, fontWeight: 700, color: `rgba(${colors.ink},0.65)` }}>{windUnit}</span>
               </div>
             </div>
           </div>
@@ -349,20 +349,20 @@ export function AmedasDetailPanel({
         </div>
       )}
       {stats.length > 0 && (
-        <div style={{ marginTop: 10 }}>
-          {chunk(stats, 4).map((row, i) => (
-            <div key={i} style={{ display: "grid", gridTemplateColumns: `repeat(${row.length}, 1fr)`, columnGap: 6, marginTop: i > 0 ? 8 : 0 }}>
-              {row.map((stat, j) => (
+        <div style={{ marginTop: 4 }}>
+          {chunk(stats, 2).map((row, i) => (
+            <div key={i} style={{ display: "grid", gridTemplateColumns: "1fr 1fr", columnGap: 24 }}>
+              {row.map((stat) => (
                 <div key={stat.label} style={{
-                  textAlign: "center", minWidth: 0,
-                  borderLeft: j > 0 ? hair : "none", paddingLeft: j > 0 ? 6 : 0,
+                  display: "flex", alignItems: "baseline", justifyContent: "space-between",
+                  gap: 8, minWidth: 0, padding: "7px 0", borderBottom: hair,
                 }}>
-                  <div style={{ fontSize: 9.5, fontWeight: 700, color: `rgba(${colors.ink},0.55)`, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                  <span style={{ fontSize: 12.5, color: `rgba(${colors.ink},0.7)`, whiteSpace: "nowrap" }}>
                     {stat.label}
-                  </div>
-                  <div style={{ fontSize: 15, fontWeight: 700, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
+                  </span>
+                  <span style={{ fontSize: 17, fontWeight: 700, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
                     {stat.text}
-                  </div>
+                  </span>
                 </div>
               ))}
             </div>
@@ -371,9 +371,8 @@ export function AmedasDetailPanel({
       )}
 
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "12px 0 0" }}>
-        <span style={{ fontSize: 11.5, fontWeight: 600, color: `rgba(${colors.ink},0.6)` }}>
-          {t.amedas.trend(rangeHours)}{" "}
-          <span style={{ fontWeight: 500, opacity: 0.8 }}>{t.amedas.trendHint}</span>
+        <span style={{ fontSize: 13, fontWeight: 700, whiteSpace: "nowrap", color: `rgba(${colors.ink},0.8)` }}>
+          {t.amedas.trend(rangeHours)}
         </span>
         <div style={{ display: "flex", gap: 4 }}>
           {AMEDAS_SERIES_HOURS.map((hours) => (
@@ -381,7 +380,7 @@ export function AmedasDetailPanel({
               key={hours} type="button" onClick={() => setRangeHours(hours)}
               aria-pressed={rangeHours === hours}
               style={{
-                fontSize: 11, fontWeight: 700, padding: "3px 9px", borderRadius: 999,
+                fontSize: 12, fontWeight: 700, padding: "5px 11px", borderRadius: 999,
                 border: `0.5px solid rgba(${colors.ink},0.18)`, cursor: "pointer",
                 background: rangeHours === hours ? "#0A84FF" : `rgba(${colors.ink},0.06)`,
                 color: rangeHours === hours ? "#fff" : colors.text,
