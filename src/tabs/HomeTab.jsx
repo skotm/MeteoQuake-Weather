@@ -587,8 +587,8 @@ function DayBand({ t, locale, settings, weather }) {
   if (hours.length === 0) return null;
 
   const W = 720;
-  const bandTop = 26;
-  const bandBottom = 226;
+  const bandTop = 24;
+  const bandBottom = 176;
   const plotLeft = 18;
   const plotWidth = W - plotLeft * 2;
   const xOf = (hour) => plotLeft + (hour / 23) * plotWidth;
@@ -624,7 +624,7 @@ function DayBand({ t, locale, settings, weather }) {
   const tempMin = temps.length ? Math.min(...temps.map((hour) => hour.temperature)) : 0;
   const tempMax = temps.length ? Math.max(...temps.map((hour) => hour.temperature)) : 1;
   const span = Math.max(2, tempMax - tempMin);
-  const yOf = (temp) => 196 - ((temp - tempMin) / span) * 124;
+  const yOf = (temp) => 152 - ((temp - tempMin) / span) * 96;
   const points = temps.map((hour) => ({ x: xOf(hourOf(hour.time)), y: yOf(hour.temperature), hour }));
   const maxPoint = points.reduce((best, p) => (best == null || p.hour.temperature > best.hour.temperature ? p : best), null);
   const minPoint = points.reduce((best, p) => (best == null || p.hour.temperature < best.hour.temperature ? p : best), null);
@@ -654,8 +654,8 @@ function DayBand({ t, locale, settings, weather }) {
     const anchorEnd = x > W - 150;
     return (
       <g key={label}>
-        <line x1={x} y1={bandTop} x2={x} y2={bandBottom} stroke="rgba(255,255,255,0.85)" strokeWidth="2" strokeDasharray="5 5" />
-        <circle cx={x} cy={bandTop} r="6" fill="#ffd166" stroke="rgba(0,0,0,0.35)" strokeWidth="2" />
+        <line x1={x} y1={bandTop} x2={x} y2={bandBottom} stroke="rgba(255,255,255,0.85)" strokeWidth="1.5" strokeDasharray="4 4" />
+        <circle cx={x} cy={bandTop} r="3.5" fill="#ffd166" stroke="rgba(0,0,0,0.35)" strokeWidth="1.5" />
         <text
           x={anchorEnd ? x - 10 : x + 10}
           y={bandTop + 24}
@@ -669,7 +669,7 @@ function DayBand({ t, locale, settings, weather }) {
   };
 
   return (
-    <HomeGlass settings={settings} className="home-card home-band-card">
+    <section className="home-band-card">
       <div className="home-card-label">{t.weather.dayBand}</div>
       <div
         className="home-band"
@@ -692,13 +692,13 @@ function DayBand({ t, locale, settings, weather }) {
               <span
                 key={hour.time}
                 className="home-band-icon"
-                style={{ left: `${(xOf(hourOf(hour.time)) / W) * 100}%` }}
+                style={{ left: `clamp(12px, ${(xOf(hourOf(hour.time)) / W) * 100}%, calc(100% - 12px))` }}
               >
                 <WeatherIcon code={hour.weatherCode} isDay={isDayAt(hour)} size={24} alt="" />
               </span>
             ))}
         </div>
-        <svg className="home-band-svg" viewBox={`0 0 ${W} 262`} role="img" aria-label={t.weather.dayBand}>
+        <svg className="home-band-svg" viewBox={`0 0 ${W} 212`} role="img" aria-label={t.weather.dayBand}>
           <defs>
             <linearGradient id="home-band-sky" x1="0" y1="0" x2="1" y2="0">
               {stops.length > 0 && <stop offset="0%" stopColor={stops[0].color} />}
@@ -708,13 +708,13 @@ function DayBand({ t, locale, settings, weather }) {
               {stops.length > 0 && <stop offset="100%" stopColor={stops[stops.length - 1].color} />}
             </linearGradient>
           </defs>
-          <rect x="0" y={bandTop} width={W} height={bandBottom - bandTop} rx="18" fill="url(#home-band-sky)" />
+          <rect x="0" y={bandTop} width={W} height={bandBottom - bandTop} fill="url(#home-band-sky)" />
           {hours.map((hour) => {
             const h = hourOf(hour.time);
             if (h == null) return null;
             const prob = hour.precipitationProbability ?? (hour.precipitation > 0 ? 60 : 0);
             if (!prob) return null;
-            const height = Math.max(4, (prob / 100) * 44);
+            const height = Math.max(4, (prob / 100) * 34);
             return (
               <rect
                 key={hour.time}
@@ -722,7 +722,6 @@ function DayBand({ t, locale, settings, weather }) {
                 y={bandBottom - height}
                 width="18"
                 height={height}
-                rx="3"
                 fill="#a8dcff"
                 opacity={0.45 + (prob / 100) * 0.5}
               />
@@ -730,8 +729,8 @@ function DayBand({ t, locale, settings, weather }) {
           })}
           {points.length > 1 && (
             <>
-              <path d={smoothPath(points)} fill="none" stroke="rgba(0,0,0,0.35)" strokeWidth="7" strokeLinecap="round" />
-              <path d={smoothPath(points)} fill="none" stroke="#fff" strokeWidth="3.5" strokeLinecap="round" />
+              <path d={smoothPath(points)} fill="none" stroke="rgba(0,0,0,0.35)" strokeWidth="5" strokeLinecap="round" />
+              <path d={smoothPath(points)} fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" />
             </>
           )}
           {sunMarker(sunriseHour, t.weather.sunrise, today?.sunrise)}
@@ -748,7 +747,7 @@ function DayBand({ t, locale, settings, weather }) {
           )}
           {nowHour != null && (
             <g>
-              <line x1={xOf(nowHour)} y1={bandTop - 6} x2={xOf(nowHour)} y2={bandBottom} stroke="#fff" strokeWidth="3" />
+              <line x1={xOf(nowHour)} y1={bandTop - 6} x2={xOf(nowHour)} y2={bandBottom} stroke="#fff" strokeWidth="2" />
               <text x={Math.min(W - 24, Math.max(24, xOf(nowHour)))} y={bandTop - 12} textAnchor="middle" className="home-band-now-label">
                 {t.weather.now}
               </text>
@@ -760,10 +759,9 @@ function DayBand({ t, locale, settings, weather }) {
             x2={xOf(selectedHour)}
             y2={bandBottom}
             stroke="#ffd166"
-            strokeWidth="3"
-            strokeDasharray="7 6"
+            strokeWidth="1.5"
           />
-          {entryPoint && <circle cx={entryPoint.x} cy={entryPoint.y} r="8" fill="#ffd166" stroke="rgba(0,0,0,0.4)" strokeWidth="2.5" />}
+          {entryPoint && <circle cx={entryPoint.x} cy={entryPoint.y} r="4.5" fill="#ffd166" stroke="rgba(0,0,0,0.4)" strokeWidth="1.5" />}
           {[0, 3, 6, 9, 12, 15, 18, 21].map((h) => (
             <text
               key={h}
@@ -782,7 +780,7 @@ function DayBand({ t, locale, settings, weather }) {
           {entry.time.slice(11, 16)}
           {selectedHour === nowInt ? ` · ${t.weather.now}` : ""}
         </strong>
-        <WeatherIcon code={entry.weatherCode} isDay={isDayAt(entry)} size={26} alt={weatherCodeLabel(entry.weatherCode, locale)} />
+        <WeatherIcon code={entry.weatherCode} isDay={isDayAt(entry)} size={20} alt={weatherCodeLabel(entry.weatherCode, locale)} />
         <span>{weatherCodeLabel(entry.weatherCode, locale)}</span>
         <strong>{fmt(convertTemp(entry.temperature, settings.tempUnit), "°")}</strong>
         <span className="home-precip">
@@ -792,7 +790,7 @@ function DayBand({ t, locale, settings, weather }) {
           {t.weather.wind} {fmt(convertWind(entry.windSpeed, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}
         </span>
       </div>
-    </HomeGlass>
+    </section>
   );
 }
 
@@ -1107,14 +1105,20 @@ export default function HomeTab({ t, settings, locationActions }) {
   // ヘッダーの下に貼り付く位置の計算に使う（時系列展開で高さが変わる）。
   const pageRef = useRef(null);
   const headRef = useRef(null);
+  const leftRef = useRef(null);
   useEffect(() => {
     const head = headRef.current;
     const page = pageRef.current;
     if (!head || !page || typeof ResizeObserver === "undefined") return undefined;
-    const apply = () => page.style.setProperty("--home-head-h", `${head.offsetHeight}px`);
+    const left = leftRef.current;
+    const apply = () => {
+      page.style.setProperty("--home-head-h", `${head.offsetHeight}px`);
+      if (left) page.style.setProperty("--home-left-h", `${left.offsetHeight}px`);
+    };
     apply();
     const observer = new ResizeObserver(apply);
     observer.observe(head);
+    if (left) observer.observe(left);
     return () => observer.disconnect();
   });
   const location = locations.find((item) => item.id === selectedId) ?? locations[0] ?? null;
@@ -1257,7 +1261,7 @@ export default function HomeTab({ t, settings, locationActions }) {
       ) : (
         <>
         <div className="home-columns">
-          <div className="home-col home-col-left">
+          <div className="home-col home-col-left" ref={leftRef}>
           <div className="home-hero">
             <div className="home-hero-main">
               <WeatherIcon code={current.weatherCode} isDay={current.isDay} size={54} alt={weatherCodeLabel(current.weatherCode, locale)} />

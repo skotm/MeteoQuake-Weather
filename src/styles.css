@@ -699,10 +699,16 @@ button:active:not(:disabled) { transform: scale(0.97); }
   color: rgba(255, 255, 255, 0.88);
   margin-bottom: 10px;
 }
-.home-band-card { padding-bottom: 12px; }
-.home-band { touch-action: pan-y; cursor: ew-resize; outline: none; border-radius: 14px; }
+/* 「今日の一日」はカードの箱を持たず、上下ヘアラインで区切るだけ。
+   帯自体も角丸なしの平らな面にする */
+.home-band-card {
+  border-block: 1px solid rgba(255, 255, 255, 0.35);
+  padding: 10px 0 8px;
+}
+.home-band-card .home-card-label { font-size: 11px; margin-bottom: 4px; }
+.home-band { touch-action: pan-y; cursor: ew-resize; outline: none; }
 .home-band:focus-visible { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85); }
-.home-band-icons { position: relative; height: 30px; }
+.home-band-icons { position: relative; height: 26px; }
 .home-band-icon { position: absolute; top: 2px; transform: translateX(-50%); line-height: 0; }
 .home-band-svg { display: block; width: 100%; height: auto; }
 .home-band-tick { font-size: 19px; fill: rgba(255, 255, 255, 0.92); }
@@ -725,12 +731,14 @@ button:active:not(:disabled) { transform: scale(0.97); }
 }
 .home-band-readout {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 4px 12px;
-  margin-top: 6px;
-  font-size: 15px;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 13.5px;
+  white-space: nowrap;
 }
+.home-band-readout > * { min-width: 0; }
 .home-dim { color: rgba(255, 255, 255, 0.9); }
 .home-precip { color: #c9ebff; font-size: 12px; }
 .home-daily { list-style: none; margin: 0; padding: 0; }
@@ -1100,7 +1108,7 @@ button:active:not(:disabled) { transform: scale(0.97); }
 /* 出現アニメーション（稀なもの・読み込み完了だけに絞る） */
 @keyframes banner-in { from { opacity: 0; transform: translate(-50%, 8px); } }
 @keyframes content-fade { from { opacity: 0; } }
-.home-card { animation: content-fade 180ms ease-out both; }
+.home-card, .home-band-card { animation: content-fade 180ms ease-out both; }
 .warning-accordion-body { animation: accordion-in 150ms var(--ease-out) both; }
 @keyframes accordion-in { from { opacity: 0; transform: translateY(-2px); } }
 .map-sheet-handle:active { cursor: grabbing; }
@@ -1146,17 +1154,17 @@ button:active:not(:disabled) { transform: scale(0.97); }
     align-items: start;
   }
   .home-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-  /* 左カラムは右よりずっと短いので sticky で残す。固定ヘッダー
-     （--home-head-h は実測高さ）の下に貼り付け、収まらない分は
-     左カラム内だけスクロールさせる */
+  /* 左カラムは右よりずっと短いので sticky で残す。内部スクロールは
+     カードが切れて見えるので使わず、ページスクロールで左カラムの
+     下端がタブバーの上に来た位置で貼り付く（--home-left-h は実測高さ。
+     収まる場合は固定ヘッダーのすぐ下に貼り付く） */
   .home-col-left {
     position: sticky;
-    top: calc(var(--home-head-h, 96px) + 10px);
-    max-height: max(140px, calc(100dvh - var(--home-head-h, 96px) - 94px));
-    overflow-y: auto;
-    scrollbar-width: none;
+    top: min(
+      calc(var(--home-head-h, 96px) + 10px),
+      calc(100dvh - var(--home-left-h, 0px) - 72px - env(safe-area-inset-bottom, 0px))
+    );
   }
-  .home-col-left::-webkit-scrollbar { display: none; }
   /* 固定ヘッダーは左右 safe-area の分も含めて画面端まで */
   .home-sticky-head {
     margin-left: calc(-16px - env(safe-area-inset-left, 0px));
