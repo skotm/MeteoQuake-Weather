@@ -268,6 +268,8 @@ export default {
     tapNoWarning: "No warnings or advisories in effect",
     tapUnconfirmed: "Could not confirm warnings (unconfirmed)",
     riskNone: "No colour",
+    layerOptions: "Display options",
+    timeBarEmpty: "No time-controlled layers are on",
   },
   footer: "Data: JMA / Open-Meteo / RainViewer, symbols: Yr (see Terms in Settings)",
   settings: {

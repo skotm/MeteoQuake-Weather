@@ -262,6 +262,8 @@ export default {
     tapNoWarning: "警報・注意報は発表されていません",
     tapUnconfirmed: "警報・注意報を確認できませんでした（未確認）",
     riskNone: "色なし",
+    layerOptions: "表示オプション",
+    timeBarEmpty: "時刻を操作できるレイヤーはオフです",
   },
   footer: "データ: 気象庁 / Open-Meteo / RainViewer、天気記号: Yr（出典は設定の利用規約・免責）",
   settings: {

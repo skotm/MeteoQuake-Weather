@@ -376,14 +376,16 @@ button:active:not(:disabled) { transform: scale(0.97); }
   width: 100%;
   height: 100%;
 }
+/* 詳細専用フローティングパネル。時刻バーの上に積み、詳細がある時だけ出す。
+   下端は時刻バー上端に1px重ねて連結させる（時刻バー高さは実測値）。 */
 .map-panel {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  bottom: calc(76px + env(safe-area-inset-bottom));
+  bottom: calc(56px + env(safe-area-inset-bottom) + var(--map-time-h, 0px));
   width: min(560px, calc(100% - 24px));
   border-radius: 20px;
-  padding: 12px 16px 10px;
+  padding: 10px 14px 8px;
   z-index: 5;
 }
 /* 地図シートとタブバーの連結（縦画面・狭い横画面）。
@@ -395,9 +397,8 @@ button:active:not(:disabled) { transform: scale(0.97); }
    （横画面ブロック側）。 */
 @media (max-width: 699px), (orientation: portrait) and (max-width: 1023px) {
   .map-panel {
-    bottom: calc(57px + env(safe-area-inset-bottom));
     border-radius: 26px 26px 0 0;
-    padding-bottom: 14px;
+    padding-bottom: 12px;
     /* 下辺の縁の光を消し、左右と上だけ残す */
     box-shadow:
       inset 0.75px 0 0 var(--mqw-rim),
@@ -415,14 +416,6 @@ button:active:not(:disabled) { transform: scale(0.97); }
       inset 0 0.5px 0 rgba(var(--mqw-ink), 0.14) !important;
   }
 }
-.map-panel-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  justify-content: space-between;
-  font-size: 14px;
-}
-.map-panel-head span { flex: 1; font-size: 13px; }
 .map-toggle {
   appearance: none;
   background: transparent;
@@ -432,12 +425,28 @@ button:active:not(:disabled) { transform: scale(0.97); }
   font-size: 13px;
   font-weight: 600;
 }
-.map-panel input[type="range"] { width: 100%; margin: 10px 0 2px; }
-.map-attribution { font-size: 11px; text-align: right; }
-/* 時刻・凡例の固定表示（シートを畳んでも見える）とタップ情報 */
+.map-time-bar input[type="range"] { width: 100%; margin: 10px 0 2px; }
+/* 出典は左下（時刻バーの上）に小さく。縦画面で詳細パネルが出ている時は
+   パネル内の出典と重なるので隠す。 */
+.map-attribution {
+  position: absolute;
+  left: calc(12px + env(safe-area-inset-left, 0px));
+  bottom: calc(64px + env(safe-area-inset-bottom) + var(--map-time-h, 0px));
+  z-index: 4;
+  max-width: calc(100% - 24px);
+  font-size: 10px;
+  line-height: 1.4;
+  pointer-events: none;
+  text-shadow: 0 1px 6px rgba(128, 140, 155, 0.55);
+}
+.map-panel-attribution { font-size: 10px; text-align: right; margin-top: 10px; }
+@media (max-width: 699px), (orientation: portrait) and (max-width: 1023px) {
+  .map-page.has-detail .map-attribution { display: none; }
+}
+/* 凡例の固定表示（上部チップ行の下） */
 .map-overlay {
   position: absolute;
-  top: calc(10px + env(safe-area-inset-top, 0px));
+  top: calc(16px + env(safe-area-inset-top, 0px) + var(--map-top-h, 52px));
   left: calc(10px + env(safe-area-inset-left, 0px));
   z-index: 6;
   display: flex;
@@ -446,7 +455,7 @@ button:active:not(:disabled) { transform: scale(0.97); }
   max-width: min(320px, calc(100vw - 84px));
   pointer-events: none;
 }
-.map-hud, .map-tap-card {
+.map-hud {
   border-radius: 14px;
   padding: 8px 12px;
   font-size: 12px;
@@ -457,7 +466,7 @@ button:active:not(:disabled) { transform: scale(0.97); }
 .map-hud-legend { margin: 2px 0 4px; }
 .map-hud .map-rain-legend { width: 200px; max-width: 100%; }
 .map-hud .map-gradient-legend { max-width: 200px; }
-.map-tap-card { position: relative; pointer-events: auto; padding-right: 34px; }
+.map-tap-card { position: relative; padding-right: 34px; font-size: 12.5px; line-height: 1.5; margin-bottom: 10px; }
 .map-tap-close {
   position: absolute; top: 2px; right: 6px;
   appearance: none; background: none; border: none;
@@ -470,7 +479,6 @@ button:active:not(:disabled) { transform: scale(0.97); }
   font-size: 12px; font-weight: 600;
 }
 .map-tap-risk { margin-top: 5px; }
-.map-layers { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .map-legend { font-size: 12px; line-height: 1.5; margin-top: 8px; }
 .map-frame-slider { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .map-play-button {
@@ -484,7 +492,7 @@ button:active:not(:disabled) { transform: scale(0.97); }
   font-variant-numeric: tabular-nums; cursor: pointer;
 }
 .map-frame-track { flex: 1; min-width: 0; }
-.map-panel .map-frame-track input[type="range"] { margin: 2px 0 0; }
+.map-time-bar .map-frame-track input[type="range"] { margin: 2px 0 0; }
 .map-frame-ticks { position: relative; height: 8px; margin: 1px 7px 0; pointer-events: none; }
 .map-frame-ticks span {
   position: absolute; top: 2px; width: 1px; height: 5px; border-radius: 1px;
@@ -492,9 +500,6 @@ button:active:not(:disabled) { transform: scale(0.97); }
 }
 .map-frame-ticks span.is-now { top: 0; width: 2px; height: 8px; background: #0a84ff; }
 .map-rain-legend-block { margin-top: 8px; }
-.map-rain-legend-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
-.map-rain-schemes { display: flex; gap: 6px; }
-.map-rain-schemes .map-toggle { padding: 3px 10px; font-size: 12px; }
 .map-rain-legend { margin-top: 5px; }
 .map-rain-legend-bar { display: flex; height: 9px; border-radius: 3px; overflow: hidden; }
 .map-rain-legend-bar span { flex: 1; }
@@ -523,8 +528,7 @@ button:active:not(:disabled) { transform: scale(0.97); }
 .attribution-footer a { color: inherit; }
 .map-sheet-handle { display: flex; justify-content: center; padding: 2px 0 8px; cursor: grab; touch-action: none; flex: none; }
 .map-sheet-handle span { width: 44px; height: 5px; border-radius: 999px; background: rgba(128,140,155,0.55); }
-/* パネルは「時刻バー（固定）＋スクロール部（レイヤー選択・詳細）」の
-   縦積み。時刻操作がスクロールに埋もれないよう、スクロールは内側だけ。 */
+/* 詳細パネルは中身だけスクロールさせる */
 .map-panel { display: flex; flex-direction: column; overflow: hidden; }
 .map-panel-scroll {
   flex: 1 1 auto;
@@ -534,22 +538,114 @@ button:active:not(:disabled) { transform: scale(0.97); }
   padding-bottom: 2px;
 }
 .map-panel-scroll::-webkit-scrollbar { display: none; }
-/* 時刻バー: 表示中レイヤーの時刻スライダー＋再生をパネル上部に固定。
-   レイヤーが多くて収まらない時だけバー内をスクロールさせる。 */
-.map-time-bar {
+
+/* 表示レイヤー選択: 地図上部の横スクロールチップ行。要素選択は展開時に
+   チップ行の下へ2段目として出す。 */
+.map-layer-bar {
+  position: absolute;
+  top: calc(8px + env(safe-area-inset-top, 0px));
+  left: calc(10px + env(safe-area-inset-left, 0px));
+  right: calc(10px + env(safe-area-inset-right, 0px));
+  z-index: 7;
+  border-radius: 18px;
+  padding: 6px;
+}
+.map-layer-chips {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.map-layer-chips::-webkit-scrollbar { display: none; }
+.map-layer-chip {
   flex: none;
-  max-height: 52dvh;
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.map-layer-chip.is-on { background: var(--mqw-accent-soft) !important; }
+.map-layer-chip-main {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  padding: 5px 6px 5px 12px;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.map-layer-chip:not(:has(.map-layer-chip-expand)) .map-layer-chip-main { padding-right: 12px; }
+.map-layer-chip-expand {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  padding: 0 9px 0 2px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+.map-layer-chip-expand svg { transition: transform 200ms var(--ease-out); }
+.map-layer-options {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 7px 2px 2px;
+}
+.map-layer-options::-webkit-scrollbar { display: none; }
+.map-option-chip { flex: none; padding: 3px 10px; font-size: 12px; white-space: nowrap; cursor: pointer; }
+.map-option-label { flex: none; font-size: 11.5px; white-space: nowrap; margin-left: 4px; }
+
+/* 時刻バー: タブバーのすぐ上の独立した細いバー（常時表示）。
+   下端をタブバー上端に1px重ね、上は詳細パネルと連結する。
+   複数レイヤー時は行を積み、収まらない時だけバー内をスクロールさせる。 */
+.map-time-bar {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(57px + env(safe-area-inset-bottom));
+  width: min(560px, calc(100% - 24px));
+  z-index: 5;
+  border-radius: 23px 23px 0 0;
+  padding: 7px 14px 9px;
+  max-height: 38dvh;
   overflow-y: auto;
   scrollbar-width: none;
-  padding-bottom: 10px;
-  margin-bottom: 10px;
-  border-bottom: 0.5px solid rgba(var(--mqw-ink), 0.16);
+  /* 下辺の縁の光を消し、タブバーとの境界はヘアラインだけにする */
+  box-shadow:
+    inset 0.75px 0 0 var(--mqw-rim),
+    inset -0.75px 0 0 var(--mqw-rim),
+    inset 0 0.75px 0 var(--mqw-rim),
+    inset 0 1px 0 var(--mqw-rim-hi),
+    inset 0 -0.5px 0 rgba(var(--mqw-ink), 0.14) !important;
 }
 .map-time-bar::-webkit-scrollbar { display: none; }
-.map-time-row + .map-time-row { margin-top: 10px; }
-.map-time-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 12.5px; }
+/* 詳細パネルが上に乗る時は、接する上辺の角丸と縁の光を消す */
+.map-time-bar.has-panel {
+  border-radius: 0;
+  box-shadow:
+    inset 0.75px 0 0 var(--mqw-rim),
+    inset -0.75px 0 0 var(--mqw-rim),
+    inset 0 0.5px 0 rgba(var(--mqw-ink), 0.14),
+    inset 0 -0.5px 0 rgba(var(--mqw-ink), 0.14) !important;
+}
+.map-time-empty { font-size: 12px; text-align: center; padding: 3px 0; }
+.map-time-row {
+  display: grid;
+  grid-template-columns: minmax(92px, auto) minmax(0, 1fr);
+  align-items: center;
+  column-gap: 10px;
+}
+.map-time-row + .map-time-row { margin-top: 6px; }
+.map-time-head { display: flex; flex-direction: column; gap: 0; font-size: 12px; line-height: 1.35; min-width: 0; }
 .map-time-head strong { white-space: nowrap; }
-.map-time-bar .map-frame-slider { margin-top: 4px; }
+.map-time-head span { font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.map-time-bar .map-frame-slider { margin-top: 0; }
+.map-time-bar .map-play-button, .map-time-bar .map-speed-button { width: 28px; height: 28px; }
+.map-time-bar .map-speed-button { width: auto; min-width: 38px; }
 .terms-body p { font-size: 14px; }
 .tab-order-row { display: flex; align-items: center; gap: 8px; padding: 10px 4px; }
 .tab-order-row span { flex: 1; }
@@ -575,9 +671,9 @@ button:active:not(:disabled) { transform: scale(0.97); }
   pointer-events: none;
   animation: sky-fade-in 700ms ease both;
 }
-/* 地図コントロールがステータスバーと重ならないように */
-.map-page .maplibregl-ctrl-top-right { top: env(safe-area-inset-top, 0px); }
-.map-page .maplibregl-ctrl-top-left { top: env(safe-area-inset-top, 0px); }
+/* 地図コントロールは上部チップ行の下に置く */
+.map-page .maplibregl-ctrl-top-right { top: calc(env(safe-area-inset-top, 0px) + var(--map-top-h, 52px) + 16px); }
+.map-page .maplibregl-ctrl-top-left { top: calc(env(safe-area-inset-top, 0px) + var(--map-top-h, 52px) + 16px); }
 .home-page {
   position: relative;
   z-index: 1;
@@ -1319,18 +1415,22 @@ button:active:not(:disabled) { transform: scale(0.97); }
   /* 設定: 横に伸ばしすぎず中央寄せ */
   .settings-page { max-width: 720px; margin-inline: auto; }
 
-  /* 地図: シートは右側パネルに。縦ドラッグの取っ手は出さない。
-     下端は右寄せタブバー（下端8px・高さ42px）の上端に1px重ね、
-     幅と右位置をタブバーと揃えて一体のパネルに見せる（連結）。 */
+  /* 地図: レイヤーチップ行は上部左寄せで幅を抑える。詳細パネルは
+     右側に小さく（幅は画面の1/3強・高さは半分以下）出し、時刻バーの
+     上に積む。縦ドラッグの取っ手は出さない。 */
+  .map-layer-bar {
+    right: auto;
+    width: min(640px, calc(100% - 20px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+  }
   .map-panel {
     left: auto;
     transform: none;
     right: calc(12px + env(safe-area-inset-right, 0px));
-    bottom: calc(49px + env(safe-area-inset-bottom, 0px));
-    width: min(384px, 44vw);
-    max-height: calc(100dvh - 61px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+    bottom: calc(48px + env(safe-area-inset-bottom, 0px) + var(--map-time-h, 0px));
+    width: min(300px, 36vw);
+    max-height: min(46dvh, calc(100dvh - 61px - var(--map-time-h, 0px) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))) !important;
     border-radius: 16px 16px 0 0;
-    padding-bottom: 14px;
+    padding-bottom: 10px;
     /* 下辺の縁の光を消し、左右と上だけ残す */
     box-shadow:
       inset 0.75px 0 0 var(--mqw-rim),
@@ -1339,12 +1439,29 @@ button:active:not(:disabled) { transform: scale(0.97); }
       inset 0 1px 0 var(--mqw-rim-hi) !important;
   }
   .map-sheet-handle { display: none; }
+  /* 時刻バーは右寄せタブバーと幅・右位置を揃えて連結する */
+  .map-time-bar {
+    left: auto;
+    transform: none;
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    bottom: calc(49px + env(safe-area-inset-bottom, 0px));
+    width: min(384px, 44vw);
+    border-radius: 16px 16px 0 0;
+    max-height: 34dvh;
+  }
+  /* 詳細パネル（時刻バーより狭い）が右側に乗る時は、時刻バーの
+     右上の角だけ角なしにして段差のある一体面に見せる */
+  .map-time-bar.has-panel { border-radius: 16px 0 0 0; }
+  .map-attribution {
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    max-width: calc(100% - min(384px, 44vw) - 36px);
+  }
   .map-page .maplibregl-ctrl-top-right {
-    top: env(safe-area-inset-top, 0px);
-    right: calc(min(384px, 44vw) + 20px + env(safe-area-inset-right, 0px));
+    top: calc(env(safe-area-inset-top, 0px) + var(--map-top-h, 52px) + 16px);
+    right: calc(min(300px, 36vw) + 20px + env(safe-area-inset-right, 0px));
   }
   .map-page .maplibregl-ctrl-top-left {
-    top: env(safe-area-inset-top, 0px);
+    top: calc(env(safe-area-inset-top, 0px) + var(--map-top-h, 52px) + 16px);
     left: env(safe-area-inset-left, 0px);
   }
 
@@ -1420,7 +1537,6 @@ button:active:not(:disabled) { transform: scale(0.97); }
   }
   .models-chart-controls .models-cursor-time { flex: 1; min-width: 260px; margin-top: 8px; }
   .models-chart-controls .model-range { margin-top: 8px; }
-  .map-panel-head span { font-size: 12px; line-height: 1.35; }
 }
 /* 高さの低い横画面（スマホ横）では上部をさらに圧縮してグラフを早く見せる */
 @media (orientation: landscape) and (max-height: 500px) {

@@ -730,6 +730,29 @@ export default function MapTab({ t, settings, locationActions, visible = true })
       : Math.max(120, Math.min(window.innerHeight * 0.85, restored.sheetHeight))
   ));
   const [sheetDragging, setSheetDragging] = useState(false);
+  // レイヤーチップの要素選択（展開中のレイヤー）。表示選択は上部チップ行に
+  // 置き、フローティングパネルには入れない。
+  const [expandedLayer, setExpandedLayer] = useState(null);
+  // 上部チップ行と下部時刻バーの実測高さ。HUD・ズームボタン・詳細パネルの
+  // 位置をこれに追従させる。
+  const [chromeHeights, setChromeHeights] = useState({ top: 52, time: 0 });
+  const layerBarRef = useRef(null);
+  const timeBarRef = useRef(null);
+  useEffect(() => {
+    const measure = () => {
+      setChromeHeights((prev) => {
+        const top = layerBarRef.current?.offsetHeight ?? prev.top;
+        const time = timeBarRef.current?.offsetHeight ?? prev.time;
+        return top === prev.top && time === prev.time ? prev : { top, time };
+      });
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(measure);
+    if (layerBarRef.current) observer.observe(layerBarRef.current);
+    if (timeBarRef.current) observer.observe(timeBarRef.current);
+    return () => observer.disconnect();
+  }, []);
   const [mapFailed, setMapFailed] = useState(false);
   const [municipalities, setMunicipalities] = useState(null);
   const [tapInfo, setTapInfo] = useState(null); // 地図タップした市区町村の情報
@@ -740,7 +763,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
   const [mapAttempt, setMapAttempt] = useState(0);
   const sheetDragRef = useRef(null);
   const panelRef = useRef(null);
-  const panelScrollRef = useRef(null); // レイヤー選択・詳細側のスクロール部
+  const panelScrollRef = useRef(null); // 詳細パネル側のスクロール部
   const location =
     locationActions.locations.find((item) => item.id === locationActions.selectedId) ??
     locationActions.locations[0] ??
@@ -777,13 +800,13 @@ export default function MapTab({ t, settings, locationActions, visible = true })
     wdistOn, globalOn, riskElement, himawariType, amedasElement, precipMode,
     wdistMode, playSpeed]);
 
-  // 観測点をタップしたら詳細をシート先頭で見せる。畳んだシートのままだと
-  // 主要数値が見えないため、縦画面では55%まで開いて先頭へスクロールする。
+  // 観測点をタップしたら詳細パネル先頭で見せる。畳んだパネルのままだと
+  // 主要数値が見えないため、縦画面では50%まで開いて先頭へスクロールする。
   useEffect(() => {
     if (!amedasSelected) return;
     if (window.innerHeight > window.innerWidth) {
       setSheetHeight((prev) => {
-        const target = window.innerHeight * 0.55;
+        const target = window.innerHeight * 0.5;
         return prev == null || prev >= target ? prev : target;
       });
     }
@@ -1905,8 +1928,8 @@ export default function MapTab({ t, settings, locationActions, visible = true })
   const precipFrame = precip.frames[precip.index] ?? null;
   const wdistFrame = wdist.frames[wdist.index] ?? null;
 
-  // 凡例はシートを畳んでも見えるよう地図上の固定表示（HUD）に出す。
-  // 時刻の表示と操作はパネル上部の時刻バーに集約するので、HUDには
+  // 凡例は地図上の固定表示（HUD）に出す。
+  // 時刻の表示と操作はタブバー上の時刻バーに集約するので、HUDには
   // 時刻行を重ねて出さない（時刻操作できないレイヤーの時刻だけ出す）。
   const hudItems = [];
   if (radarOn || precipOn) {
@@ -2025,7 +2048,8 @@ export default function MapTab({ t, settings, locationActions, visible = true })
   }
 
   // 時刻バー: 時刻を操作できるレイヤーのスライダー＋再生を、レイヤー
-  // 選択・詳細（スクロール部）から分離してパネル上部に固定する。
+  // 選択（上部チップ行）・詳細（フローティングパネル）から分離し、
+  // タブバーのすぐ上の独立バーに常時出す。
   // 時刻表示もここに集約し、HUDとは重ねない。
   const timeRows = [];
   if (radarOn) {
@@ -2151,69 +2175,152 @@ export default function MapTab({ t, settings, locationActions, visible = true })
     color: tokens.text,
   };
 
+  // 表示レイヤー選択は地図上部のチップ行に常時出す。チップでオン/オフ、
+  // 要素を持つレイヤーは右端の展開ボタン（オンにした時も自動で開く）で
+  // チップ行の下に要素選択を出す。配色切替もここに入れる。
+  const layerDefs = [
+    { key: "radar", label: t.map.radar, on: radarOn, setOn: setRadarOn, hasOptions: true },
+    { key: "risk", label: t.map.risk, on: riskOn, setOn: setRiskOn, hasOptions: true },
+    { key: "typhoon", label: t.map.typhoon, on: typhoonOn, setOn: setTyphoonOn },
+    { key: "amedas", label: t.map.amedas, on: amedasOn, setOn: setAmedasOn, hasOptions: true },
+    { key: "himawari", label: t.map.himawari, on: himawariOn, setOn: setHimawariOn, hasOptions: true },
+    { key: "warning", label: t.map.warningFill, on: warningOn, setOn: setWarningOn },
+    { key: "precip", label: t.map.precipForecast, on: precipOn, setOn: setPrecipOn, hasOptions: true },
+    { key: "wdist", label: t.map.wdist, on: wdistOn, setOn: setWdistOn, hasOptions: true },
+    { key: "global", label: t.map.globalRadar, on: globalOn, setOn: setGlobalOn },
+  ];
+  const toggleLayer = (def) => {
+    const next = !def.on;
+    if (def.key === "global" && next) setRadarOn(false);
+    def.setOn(next);
+    if (next && def.hasOptions) setExpandedLayer(def.key);
+    else if (!next && expandedLayer === def.key) setExpandedLayer(null);
+  };
+  const optionChip = (key, label, active, onClick) => (
+    <button
+      key={key}
+      type="button"
+      className="map-toggle map-option-chip"
+      aria-pressed={active}
+      style={{
+        color: active ? tokens.text : tokens.textSecondary,
+        borderColor: tokens.cardBorder,
+        background: active ? tokens.cardBackground : "transparent",
+        fontWeight: active ? 600 : 400,
+      }}
+      onClick={onClick}
+    >
+      {label}
+    </button>
+  );
+  const rainSchemeOptions = (unitLabel) => (
+    <>
+      <span className="map-option-label" style={{ color: tokens.textSecondary }}>{unitLabel}</span>
+      {Object.keys(RAIN_COLOR_SCHEMES).map((schemeId) => optionChip(
+        schemeId, t.map.rainSchemes[schemeId], rainScheme === schemeId,
+        () => changeRainScheme(schemeId),
+      ))}
+    </>
+  );
+  const expandedDef = layerDefs.find((def) => def.key === expandedLayer && def.on);
+  let layerOptions = null;
+  if (expandedDef?.key === "radar") {
+    layerOptions = rainSchemeOptions(`${t.map.rainIntensity} ${RAIN_UNIT}`);
+  } else if (expandedDef?.key === "risk") {
+    layerOptions = RISK_ELEMENTS.map((element) => optionChip(
+      element, t.map.riskElements[element], riskElement === element,
+      () => setRiskElement(element),
+    ));
+  } else if (expandedDef?.key === "amedas") {
+    layerOptions = AMEDAS_ELEMENTS.map((element) => optionChip(
+      element, t.map.amedasElements[element], amedasElement === element,
+      () => setAmedasElement(element),
+    ));
+  } else if (expandedDef?.key === "himawari") {
+    layerOptions = Object.keys(HIMAWARI_TYPES).map((type) => optionChip(
+      type, t.map.himawariTypes[type], himawariType === type,
+      () => setHimawariType(type),
+    ));
+  } else if (expandedDef?.key === "precip") {
+    layerOptions = (
+      <>
+        {PRECIP_MODE_IDS.map((modeId) => optionChip(
+          modeId, t.map.precipModes[modeId], precipMode === modeId,
+          () => setPrecipMode(modeId),
+        ))}
+        {rainSchemeOptions(`${t.map.precipAmount} ${PRECIP_MODES[precipMode].unit}`)}
+      </>
+    );
+  } else if (expandedDef?.key === "wdist") {
+    layerOptions = WDIST_MODE_IDS.map((modeId) => optionChip(
+      modeId, t.map.wdistModes[modeId], wdistMode === modeId,
+      () => setWdistMode(modeId),
+    ));
+  }
+
+  // フローティングパネルは詳細専用。詳細があるときだけ出す。
+  const hasDetail = Boolean(tapInfo || (amedasOn && amedasSelected) || typhoonOn || warningOn);
+
   return (
-    <section className="map-page">
+    <section
+      className={`map-page${hasDetail ? " has-detail" : ""}`}
+      style={{
+        "--map-top-h": `${chromeHeights.top}px`,
+        "--map-time-h": `${chromeHeights.time}px`,
+      }}
+    >
       <div ref={containerRef} className="map-canvas" />
-      {(hudItems.length > 0 || tapInfo) && (
-        <div className="map-overlay">
-          {hudItems.length > 0 && (
-            <div className="map-hud" style={overlayStyle}>{hudItems}</div>
-          )}
-          {tapInfo && (
-            <div className="map-tap-card" style={overlayStyle} role="status">
+      {/* 表示レイヤー選択: 地図上部の横スクロールチップ行に常時表示 */}
+      <div
+        ref={layerBarRef}
+        className="map-layer-bar"
+        data-map-occluder="top"
+        style={overlayStyle}
+      >
+        <div className="map-layer-chips" role="group" aria-label={t.map.layerOptions}>
+          {layerDefs.map((def) => (
+            <span
+              key={def.key}
+              className={`map-layer-chip${def.on ? " is-on" : ""}`}
+              style={{
+                borderColor: tokens.cardBorder,
+                background: def.on ? tokens.cardBackground : "transparent",
+              }}
+            >
               <button
                 type="button"
-                className="map-tap-close"
-                aria-label={t.home.close}
-                style={{ color: tokens.textSecondary }}
-                onClick={() => { tapTokenRef.current += 1; setTapInfo(null); }}
+                className="map-layer-chip-main"
+                aria-pressed={def.on}
+                style={{
+                  color: def.on ? tokens.text : tokens.textSecondary,
+                  fontWeight: def.on ? 600 : 400,
+                }}
+                onClick={() => toggleLayer(def)}
               >
-                ×
+                {def.label}
               </button>
-              {tapInfo.status === "loading" ? (
-                <span style={{ color: tokens.textSecondary }}>{t.weather.loading}</span>
-              ) : (
-                <>
-                  <div className="map-tap-name">
-                    <strong>{tapInfo.nameJa}</strong>
-                    <span style={{ color: tokens.textSecondary }}>
-                      {settings.locale === "en" ? tapInfo.prefEn : tapInfo.prefJa}
-                    </span>
-                  </div>
-                  {tapInfo.kinds == null ? (
-                    <div style={{ color: tokens.textSecondary }}>{t.map.tapUnconfirmed}</div>
-                  ) : tapInfo.kinds.length === 0 ? (
-                    <div style={{ color: tokens.textSecondary }}>{t.map.tapNoWarning}</div>
-                  ) : (
-                    <div className="map-tap-kinds">
-                      {tapInfo.kinds.map((kind) => (
-                        <span
-                          key={kind.code}
-                          className="map-tap-kind"
-                          style={{
-                            background: WARNING_LEVEL_COLOR[kind.level],
-                            color: WARNING_LEVEL_TEXT[kind.level],
-                          }}
-                        >
-                          {settings.locale === "en" ? kind.en : kind.ja}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  {tapInfo.risk && (
-                    <div className="map-tap-risk" style={{ color: tokens.textSecondary }}>
-                      {t.map.risk}（{t.map.riskElements[tapInfo.risk.element]}）:{" "}
-                      {tapInfo.risk.failed
-                        ? t.map.layerUnconfirmed
-                        : tapInfo.risk.levelId
-                          ? t.map.riskLegendLevels[tapInfo.risk.levelId]
-                          : t.map.riskNone}
-                    </div>
-                  )}
-                </>
+              {def.hasOptions && def.on && (
+                <button
+                  type="button"
+                  className="map-layer-chip-expand"
+                  aria-expanded={expandedLayer === def.key}
+                  aria-label={`${def.label} ${t.map.layerOptions}`}
+                  style={{ color: tokens.textSecondary }}
+                  onClick={() => setExpandedLayer((prev) => (prev === def.key ? null : def.key))}
+                >
+                  <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true" style={{ transform: expandedLayer === def.key ? "rotate(180deg)" : "none" }}>
+                    <path d="m5 9 7 7 7-7" />
+                  </svg>
+                </button>
               )}
-            </div>
-          )}
+            </span>
+          ))}
+        </div>
+        {layerOptions && <div className="map-layer-options">{layerOptions}</div>}
+      </div>
+      {hudItems.length > 0 && (
+        <div className="map-overlay">
+          <div className="map-hud" style={overlayStyle}>{hudItems}</div>
         </div>
       )}
       {mapFailed && (
@@ -2234,271 +2341,206 @@ export default function MapTab({ t, settings, locationActions, visible = true })
           </button>
         </div>
       )}
+      <div className="map-attribution" style={{ color: tokens.textTertiary }}>
+        {t.map.attribution}
+      </div>
+      {/* 詳細専用フローティングパネル。詳細があるときだけ出す */}
+      {hasDetail && (
+        <div
+          ref={panelRef}
+          className="map-panel"
+          data-map-occluder="bottom"
+          style={{
+            maxHeight: sheetHeight ? `${sheetHeight}px` : "48dvh",
+            transition: sheetDragging ? "none" : "max-height 300ms var(--ease-drawer)",
+            background: surface.background,
+            backdropFilter: surface.backdropFilter,
+            WebkitBackdropFilter: surface.backdropFilter,
+            boxShadow: `inset 0 0 0 0.75px ${tokens.rimLight}, inset 0 1px 0 ${tokens.rimHighlight}`,
+            // タブバー・時刻バーと連結する時の継ぎ目処理（styles.css）で使う縁の色。
+            "--mqw-rim": tokens.rimLight,
+            "--mqw-rim-hi": tokens.rimHighlight,
+            "--mqw-ink": tokens.ink,
+          }}
+        >
+          <div
+            className="map-sheet-handle"
+            role="separator"
+            aria-label="sheet"
+            onPointerDown={(event) => {
+              event.currentTarget.setPointerCapture?.(event.pointerId);
+              setSheetDragging(true);
+              sheetDragRef.current = {
+                startY: event.clientY,
+                startHeight: sheetHeight ?? event.currentTarget.parentElement.getBoundingClientRect().height,
+                lastY: event.clientY,
+                lastT: performance.now(),
+                velocity: 0,
+              };
+            }}
+            onPointerMove={(event) => {
+              const drag = sheetDragRef.current;
+              if (!drag) return;
+              const now = performance.now();
+              if (now > drag.lastT) {
+                // 高さ方向の速度(px/ms)。上へ弾くほど正。
+                drag.velocity = (drag.lastY - event.clientY) / (now - drag.lastT);
+                drag.lastY = event.clientY;
+                drag.lastT = now;
+              }
+              const next = drag.startHeight + (drag.startY - event.clientY);
+              setSheetHeight(Math.max(120, Math.min(window.innerHeight * 0.7, next)));
+            }}
+            onPointerUp={() => {
+              const drag = sheetDragRef.current;
+              if (!drag) return;
+              sheetDragRef.current = null;
+              setSheetDragging(false);
+              setSheetHeight((prev) => {
+                if (prev == null) return prev;
+                const snaps = [150, window.innerHeight * 0.4, window.innerHeight * 0.65];
+                // 弾いたら距離ではなく進行方向のスナップへ送る。
+                if (drag.velocity > 0.4) return snaps.find((snap) => snap > prev + 1) ?? snaps[snaps.length - 1];
+                if (drag.velocity < -0.4) return [...snaps].reverse().find((snap) => snap < prev - 1) ?? snaps[0];
+                return snaps.reduce((best, snap) => (Math.abs(snap - prev) < Math.abs(best - prev) ? snap : best), snaps[0]);
+              });
+            }}
+            onPointerCancel={() => { sheetDragRef.current = null; setSheetDragging(false); }}
+          >
+            <span />
+          </div>
+          <div className="map-panel-scroll" ref={panelScrollRef}>
+            {tapInfo && (
+              <div className="map-tap-card" role="status">
+                <button
+                  type="button"
+                  className="map-tap-close"
+                  aria-label={t.home.close}
+                  style={{ color: tokens.textSecondary }}
+                  onClick={() => { tapTokenRef.current += 1; setTapInfo(null); }}
+                >
+                  ×
+                </button>
+                {tapInfo.status === "loading" ? (
+                  <span style={{ color: tokens.textSecondary }}>{t.weather.loading}</span>
+                ) : (
+                  <>
+                    <div className="map-tap-name">
+                      <strong>{tapInfo.nameJa}</strong>
+                      <span style={{ color: tokens.textSecondary }}>
+                        {settings.locale === "en" ? tapInfo.prefEn : tapInfo.prefJa}
+                      </span>
+                    </div>
+                    {tapInfo.kinds == null ? (
+                      <div style={{ color: tokens.textSecondary }}>{t.map.tapUnconfirmed}</div>
+                    ) : tapInfo.kinds.length === 0 ? (
+                      <div style={{ color: tokens.textSecondary }}>{t.map.tapNoWarning}</div>
+                    ) : (
+                      <div className="map-tap-kinds">
+                        {tapInfo.kinds.map((kind) => (
+                          <span
+                            key={kind.code}
+                            className="map-tap-kind"
+                            style={{
+                              background: WARNING_LEVEL_COLOR[kind.level],
+                              color: WARNING_LEVEL_TEXT[kind.level],
+                            }}
+                          >
+                            {settings.locale === "en" ? kind.en : kind.ja}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {tapInfo.risk && (
+                      <div className="map-tap-risk" style={{ color: tokens.textSecondary }}>
+                        {t.map.risk}（{t.map.riskElements[tapInfo.risk.element]}）:{" "}
+                        {tapInfo.risk.failed
+                          ? t.map.layerUnconfirmed
+                          : tapInfo.risk.levelId
+                            ? t.map.riskLegendLevels[tapInfo.risk.levelId]
+                            : t.map.riskNone}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+            {amedasOn && amedasSelected && (
+              <div style={{ marginBottom: 14, color: tokens.text }}>
+                <AmedasDetailPanel
+                  t={t}
+                  locale={settings.locale}
+                  settings={settings}
+                  colors={{ text: tokens.text, ink: tokens.ink }}
+                  station={amedasSelected}
+                  entry={amedasDetailEntry}
+                  timeMs={amedasShownMs}
+                  latestMs={amedasLatestMs}
+                  onClose={() => {
+                    amedasSelectedRef.current = null;
+                    setAmedasSelected(null);
+                  }}
+                />
+              </div>
+            )}
+            {(typhoonOn || warningOn) && (
+              <div className="map-legend" style={{ color: tokens.textSecondary }}>
+                {typhoonOn && (
+                  <div style={{ marginTop: 4 }}>
+                    <TyphoonPanel
+                      t={t}
+                      locale={settings.locale}
+                      colors={{ text: tokens.text, ink: tokens.ink }}
+                      typhoons={typhoons}
+                      state={typhoonState === "idle" ? "loading" : typhoonState}
+                      selectedId={selectedTyphoonId}
+                      onSelect={selectTyphoon}
+                    />
+                  </div>
+                )}
+                {warningOn && (
+                  <div style={{ marginTop: 4 }}>
+                    <WarningPanel
+                      t={t}
+                      locale={settings.locale}
+                      colors={{ text: tokens.text, ink: tokens.ink }}
+                      areas={warningAreasList}
+                      state={warningState === "idle" ? "loading" : warningState}
+                      stale={warningStale}
+                      selectedCode={selectedWarningCode}
+                      onSelect={selectWarningArea}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+            <div className="map-panel-attribution" style={{ color: tokens.textTertiary }}>
+              {t.map.attribution}
+            </div>
+          </div>
+        </div>
+      )}
+      {/* 時刻バー: タブバーのすぐ上に独立した細いバーとして常時表示。
+          フローティングパネルには入れない。 */}
       <div
-        ref={panelRef}
-        className="map-panel"
+        ref={timeBarRef}
+        className={`map-time-bar${hasDetail ? " has-panel" : ""}`}
         data-map-occluder="bottom"
         style={{
-          maxHeight: sheetHeight ? `${sheetHeight}px` : "62dvh",
-          transition: sheetDragging ? "none" : "max-height 300ms var(--ease-drawer)",
           background: surface.background,
           backdropFilter: surface.backdropFilter,
           WebkitBackdropFilter: surface.backdropFilter,
           boxShadow: `inset 0 0 0 0.75px ${tokens.rimLight}, inset 0 1px 0 ${tokens.rimHighlight}`,
-          // タブバーと連結する時の継ぎ目処理（styles.css）で使う縁の色。
           "--mqw-rim": tokens.rimLight,
           "--mqw-rim-hi": tokens.rimHighlight,
           "--mqw-ink": tokens.ink,
         }}
       >
-        <div
-          className="map-sheet-handle"
-          role="separator"
-          aria-label="sheet"
-          onPointerDown={(event) => {
-            event.currentTarget.setPointerCapture?.(event.pointerId);
-            setSheetDragging(true);
-            sheetDragRef.current = {
-              startY: event.clientY,
-              startHeight: sheetHeight ?? event.currentTarget.parentElement.getBoundingClientRect().height,
-              lastY: event.clientY,
-              lastT: performance.now(),
-              velocity: 0,
-            };
-          }}
-          onPointerMove={(event) => {
-            const drag = sheetDragRef.current;
-            if (!drag) return;
-            const now = performance.now();
-            if (now > drag.lastT) {
-              // 高さ方向の速度(px/ms)。上へ弾くほど正。
-              drag.velocity = (drag.lastY - event.clientY) / (now - drag.lastT);
-              drag.lastY = event.clientY;
-              drag.lastT = now;
-            }
-            const next = drag.startHeight + (drag.startY - event.clientY);
-            setSheetHeight(Math.max(120, Math.min(window.innerHeight * 0.85, next)));
-          }}
-          onPointerUp={() => {
-            const drag = sheetDragRef.current;
-            if (!drag) return;
-            sheetDragRef.current = null;
-            setSheetDragging(false);
-            setSheetHeight((prev) => {
-              if (prev == null) return prev;
-              const snaps = [150, window.innerHeight * 0.45, window.innerHeight * 0.8];
-              // 弾いたら距離ではなく進行方向のスナップへ送る。
-              if (drag.velocity > 0.4) return snaps.find((snap) => snap > prev + 1) ?? snaps[snaps.length - 1];
-              if (drag.velocity < -0.4) return [...snaps].reverse().find((snap) => snap < prev - 1) ?? snaps[0];
-              return snaps.reduce((best, snap) => (Math.abs(snap - prev) < Math.abs(best - prev) ? snap : best), snaps[0]);
-            });
-          }}
-          onPointerCancel={() => { sheetDragRef.current = null; setSheetDragging(false); }}
-        >
-          <span />
-        </div>
-        {timeRows.length > 0 && <div className="map-time-bar">{timeRows}</div>}
-        <div className="map-panel-scroll" ref={panelScrollRef}>
-        {amedasOn && amedasSelected && (
-          <div style={{ marginBottom: 14, color: tokens.text }}>
-            <AmedasDetailPanel
-              t={t}
-              locale={settings.locale}
-              settings={settings}
-              colors={{ text: tokens.text, ink: tokens.ink }}
-              station={amedasSelected}
-              entry={amedasDetailEntry}
-              timeMs={amedasShownMs}
-              latestMs={amedasLatestMs}
-              onClose={() => {
-                amedasSelectedRef.current = null;
-                setAmedasSelected(null);
-              }}
-            />
+        {timeRows.length > 0 ? timeRows : (
+          <div className="map-time-empty" style={{ color: tokens.textSecondary }}>
+            {t.map.timeBarEmpty}
           </div>
         )}
-        <div className="map-panel-head">
-          <strong>{t.map.radar}</strong>
-          <button
-            type="button"
-            className="map-toggle"
-            style={{ color: radarOn ? tokens.text : tokens.textSecondary, borderColor: tokens.cardBorder }}
-            onClick={() => setRadarOn((prev) => !prev)}
-          >
-            {radarOn ? t.map.radar : t.map.off}
-          </button>
-        </div>
-        {(radarOn || precipOn) && (
-          <div className="map-rain-legend-head" style={{ marginTop: 8 }}>
-            <span style={{ color: tokens.textSecondary, fontSize: 12 }}>
-              {precipOn
-                ? `${t.map.precipAmount} ${PRECIP_MODES[precipMode].unit}`
-                : `${t.map.rainIntensity} ${RAIN_UNIT}`}
-            </span>
-            <span className="map-rain-schemes">
-              {Object.keys(RAIN_COLOR_SCHEMES).map((schemeId) => (
-                <button
-                  key={schemeId}
-                  type="button"
-                  className="map-toggle"
-                  aria-pressed={rainScheme === schemeId}
-                  style={{
-                    color: rainScheme === schemeId ? tokens.text : tokens.textSecondary,
-                    borderColor: tokens.cardBorder,
-                    background: rainScheme === schemeId ? tokens.cardBackground : "transparent",
-                    fontWeight: rainScheme === schemeId ? 600 : 400,
-                  }}
-                  onClick={() => changeRainScheme(schemeId)}
-                >
-                  {t.map.rainSchemes[schemeId]}
-                </button>
-              ))}
-            </span>
-          </div>
-        )}
-        <div className="map-layers">
-          {[
-            ["risk", t.map.risk, riskOn, setRiskOn],
-            ["typhoon", t.map.typhoon, typhoonOn, setTyphoonOn],
-            ["amedas", t.map.amedas, amedasOn, setAmedasOn],
-            ["himawari", t.map.himawari, himawariOn, setHimawariOn],
-            ["warning", t.map.warningFill, warningOn, setWarningOn],
-            ["precip", t.map.precipForecast, precipOn, setPrecipOn],
-            ["wdist", t.map.wdist, wdistOn, setWdistOn],
-            ["global", t.map.globalRadar, globalOn, setGlobalOn],
-          ].map(([key, label, on, setOn]) => (
-            <button
-              key={key}
-              type="button"
-              className="map-toggle"
-              aria-pressed={on}
-              style={{
-                color: on ? tokens.text : tokens.textSecondary,
-                borderColor: tokens.cardBorder,
-                background: on ? tokens.cardBackground : "transparent",
-                fontWeight: on ? 600 : 400,
-              }}
-              onClick={() => { if (key === "global" && !on) setRadarOn(false); setOn((prev) => !prev); }}
-            >
-              {label}
-            </button>
-          ))}
-          {riskOn && RISK_ELEMENTS.map((element) => (
-            <button
-              key={element}
-              type="button"
-              className="map-toggle"
-              aria-pressed={riskElement === element}
-              style={{
-                color: riskElement === element ? tokens.text : tokens.textSecondary,
-                borderColor: tokens.cardBorder,
-                fontWeight: riskElement === element ? 600 : 400,
-              }}
-              onClick={() => setRiskElement(element)}
-            >
-              {t.map.riskElements[element]}
-            </button>
-          ))}
-          {himawariOn && Object.keys(HIMAWARI_TYPES).map((type) => (
-            <button
-              key={type}
-              type="button"
-              className="map-toggle"
-              aria-pressed={himawariType === type}
-              style={{
-                color: himawariType === type ? tokens.text : tokens.textSecondary,
-                borderColor: tokens.cardBorder,
-                fontWeight: himawariType === type ? 600 : 400,
-              }}
-              onClick={() => setHimawariType(type)}
-            >
-              {t.map.himawariTypes[type]}
-            </button>
-          ))}
-          {amedasOn && AMEDAS_ELEMENTS.map((element) => (
-            <button
-              key={element}
-              type="button"
-              className="map-toggle"
-              aria-pressed={amedasElement === element}
-              style={{
-                color: amedasElement === element ? tokens.text : tokens.textSecondary,
-                borderColor: tokens.cardBorder,
-                fontWeight: amedasElement === element ? 600 : 400,
-              }}
-              onClick={() => setAmedasElement(element)}
-            >
-              {t.map.amedasElements[element]}
-            </button>
-          ))}
-          {precipOn && PRECIP_MODE_IDS.map((modeId) => (
-            <button
-              key={modeId}
-              type="button"
-              className="map-toggle"
-              aria-pressed={precipMode === modeId}
-              style={{
-                color: precipMode === modeId ? tokens.text : tokens.textSecondary,
-                borderColor: tokens.cardBorder,
-                fontWeight: precipMode === modeId ? 600 : 400,
-              }}
-              onClick={() => setPrecipMode(modeId)}
-            >
-              {t.map.precipModes[modeId]}
-            </button>
-          ))}
-          {wdistOn && WDIST_MODE_IDS.map((modeId) => (
-            <button
-              key={modeId}
-              type="button"
-              className="map-toggle"
-              aria-pressed={wdistMode === modeId}
-              style={{
-                color: wdistMode === modeId ? tokens.text : tokens.textSecondary,
-                borderColor: tokens.cardBorder,
-                fontWeight: wdistMode === modeId ? 600 : 400,
-              }}
-              onClick={() => setWdistMode(modeId)}
-            >
-              {t.map.wdistModes[modeId]}
-            </button>
-          ))}
-        </div>
-        {(typhoonOn || warningOn) && (
-          <div className="map-legend" style={{ color: tokens.textSecondary }}>
-            {typhoonOn && (
-              <div style={{ marginTop: 4 }}>
-                <TyphoonPanel
-                  t={t}
-                  locale={settings.locale}
-                  colors={{ text: tokens.text, ink: tokens.ink }}
-                  typhoons={typhoons}
-                  state={typhoonState === "idle" ? "loading" : typhoonState}
-                  selectedId={selectedTyphoonId}
-                  onSelect={selectTyphoon}
-                />
-              </div>
-            )}
-            {warningOn && (
-              <div style={{ marginTop: 4 }}>
-                <WarningPanel
-                  t={t}
-                  locale={settings.locale}
-                  colors={{ text: tokens.text, ink: tokens.ink }}
-                  areas={warningAreasList}
-                  state={warningState === "idle" ? "loading" : warningState}
-                  stale={warningStale}
-                  selectedCode={selectedWarningCode}
-                  onSelect={selectWarningArea}
-                />
-              </div>
-            )}
-          </div>
-        )}
-        <div className="map-attribution" style={{ color: tokens.textTertiary }}>
-          {t.map.attribution}
-        </div>
-        </div>
       </div>
     </section>
   );
