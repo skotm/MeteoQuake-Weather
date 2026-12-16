@@ -966,16 +966,23 @@ button:active:not(:disabled) { transform: scale(0.97); }
 .home-band-readout > * { min-width: 0; }
 .home-dim { color: rgba(255, 255, 255, 0.9); }
 .home-precip { color: #fff; font-size: 12px; }
+/* 週間予報（気象庁・モデル共通の行組み）。
+   日付・アイコン・降水確率・最低・温度バー・最高の列位置と行の高さを
+   両表示で揃え、切替で跳ねないようにする */
 .home-daily { list-style: none; margin: 0; padding: 0; }
 .home-daily li {
   display: grid;
-  grid-template-columns: 46px 48px 40px 36px 1fr 36px;
+  grid-template-columns: 88px 48px 40px 36px 1fr 36px;
   align-items: center;
   gap: 8px;
+  min-height: 45px;
   padding: 6px 0;
   font-size: 15px;
 }
 .home-daily li + li { border-top: 1px solid rgba(255, 255, 255, 0.22); }
+.home-daily-date { display: flex; flex-direction: column; line-height: 1.25; white-space: nowrap; }
+/* 信頼度など、日付の下に小さく添えるだけの注記 */
+.home-daily-sub { font-size: 10.5px; color: rgba(255, 255, 255, 0.82); }
 .home-daily-low { text-align: right; color: rgba(255, 255, 255, 0.97); }
 .home-daily-high { text-align: right; font-weight: 600; }
 .home-temp-track {
@@ -1238,13 +1245,6 @@ button:active:not(:disabled) { transform: scale(0.97); }
   font-size: 12px; font-weight: 700; letter-spacing: 0.08em;
   color: rgba(255, 255, 255, 0.97); margin: 16px 0 6px;
 }
-.home-official-weekly { list-style: none; margin: 0; padding: 0; }
-.home-official-weekly li {
-  display: grid; grid-template-columns: minmax(86px, 1fr) 30px 42px minmax(64px, auto) 64px;
-  align-items: center; gap: 8px; padding: 4px 0; font-size: 14px;
-}
-.home-official-weekly li + li { border-top: 1px solid rgba(255, 255, 255, 0.22); }
-.home-official-reliability { font-size: 12px; color: rgba(255, 255, 255, 0.97); }
 /* 週間予報の見出し行。気象庁/モデルの切替は装飾なしの文字で、
    選択中だけ太字＋下線にする（ピル・面は使わない） */
 .home-weekly-head {
@@ -1267,7 +1267,6 @@ button:active:not(:disabled) { transform: scale(0.97); }
   outline: 2px solid rgba(255, 255, 255, 0.85); outline-offset: 2px;
 }
 .home-weekly-note { margin: 0; font-size: 13px; color: rgba(255, 255, 255, 0.97); }
-.home-official-weekly-temp { text-align: right; font-weight: 600; white-space: nowrap; }
 .home-official-series { display: flex; overflow-x: auto; padding-bottom: 6px; }
 .home-official-slot {
   display: flex; flex-direction: column; align-items: center; gap: 3px;
@@ -1416,12 +1415,6 @@ button:active:not(:disabled) { transform: scale(0.97); }
     padding-left: calc(16px + env(safe-area-inset-left, 0px));
     padding-right: calc(16px + env(safe-area-inset-right, 0px));
   }
-  /* 公式予報の週間: 日付と信頼度を1行に収める */
-  .home-official-weekly li {
-    grid-template-columns: minmax(118px, 1fr) 26px 38px auto 58px;
-    gap: 6px;
-  }
-  .home-official-weekly-date, .home-official-reliability { white-space: nowrap; }
   .home-hero { padding: 2px 0 0; }
   .home-hero-temp { font-size: 52px; }
   .home-hero-sub { font-size: 14px; }

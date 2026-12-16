@@ -500,12 +500,47 @@ function WeeklySection({ t, locale, settings, japan, official, officialFailed, w
     }
   };
   const effective = japan ? source : "model";
-  const tempText = (day) =>
-    `${fmt(convertTemp(day.tempMax, settings.tempUnit), "°")} / ${fmt(convertTemp(day.tempMin, settings.tempUnit), "°")}`;
   const daily = weather?.daily ?? [];
-  const weekMin = daily.length ? Math.min(...daily.map((day) => day.tempMin ?? Infinity)) : 0;
-  const weekMax = daily.length ? Math.max(...daily.map((day) => day.tempMax ?? -Infinity)) : 1;
+  const jmaDays = official && official !== false ? official.weeklyDays : [];
+  // 温度バーのスケールは気象庁・モデル共通。モデル側の週間全体を基準にし
+  // （モデル未取得時のみ気象庁側で代用）、切替でバーの位置が跳ねないようにする
+  const scaleDays = daily.length ? daily : jmaDays;
+  const weekMin = scaleDays.length ? Math.min(...scaleDays.map((day) => day.tempMin ?? Infinity)) : 0;
+  const weekMax = scaleDays.length ? Math.max(...scaleDays.map((day) => day.tempMax ?? -Infinity)) : 1;
   const weekSpan = Math.max(1, weekMax - weekMin);
+  const clampPct = (value) => Math.min(100, Math.max(0, value));
+  // 日付表記も両表示で共通（M/D(曜)）。今日・明日等の相対表記は付けない
+  const weeklyDateLabel = (date) => {
+    const weekday = (locale === "ja" ? WEEKDAY_JA : WEEKDAY_EN)[new Date(`${date}T12:00:00Z`).getUTCDay()];
+    return `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}(${weekday})`;
+  };
+  // 気象庁・モデル共通の1行。列構成は 日付・アイコン・降水確率・最低・バー・最高。
+  // 信頼度は日付の下に小さく添えるだけ（バッジ・ピルは使わない）。
+  // 行の高さはCSS側で固定し、信頼度の有無で跳ねないようにする
+  const weeklyRow = ({ key, date, sub, iconCode, iconAlt, pop, tempMin, tempMax }) => {
+    // 気温が欠けている日（気象庁週間の初日など）はバーを描かない
+    const hasTemps = Number.isFinite(tempMin) && Number.isFinite(tempMax);
+    const barLeft = hasTemps ? clampPct(((tempMin - weekMin) / weekSpan) * 100) : 0;
+    const barRight = hasTemps ? clampPct(((tempMax - weekMin) / weekSpan) * 100) : 0;
+    return (
+      <li key={key}>
+        <span className="home-daily-date">
+          <span>{weeklyDateLabel(date)}</span>
+          {sub ? <span className="home-daily-sub">{sub}</span> : null}
+        </span>
+        <WeatherIcon code={iconCode} size={26} alt={iconAlt} />
+        <span className="home-precip">{fmt(pop, "%")}</span>
+        <span className="home-daily-low">{fmt(convertTemp(tempMin, settings.tempUnit), "°")}</span>
+        <span className="home-temp-track">
+          <span
+            className="home-temp-bar"
+            style={{ left: `${barLeft}%`, width: hasTemps ? `${Math.max(4, barRight - barLeft)}%` : "0%" }}
+          />
+        </span>
+        <span className="home-daily-high">{fmt(convertTemp(tempMax, settings.tempUnit), "°")}</span>
+      </li>
+    );
+  };
   return (
     <HomeSection>
       <div className="home-weekly-head">
@@ -530,21 +565,20 @@ function WeeklySection({ t, locale, settings, japan, official, officialFailed, w
         )}
       </div>
       {effective === "jma" ? (
-        official && official !== false && official.weeklyDays.length > 0 ? (
-          <ul className="home-official-weekly">
-            {official.weeklyDays.map((day) => (
-              <li key={day.dateTime}>
-                <span className="home-official-weekly-date">
-                  {forecastDayLabel(t, locale, day.date, official.reportDatetime)}
-                </span>
-                <WeatherIcon code={jmaWeatherIconCode(day.weatherCode)} size={24} alt="" />
-                <span className="home-precip">{fmt(day.pop, "%")}</span>
-                <span className="home-official-reliability">
-                  {day.reliability ? `${t.official.reliability} ${day.reliability}` : ""}
-                </span>
-                <span className="home-official-weekly-temp">{tempText(day)}</span>
-              </li>
-            ))}
+        jmaDays.length > 0 ? (
+          <ul className="home-daily">
+            {jmaDays.map((day) =>
+              weeklyRow({
+                key: day.dateTime,
+                date: day.date,
+                sub: day.reliability ? `${t.official.reliability} ${day.reliability}` : null,
+                iconCode: jmaWeatherIconCode(day.weatherCode),
+                iconAlt: "",
+                pop: day.pop,
+                tempMin: day.tempMin,
+                tempMax: day.tempMax,
+              }),
+            )}
           </ul>
         ) : (
           <p className="home-weekly-note">
@@ -557,24 +591,18 @@ function WeeklySection({ t, locale, settings, japan, official, officialFailed, w
         )
       ) : daily.length > 0 ? (
         <ul className="home-daily">
-          {daily.map((day) => (
-            <li key={day.date}>
-              <span className="home-daily-date">{day.date.slice(5).replace("-", "/")}</span>
-              <WeatherIcon code={day.weatherCode} size={26} alt={weatherCodeLabel(day.weatherCode, locale)} />
-              <span className="home-precip">{fmt(day.precipitationProbability, "%")}</span>
-              <span className="home-daily-low">{fmt(convertTemp(day.tempMin, settings.tempUnit), "°")}</span>
-              <span className="home-temp-track">
-                <span
-                  className="home-temp-bar"
-                  style={{
-                    left: `${(((day.tempMin ?? weekMin) - weekMin) / weekSpan) * 100}%`,
-                    width: `${Math.max(4, (((day.tempMax ?? weekMax) - (day.tempMin ?? weekMin)) / weekSpan) * 100)}%`,
-                  }}
-                />
-              </span>
-              <span className="home-daily-high">{fmt(convertTemp(day.tempMax, settings.tempUnit), "°")}</span>
-            </li>
-          ))}
+          {daily.map((day) =>
+            weeklyRow({
+              key: day.date,
+              date: day.date,
+              sub: null,
+              iconCode: day.weatherCode,
+              iconAlt: weatherCodeLabel(day.weatherCode, locale),
+              pop: day.precipitationProbability,
+              tempMin: day.tempMin,
+              tempMax: day.tempMax,
+            }),
+          )}
         </ul>
       ) : (
         <p className="home-weekly-note">{weatherFailed ? t.weather.unconfirmed : t.weather.loading}</p>
