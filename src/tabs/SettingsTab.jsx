@@ -157,6 +157,18 @@ export default function SettingsTab({ t, settings }) {
               />
             </div>
             <div className="setting-row">
+              <span>{t.settings.skyAnimation}</span>
+              <Segmented
+                tokens={tokens}
+                value={settings.skyAnimation ? "on" : "off"}
+                onChange={(value) => settings.setSkyAnimation(value === "on")}
+                options={[
+                  { value: "on", label: t.settings.on },
+                  { value: "off", label: t.settings.off },
+                ]}
+              />
+            </div>
+            <div className="setting-row">
               <span>{t.settings.panelOpacity}</span>
               <input
                 type="range"

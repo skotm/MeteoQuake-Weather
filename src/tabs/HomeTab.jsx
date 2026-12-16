@@ -18,7 +18,8 @@ import { weatherCodeLabel } from "../data/weatherCodes.js";
 import { startVisiblePolling } from "../data/visiblePolling.js";
 import { convertTemp, convertWind, windUnitLabel } from "../data/units.js";
 import { clothingAdvice, dryingIndex, dryingLabel, moonPhase, rainCountdown } from "../data/indices.js";
-import { bandSkyColor, skyGradient, sunPhase } from "../data/sky.js";
+import { bandSkyColor, skyGradient, skyScene, sunPhase } from "../data/sky.js";
+import { SkyCanvas } from "../ui/skyCanvas.jsx";
 import { fetchTide, jstDateStr, jstDayLabel, jstTimeLabel } from "../data/tide.js";
 
 function fmt(value, unit = "", digits = 0) {
@@ -893,7 +894,8 @@ function useLocationRegistration(t, settings, locationActions, onDone) {
 }
 
 // 空グラデーションのクロスフェード（新しい層をopacityで重ねる）。
-function SkyBackground({ sky }) {
+// その上に天気アニメーションのcanvasを1枚重ねる（設定でオフ可）。
+function SkyBackground({ sky, scene, animationEnabled }) {
   const [layers, setLayers] = useState([{ id: 0, sky, animate: false }]);
   const idRef = useRef(0);
   useEffect(() => {
@@ -914,6 +916,9 @@ function SkyBackground({ sky }) {
           style={{ background: layer.sky }}
         />
       ))}
+      {animationEnabled && (
+        <SkyCanvas key={`${scene.kind}:${scene.night}:${scene.clouds}`} scene={scene} />
+      )}
     </div>
   );
 }
@@ -1222,7 +1227,9 @@ export default function HomeTab({ t, settings, locationActions }) {
   const weekMax = weather ? Math.max(...weather.daily.map((day) => day.tempMax ?? -Infinity)) : 1;
   const weekSpan = Math.max(1, weekMax - weekMin);
 
-  const sky = skyGradient(current?.weatherCode, current?.isDay, sunPhase(current?.time, weather?.daily));
+  const phase = sunPhase(current?.time, weather?.daily);
+  const sky = skyGradient(current?.weatherCode, current?.isDay, phase);
+  const scene = skyScene(current?.weatherCode, current?.isDay, phase);
   // PWA standaloneで画面最下部（ホームインジケータ領域）に白帯が出ないよう、
   // 文書背景を空グラデーションの最下色に合わせる。離脱時はテーマ素地に戻る。
   useEffect(() => {
@@ -1233,7 +1240,7 @@ export default function HomeTab({ t, settings, locationActions }) {
 
   return (
     <section className="home-page" ref={pageRef}>
-      <SkyBackground sky={sky} />
+      <SkyBackground sky={sky} scene={scene} animationEnabled={settings.skyAnimation !== false} />
       {/* 地点名と警報帯はスクロールしても上部に固定する。
           背景は空グラデーションそのもの（CSS側で画面高に合わせて敷く） */}
       <div className="home-sticky-head" ref={headRef} style={{ "--home-sky": sky }}>

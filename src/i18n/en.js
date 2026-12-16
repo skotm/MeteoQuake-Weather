@@ -275,6 +275,7 @@ export default {
     language: "Language",
     accent: "Accent colour",
     glassBlur: "Glass blur",
+    skyAnimation: "Sky animation",
     panelOpacity: "Panel opacity",
     categoryDisplay: "Display",
     categoryMap: "Map",

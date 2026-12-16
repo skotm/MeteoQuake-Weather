@@ -250,6 +250,7 @@ export default function App() {
 
   const [accent, setAccentState] = useState(() => settings.accent.load());
   const [panelOpacity, setPanelOpacityState] = useState(() => settings.panelOpacity.load());
+  const [skyAnimation, setSkyAnimationState] = useState(() => settings.skyAnimation.load());
   const [seaColor, setSeaColorState] = useState(() => settings.seaColor.load());
   const [landColor, setLandColorState] = useState(() => settings.landColor.load());
   const [boundaryColor, setBoundaryColorState] = useState(() => settings.boundaryColor.load());
@@ -386,6 +387,11 @@ export default function App() {
     setTabOrder: (next) => {
       setTabOrderState(next);
       settings.tabOrder.save(next);
+    },
+    skyAnimation,
+    setSkyAnimation: (next) => {
+      setSkyAnimationState(next);
+      settings.skyAnimation.save(next);
     },
     panelOpacity,
     setPanelOpacity: (next) => {

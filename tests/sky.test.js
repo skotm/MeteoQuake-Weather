@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bandSkyColor, skyGradient, sunPhase } from "../src/data/sky.js";
+import { bandSkyColor, skyGradient, skyScene, sunPhase } from "../src/data/sky.js";
 
 const daily = [{ sunrise: "2026-12-15T06:45", sunset: "2026-12-15T16:30" }];
 
@@ -37,4 +37,26 @@ test("一日の帯の空の色は時刻と天気で変わる", () => {
   assert.notEqual(bandSkyColor(0, true, "sunset"), bandSkyColor(0, true));
   // 雨・曇りでは朝焼け・夕焼けを適用しない
   assert.equal(bandSkyColor(61, true, "sunset"), bandSkyColor(61, true));
+});
+
+test("背景アニメーションの場面は天気・昼夜・朝夕で出し分ける", () => {
+  assert.equal(skyScene(0, true).kind, "sun");
+  assert.equal(skyScene(2, true).clouds, true);
+  assert.equal(skyScene(0, false).kind, "moon");
+  assert.equal(skyScene(0, false).stars, true);
+  assert.equal(skyScene(2, false).clouds, true);
+  assert.equal(skyScene(3, true).kind, "clouds");
+  assert.equal(skyScene(3, false).night, true);
+  assert.equal(skyScene(61, true).kind, "rain");
+  assert.equal(skyScene(61, false).kind, "rain");
+  assert.ok(skyScene(65, true).intensity > skyScene(51, true).intensity);
+  assert.equal(skyScene(71, true).kind, "snow");
+  assert.equal(skyScene(95, true).kind, "thunder");
+  assert.equal(skyScene(45, true).kind, "fog");
+  assert.equal(skyScene(0, false, "sunrise").kind, "dawn");
+  assert.equal(skyScene(2, true, "sunset").kind, "dusk");
+  // 降水・曇りでは朝夕を適用しない
+  assert.equal(skyScene(61, true, "sunset").kind, "rain");
+  assert.equal(skyScene(3, true, "sunset").kind, "clouds");
+  assert.equal(skyScene(null, true).kind, "none");
 });

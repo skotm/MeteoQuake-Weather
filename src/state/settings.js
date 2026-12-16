@@ -67,6 +67,10 @@ export const settings = {
     load: () => read("mqw.rainColorScheme", "standard", (v) => v === "standard" || v === "vivid"),
     save: (v) => write("mqw.rainColorScheme", v),
   },
+  skyAnimation: {
+    load: () => read("mqw.skyAnimation", true, (v) => typeof v === "boolean"),
+    save: (v) => write("mqw.skyAnimation", v),
+  },
   panelOpacity: {
     load: () => read("mqw.panelOpacity", 0.82, (v) => typeof v === "number" && v >= 0.4 && v <= 1),
     save: (v) => write("mqw.panelOpacity", v),

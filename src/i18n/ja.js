@@ -269,6 +269,7 @@ export default {
     language: "言語",
     accent: "アクセント色",
     glassBlur: "ガラスのぼかし",
+    skyAnimation: "空のアニメーション",
     panelOpacity: "パネルの濃さ",
     categoryDisplay: "表示",
     categoryMap: "地図",

@@ -43,6 +43,34 @@ export function bandSkyColor(code, isDay, phase = null) {
   return "#3d4f5c";
 }
 
+// 背景アニメーションの場面。降水・霧・雷を昼夜より優先し、
+// 晴れ・一部曇りだけ太陽／月／朝夕を出し分ける。
+// intensity は降水の強さ 0〜1（粒子数の目安）。
+export function skyScene(code, isDay, phase = null) {
+  const night = isDay === 0 || isDay === false;
+  if (code == null) return { kind: "none", night, clouds: false, stars: false, intensity: 0 };
+  if (phase && code <= 2) {
+    return { kind: phase === "sunrise" ? "dawn" : "dusk", night, clouds: code === 2, stars: false, intensity: 0 };
+  }
+  if (code >= 95) return { kind: "thunder", night, clouds: true, stars: false, intensity: 0.85 };
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) {
+    const intensity = code === 75 || code === 86 ? 1 : code === 73 ? 0.65 : 0.4;
+    return { kind: "snow", night, clouds: true, stars: false, intensity };
+  }
+  if (code === 45 || code === 48) return { kind: "fog", night, clouds: false, stars: false, intensity: 0.6 };
+  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) {
+    const intensity =
+      code === 65 || code === 67 || code === 82 ? 1
+      : code === 63 || code === 81 ? 0.7
+      : code >= 51 && code <= 57 ? 0.35
+      : 0.5;
+    return { kind: "rain", night, clouds: true, stars: false, intensity };
+  }
+  if (code === 3) return { kind: "clouds", night, clouds: true, stars: false, intensity: 0 };
+  if (night) return { kind: "moon", night, clouds: code === 2, stars: true, intensity: 0 };
+  return { kind: "sun", night, clouds: code === 2, stars: false, intensity: 0 };
+}
+
 export function skyGradient(code, isDay, phase = null) {
   // 朝焼け・夕焼けは夜判定より優先する（日の出前・日の入り後は isDay=0 のため）。
   // 雨・雪・雷・曇りでは従来の空を優先し、晴れ・一部曇り（code 0〜2）だけ適用。
