@@ -1661,7 +1661,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
   // 警報・注意報（キキクル表示中はその場所の危険度も）を出す。
   const tapContextRef = useRef({});
   tapContextRef.current = {
-    amedasOn, warningAreasList, warningState, riskOn, riskElement, municipalities,
+    amedasOn, warningOn, warningAreasList, warningState, riskOn, riskElement, municipalities,
   };
   useEffect(() => {
     const map = mapRef.current;
@@ -1720,6 +1720,8 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
           return;
         }
       }
+      // 市区町村の警報・注意報は警報区域レイヤーがオンのときだけ出す
+      if (!ctx.warningOn) return;
       // 市区町村ポリゴンはタップされて初めて読む（通常時の通信を増やさない）
       const queryCity = () => (map.getLayer("city-hit")
         ? map.queryRenderedFeatures(event.point, { layers: ["city-hit"] })[0]
@@ -1820,6 +1822,9 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
       warningLoadedRef.current = false;
       setWarningState("idle");
       setSelectedWarningCode(null);
+      // 表示中の市区町村情報も閉じ、進行中のタップ処理で開き直さない
+      tapTokenRef.current += 1;
+      setTapInfo(null);
       return undefined;
     }
     if (!active) return undefined;
@@ -2304,7 +2309,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
   }
 
   // フローティングパネルは詳細専用。詳細があるときだけ出す。
-  const hasDetail = Boolean(tapInfo || (amedasOn && amedasSelected) || typhoonOn || warningOn);
+  const hasDetail = Boolean((warningOn && tapInfo) || (amedasOn && amedasSelected) || typhoonOn || warningOn);
   const hasTimeBar = timeRows.length > 0;
   // タブバーの連結形状は、時刻バーか詳細パネルが実際に表示されている
   // ときだけ。どちらも無い（レイヤー未選択など）時は通常のピルに戻す。
@@ -2461,7 +2466,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
             <span />
           </div>
           <div className="map-panel-scroll" ref={panelScrollRef}>
-            {tapInfo && (
+            {warningOn && tapInfo && (
               <div className="map-tap-card" role="status">
                 <button
                   type="button"
