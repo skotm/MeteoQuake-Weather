@@ -88,7 +88,7 @@ class TabErrorBoundary extends Component {
   }
 }
 
-function TabBar({ t, tab, setTab, tokens, tabs }) {
+function TabBar({ t, tab, setTab, tokens, tabs, attached = false }) {
   const surface = useGlassSurface({ blur: 16 });
   const barRef = useRef(null);
   const dragRef = useRef(null);
@@ -142,7 +142,7 @@ function TabBar({ t, tab, setTab, tokens, tabs }) {
 
   return (
     <nav
-      className="tab-bar-nav"
+      className={attached ? "tab-bar-nav is-attached" : "tab-bar-nav"}
       ref={barRef}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -161,6 +161,11 @@ function TabBar({ t, tab, setTab, tokens, tabs }) {
         backdropFilter: surface.backdropFilter,
         WebkitBackdropFilter: surface.backdropFilter,
         boxShadow: `inset 0 0 0 0.75px ${tokens.rimLight}, inset 0 1px 0 ${tokens.rimHighlight}`,
+        // 地図シートと連結する時の継ぎ目処理（styles.css）で使う縁の色。
+        "--mqw-rim": tokens.rimLight,
+        "--mqw-rim-hi": tokens.rimHighlight,
+        "--mqw-ink": tokens.ink,
+        transition: "border-radius 300ms var(--ease-drawer)",
         touchAction: "none",
         userSelect: "none",
         WebkitUserSelect: "none",
@@ -197,6 +202,7 @@ function TabBar({ t, tab, setTab, tokens, tabs }) {
                 borderRadius: 16,
                 padding: "9px 4px",
                 fontSize: 13,
+                lineHeight: "16px",
                 fontWeight: 600,
                 whiteSpace: "nowrap",
                 minWidth: 0,
@@ -502,7 +508,7 @@ export default function App() {
               </button>
             </div>
           )}
-          <TabBar t={t} tab={tab} setTab={setTab} tokens={tokens} tabs={orderedTabs} />
+          <TabBar t={t} tab={tab} setTab={setTab} tokens={tokens} tabs={orderedTabs} attached={tab === "map"} />
         </div>
       </GlassOpaqueContext.Provider>
     </ThemeContext.Provider>

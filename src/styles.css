@@ -386,6 +386,34 @@ button:active:not(:disabled) { transform: scale(0.97); }
   padding: 12px 16px 10px;
   z-index: 5;
 }
+/* 地図シートとタブバーの連結（縦画面・狭い横画面）。
+   別々のガラス面だが、幅・素材（同じガラス面の背景とぼかし）を揃え、
+   シートの下端をタブバーの上端に1px重ね、接する側の角丸と縁の光を
+   消すことで、単一のガラスが下から伸びた一体のパネルに見せる。
+   タブバーは高さ46px（ボタン34px＋上下パディング6px）・下端12px固定。
+   横画面（右パネル＋中央タブバー）と広い画面では連結せず従来どおり。 */
+@media (max-width: 699px), (orientation: portrait) and (max-width: 1023px) {
+  .map-panel {
+    bottom: calc(57px + env(safe-area-inset-bottom));
+    border-radius: 26px 26px 0 0;
+    padding-bottom: 14px;
+    /* 下辺の縁の光を消し、左右と上だけ残す */
+    box-shadow:
+      inset 0.75px 0 0 var(--mqw-rim),
+      inset -0.75px 0 0 var(--mqw-rim),
+      inset 0 0.75px 0 var(--mqw-rim),
+      inset 0 1px 0 var(--mqw-rim-hi) !important;
+  }
+  .tab-bar-nav.is-attached {
+    border-radius: 0 0 23px 23px !important;
+    /* 上辺は縁の光の代わりに、パネルとナビ行の境界のヘアラインだけ */
+    box-shadow:
+      inset 0.75px 0 0 var(--mqw-rim),
+      inset -0.75px 0 0 var(--mqw-rim),
+      inset 0 -0.75px 0 var(--mqw-rim),
+      inset 0 0.5px 0 rgba(var(--mqw-ink), 0.14) !important;
+  }
+}
 .map-panel-head {
   display: flex;
   align-items: center;
@@ -1162,6 +1190,7 @@ button:active:not(:disabled) { transform: scale(0.97); }
 @media (prefers-reduced-motion: reduce) {
   button:active:not(:disabled) { transform: none; }
   .tab-pill { transition: none !important; }
+  .tab-bar-nav { transition: none !important; }
   .map-panel { transition: none !important; }
   .warning-chevron { transition: none !important; }
   .home-sheet { transform: none; opacity: 0; transition: opacity 150ms ease; }

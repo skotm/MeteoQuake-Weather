@@ -2174,6 +2174,10 @@ export default function MapTab({ t, settings, locationActions, visible = true })
           backdropFilter: surface.backdropFilter,
           WebkitBackdropFilter: surface.backdropFilter,
           boxShadow: `inset 0 0 0 0.75px ${tokens.rimLight}, inset 0 1px 0 ${tokens.rimHighlight}`,
+          // タブバーと連結する時の継ぎ目処理（styles.css）で使う縁の色。
+          "--mqw-rim": tokens.rimLight,
+          "--mqw-rim-hi": tokens.rimHighlight,
+          "--mqw-ink": tokens.ink,
         }}
       >
         <div
