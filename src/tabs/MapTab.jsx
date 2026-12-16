@@ -41,6 +41,12 @@ import {
   windArrowFeatures,
 } from "../data/mapPlus.js";
 import { convertTemp, tempUnitLabel, windUnitLabel } from "../data/units.js";
+import {
+  ECMWF_GENESIS_MODEL_IDS, ECMWF_KIND_IDS, ECMWF_VAR_IDS,
+  ecmwfLegendUrl, ecmwfRasterOpacity, ecmwfStyleFor, ecmwfTileUrl,
+  ecmwfUsesLegendImage, fetchEcmwfCapabilities, nearestEcmwfTimeIndex,
+  resolveEcmwfLayer,
+} from "../data/ecmwfWms.js";
 import { MODELS } from "../data/models.js";
 import { weatherCodeLabel } from "../data/weatherCodes.js";
 import { WeatherIcon } from "../ui/weatherIcon.jsx";
@@ -283,6 +289,11 @@ const HIMAWARI_TYPES = {
   vapor: { band: "B08", kind: "TBB" },
   cloudtop: { band: "SND", kind: "ETC" },
 };
+
+// ECMWF公式図とモデル場で同じ場を二重に描く組み合わせ。片方を選んだら
+// もう片方を自動でオフにする（台風発生確率×気象庁台風は補完関係なので
+// 重ね表示を許す）。
+const ECMWF_MODEL_DUPLICATES = { msl: "isobar", z500: "height500", t850: "temp850" };
 
 // 選択中の時刻（レーダー等のスライダー）に最も近いコマを選ぶ。
 // 未来コマを現在として見せないため、実時刻は呼び出し側で明示する。
@@ -861,6 +872,21 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
   const [particleMode, setParticleMode] = useState(restored.elements.particleMode);
   const [particleDensity, setParticleDensity] = useState(restored.elements.particleDensity);
   const [modelInterp, setModelInterp] = useState(restored.elements.modelInterp);
+  const [ecmwfOn, setEcmwfOn] = useState(restored.layers.ecmwf);
+  const [ecmwfVar, setEcmwfVar] = useState(restored.elements.ecmwfVar);
+  const [ecmwfKind, setEcmwfKind] = useState(restored.elements.ecmwfKind);
+  const [ecmwfGenesisModel, setEcmwfGenesisModel] = useState(restored.elements.ecmwfGenesisModel);
+  const [ecmwfCaps, setEcmwfCaps] = useState(null); // { fetchedAt, layers, stale }
+  const [ecmwfState, setEcmwfState] = useState("idle"); // idle|loading|ok|failed
+  const [ecmwfIndex, setEcmwfIndex] = useState(0);
+  const [ecmwfPlaying, setEcmwfPlaying] = useState(false);
+  const ecmwfLayerName = resolveEcmwfLayer(ecmwfVar, ecmwfKind, ecmwfGenesisModel);
+  const ecmwfTimes = ecmwfCaps?.layers[ecmwfLayerName]?.times ?? [];
+  const ecmwfTimeIso = ecmwfTimes[ecmwfIndex] ?? null;
+  const ecmwfStyle = ecmwfStyleFor(ecmwfVar, ecmwfKind, mode);
+  const ecmwfLayerMissing = Boolean(ecmwfCaps && !ecmwfCaps.layers[ecmwfLayerName]);
+  // 変数切替で選択中の実時刻を保つための控え（レイヤー名つき）。
+  const ecmwfTimeRef = useRef(null);
   const [tapWeather, setTapWeather] = useState(null); // 任意地点の天気
   const [shareOpen, setShareOpen] = useState(false);
   const [shareExcludeMarker, setShareExcludeMarker] = useState(true);
@@ -947,11 +973,12 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
         radar: radarOn, risk: riskOn, typhoon: typhoonOn, amedas: amedasOn,
         himawari: himawariOn, warning: warningOn, precip: precipOn,
         wdist: wdistOn, global: globalOn,
-        lightning: lightningOn, snow: snowOn, model: modelOn,
+        lightning: lightningOn, snow: snowOn, model: modelOn, ecmwf: ecmwfOn,
       },
       elements: {
         riskElement, himawariType, amedasElement, precipMode, wdistMode,
         snowMode, modelVar, modelId, particleMode, particleDensity, modelInterp,
+        ecmwfVar, ecmwfKind, ecmwfGenesisModel,
       },
       playSpeed,
       sheetHeight: sheetHeightRef.current,
@@ -968,9 +995,10 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
   useEffect(() => {
     persistRef.current();
   }, [radarOn, riskOn, typhoonOn, amedasOn, himawariOn, warningOn, precipOn,
-    wdistOn, globalOn, lightningOn, snowOn, modelOn, riskElement, himawariType,
+    wdistOn, globalOn, lightningOn, snowOn, modelOn, ecmwfOn, riskElement, himawariType,
     amedasElement, precipMode, wdistMode, snowMode, modelVar, modelId,
-    particleMode, particleDensity, modelInterp, playSpeed]);
+    particleMode, particleDensity, modelInterp, ecmwfVar, ecmwfKind,
+    ecmwfGenesisModel, playSpeed]);
 
   // 観測点をタップしたら詳細パネル先頭で見せる。畳んだパネルのままだと
   // 主要数値が見えないため、縦画面では50%まで開いて先頭へスクロールする。
@@ -1014,6 +1042,18 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     active: visible && modelOn, length: modelData?.times.length ?? 0,
     setIndex: setModelIndex, speed: playSpeed,
   });
+  // ECMWF公式図はタイル生成に数秒かかるため、再生間隔を他より長く取る。
+  useEffect(() => {
+    if (!ecmwfPlaying) return undefined;
+    if (!visible || !ecmwfOn || ecmwfTimes.length < 2) {
+      setEcmwfPlaying(false);
+      return undefined;
+    }
+    const id = setInterval(() => {
+      setEcmwfIndex((prev) => advanceFrameIndex(prev, ecmwfTimes.length));
+    }, Math.round(3000 / playSpeed));
+    return () => clearInterval(id);
+  }, [ecmwfPlaying, visible, ecmwfOn, ecmwfTimes.length, playSpeed]);
   useEffect(() => {
     if (!visible) {
       setRadarPlaying(false);
@@ -1021,6 +1061,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
       setWdistPlaying(false);
       setModelPlaying(false);
       setSnowPlaying(false);
+      setEcmwfPlaying(false);
     }
   }, [visible]);
   useEffect(() => {
@@ -1043,7 +1084,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
       return;
     }
     setPrecipPlaying(false);
-    setWdistPlaying(false);
+    setWdistPlaying(false); setEcmwfPlaying(false);
     if (frameIndex != null && frameIndex >= frames.length - 1) setFrameIndex(0);
     setRadarPlaying(true);
   };
@@ -1053,13 +1094,13 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
       return;
     }
     setRadarPlaying(false);
-    setWdistPlaying(false);
+    setWdistPlaying(false); setEcmwfPlaying(false);
     if (precip.index >= precip.frames.length - 1) precip.setIndex(0);
     setPrecipPlaying(true);
   };
   const toggleWdistPlay = () => {
     if (wdistPlaying) {
-      setWdistPlaying(false);
+      setWdistPlaying(false); setEcmwfPlaying(false);
       return;
     }
     setRadarPlaying(false);
@@ -1070,14 +1111,14 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
   const cyclePlaySpeed = () => setPlaySpeed((prev) => nextPlaySpeed(prev));
   const toggleLightningPlay = () => {
     if (lightningPlaying) { setLightningPlaying(false); return; }
-    setRadarPlaying(false); setPrecipPlaying(false); setWdistPlaying(false);
+    setRadarPlaying(false); setPrecipPlaying(false); setWdistPlaying(false); setEcmwfPlaying(false);
     setModelPlaying(false); setSnowPlaying(false);
     if (lightningIndex >= lightningFrames.length - 1) setLightningIndex(0);
     setLightningPlaying(true);
   };
   const toggleSnowPlay = () => {
     if (snowPlaying) { setSnowPlaying(false); return; }
-    setRadarPlaying(false); setPrecipPlaying(false); setWdistPlaying(false); setModelPlaying(false);
+    setRadarPlaying(false); setPrecipPlaying(false); setWdistPlaying(false); setEcmwfPlaying(false); setModelPlaying(false);
     if (snow.index >= snow.frames.length - 1) snow.setIndex(0);
     setSnowPlaying(true);
   };
@@ -1088,9 +1129,23 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     }
     setRadarPlaying(false);
     setPrecipPlaying(false);
-    setWdistPlaying(false);
+    setWdistPlaying(false); setEcmwfPlaying(false);
     if (modelData && modelIndex >= modelData.times.length - 1) setModelIndex(0);
     setModelPlaying(true);
+  };
+  const toggleEcmwfPlay = () => {
+    if (ecmwfPlaying) {
+      setEcmwfPlaying(false);
+      return;
+    }
+    setRadarPlaying(false);
+    setPrecipPlaying(false);
+    setWdistPlaying(false);
+    setModelPlaying(false);
+    setSnowPlaying(false);
+    setLightningPlaying(false);
+    if (ecmwfTimes.length > 0 && ecmwfIndex >= ecmwfTimes.length - 1) setEcmwfIndex(0);
+    setEcmwfPlaying(true);
   };
   const changeRainScheme = (schemeId) => {
     setRainScheme(schemeId);
@@ -1384,7 +1439,9 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     const map = mapRef.current;
     if (!map) return;
     const apply = () => {
-      if (!map.getLayer("sea")) return;
+      // スタイル構築前は throw して applyToMap の再試行に回す
+      // （黙って戻るとダーク開始時に明るい白地図のままになる）。
+      if (!map.getLayer("sea")) throw new Error("style not ready");
       const colors = resolveMapColors(mode, settings ?? {});
       map.setPaintProperty("sea", "background-color", colors.sea);
       map.setPaintProperty("world-fill", "fill-color", colors.land);
@@ -2428,6 +2485,94 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     };
   }, [modelOn, particleMode, particleDensity, active, modelData, modelIndex, mode, mapAttempt]);
 
+  // ECMWF公式図の時刻一覧。初めてオンにしたときだけ GetCapabilities を
+  // 取得し（1時間キャッシュ）、30分ごとに鮮度を確認する。更新失敗時は
+  // 古い一覧を stale として残し、初回失敗だけ「未確認」にする。
+  useEffect(() => {
+    if (!ecmwfOn) {
+      setEcmwfState("idle");
+      setEcmwfPlaying(false);
+      return undefined;
+    }
+    if (!active) return undefined;
+    let alive = true;
+    const load = (force) => {
+      setEcmwfState((prev) => (prev === "ok" ? prev : "loading"));
+      fetchEcmwfCapabilities({ force })
+        .then((caps) => {
+          if (!alive) return;
+          setEcmwfCaps(caps);
+          setEcmwfState("ok");
+        })
+        .catch(() => { if (alive) setEcmwfState("failed"); });
+    };
+    load((retryNonce.ecmwf ?? 0) > 0);
+    const timer = setInterval(() => load(false), 30 * 60 * 1000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [ecmwfOn, active, retryNonce.ecmwf ?? 0]);
+
+  // 変数・種別切替や時刻一覧の更新では、選択中の実時刻に最も近いコマへ
+  // 寄せる（初回は現在に最も近いコマ）。6時間刻みのため実時刻は
+  // 時刻バーと凡例に明示する。
+  useEffect(() => {
+    if (ecmwfTimes.length === 0) return;
+    const kept = ecmwfTimeRef.current?.iso;
+    const targetMs = kept ? Date.parse(kept) : Date.now();
+    setEcmwfIndex(nearestEcmwfTimeIndex(ecmwfTimes, targetMs));
+    // ecmwfTimes は caps とレイヤー名から決まるため、その2つで十分
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ecmwfCaps, ecmwfLayerName]);
+  useEffect(() => {
+    if (!ecmwfTimeIso) return;
+    if (!ecmwfTimeRef.current || ecmwfTimeRef.current.layerName === ecmwfLayerName) {
+      ecmwfTimeRef.current = { layerName: ecmwfLayerName, iso: ecmwfTimeIso };
+    }
+  }, [ecmwfTimeIso, ecmwfLayerName]);
+
+  // ECMWF公式図の描画。表示中だけ source を持ち、オフで外す。
+  // 時刻・スタイル切替では既存 source のタイルURLだけ差し替える。
+  // 警報区域・台風・アメダス・地名ラベルより下に描く。
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return undefined;
+    const clear = () => removeLayerAndSource(map, "ecmwf-wms", "ecmwf-wms");
+    if (!ecmwfOn || !ecmwfTimeIso) {
+      clearFromMap(clear);
+      return undefined;
+    }
+    const apply = () => {
+      const url = ecmwfTileUrl(ecmwfLayerName, ecmwfStyle, ecmwfTimeIso);
+      const opacity = ecmwfRasterOpacity(ecmwfVar, ecmwfKind);
+      const source = map.getSource("ecmwf-wms");
+      if (source && map.getLayer("ecmwf-wms")) {
+        source.setTiles([url]);
+        map.setPaintProperty("ecmwf-wms", "raster-opacity", opacity);
+        return;
+      }
+      clear();
+      map.addSource("ecmwf-wms", {
+        type: "raster",
+        tiles: [url],
+        tileSize: 512,
+        // 格子0.25°に見合う上限（512pxタイルで既存ラスタのz10相当）
+        maxzoom: 9,
+        attribution: "© ECMWF, CC BY 4.0",
+      });
+      const beforeId = ["typhoon-circle", "warning-areas", "amedas",
+        "place-label-pref", "place-label-city"].find((id) => map.getLayer(id));
+      map.addLayer({
+        id: "ecmwf-wms", type: "raster", source: "ecmwf-wms",
+        paint: { "raster-opacity": opacity, "raster-fade-duration": 0 },
+      }, beforeId);
+    };
+    let alive = true;
+    applyToMap(map, apply, () => alive);
+    return () => { alive = false; };
+  }, [ecmwfOn, ecmwfLayerName, ecmwfStyle, ecmwfTimeIso, ecmwfVar, ecmwfKind, mapAttempt]);
+
   // 雷ナウキャスト（活動度タイル＋落雷点）。失敗時は「未確認」とし、
   // 雷なしに見せない。
   useEffect(() => {
@@ -2657,6 +2802,13 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
   if (wdistOn) addStatus("wdist", t.map.wdist, wdist.state, wdist.stale, wdist.fetchedAt);
   if (globalOn) addStatus("global", t.map.globalRadar, globalState, false, null);
   if (modelOn) addStatus("model", t.map.modelField, modelState, Boolean(modelData?.stale), modelData?.fetchedAt);
+  if (ecmwfOn) {
+    addStatus(
+      "ecmwf", t.map.ecmwf,
+      ecmwfLayerMissing ? "failed" : ecmwfState,
+      Boolean(ecmwfCaps?.stale), ecmwfCaps?.fetchedAt,
+    );
+  }
   if (snowOn) addStatus("snow", t.map.snow, snow.state, snow.stale, snow.fetchedAt);
   if (lightningOn) addStatus("lightning", t.map.lightning, lightningState, false, null);
 
@@ -2880,6 +3032,54 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
       </div>,
     );
   }
+  if (ecmwfOn && ecmwfState !== "failed" && !ecmwfLayerMissing) {
+    const kindLabel = ecmwfVar === "genesis"
+      ? t.map.ecmwfGenesisModels[ecmwfGenesisModel]
+      : ecmwfVar === "pm25" ? "CAMS" : t.map.ecmwfKinds[ecmwfKind];
+    const unit = ecmwfKind === "spread" && ecmwfVar !== "genesis" && ecmwfVar !== "pm25"
+      ? ""
+      : { msl: "hPa", z500: "dam", t850: "℃", ws850: "m/s", genesis: "%", pm25: "µg/m³" }[ecmwfVar];
+    const contourInterval = { msl: [5, "hPa"], z500: [5, "dam"], t850: [5, "℃"], ws850: [5, "m/s"] }[ecmwfVar];
+    hudItems.push(
+      <div key="ecmwf" className="map-hud-legend">
+        <div className="map-hud-legend-head">
+          <strong>{t.map.ecmwf}（{t.map.ecmwfVars[ecmwfVar]}）</strong>
+          <span style={{ color: tokens.textSecondary }}>
+            {kindLabel}{unit ? `・${unit}` : ""}
+            {ecmwfTimeIso
+              ? ` ${new Date(ecmwfTimeIso).toLocaleString(settings.locale === "ja" ? "ja-JP" : "en-GB", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}`
+              : ""}
+          </span>
+        </div>
+        {ecmwfUsesLegendImage(ecmwfVar, ecmwfKind) ? (
+          <img
+            className="map-ecmwf-legend-img"
+            src={ecmwfLegendUrl(ecmwfLayerName, ecmwfStyle)}
+            alt=""
+            loading="lazy"
+            onError={(event) => { event.currentTarget.style.display = "none"; }}
+          />
+        ) : contourInterval ? (
+          <div style={{ color: tokens.textSecondary, fontSize: 11 }}>
+            {t.map.modelContourNote(contourInterval[0], contourInterval[1])}
+            {ecmwfVar === "msl" && ecmwfKind === "hres" && mode !== "dark" ? "・H/L" : ""}
+          </div>
+        ) : null}
+        <div style={{ color: tokens.textSecondary, fontSize: 11 }}>
+          {ecmwfVar === "genesis"
+            ? t.map.ecmwfGenesisNote
+            : ecmwfVar !== "pm25" && ecmwfKind === "spread"
+              ? t.map.ecmwfSpreadNote
+              : t.map.ecmwfNote}
+        </div>
+        {ecmwfVar === "pm25" && (
+          <div style={{ color: tokens.textSecondary, fontSize: 10 }}>
+            {t.map.ecmwfCamsCredit(new Date().getFullYear())}
+          </div>
+        )}
+      </div>,
+    );
+  }
   if (globalOn && globalState === "failed") {
     hudItems.push(
       <div key="global" className="map-hud-line">
@@ -3064,6 +3264,39 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
       </div>,
     );
   }
+  if (ecmwfOn) {
+    timeRows.push(
+      <div key="ecmwf" className="map-time-row">
+        <div className="map-time-head" style={{ color: tokens.text }}>
+          <strong>{t.map.ecmwf}（{t.map.ecmwfVars[ecmwfVar]}）</strong>
+          <span style={{ color: tokens.textSecondary }}>
+            {ecmwfState === "failed" || ecmwfLayerMissing
+              ? t.map.layerUnconfirmed
+              : ecmwfTimeIso
+                ? `${new Date(ecmwfTimeIso).toLocaleString(settings.locale === "ja" ? "ja-JP" : "en-GB", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} · ${Date.parse(ecmwfTimeIso) > Date.now() ? t.map.forecast : t.map.observed}`
+                : t.weather.loading}
+          </span>
+        </div>
+        {ecmwfTimes.length > 1 && (
+          <FrameSlider
+            t={t}
+            length={ecmwfTimes.length}
+            index={ecmwfIndex}
+            onChange={(index) => {
+              setEcmwfIndex(index);
+              ecmwfTimeRef.current = { layerName: ecmwfLayerName, iso: ecmwfTimes[index] };
+            }}
+            playing={ecmwfPlaying}
+            onTogglePlay={toggleEcmwfPlay}
+            speed={playSpeed}
+            onCycleSpeed={cyclePlaySpeed}
+            nowIndex={nearestEcmwfTimeIndex(ecmwfTimes)}
+            ariaLabel={t.map.ecmwf}
+          />
+        )}
+      </div>,
+    );
+  }
   if (amedasOn) {
     timeRows.push(
       <div key="amedas" className="map-time-row">
@@ -3113,10 +3346,14 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     { key: "lightning", label: t.map.lightning, on: lightningOn, setOn: setLightningOn },
     { key: "snow", label: t.map.snow, on: snowOn, setOn: setSnowOn, hasOptions: true },
     { key: "model", label: t.map.modelField, on: modelOn, setOn: setModelOn, hasOptions: true },
+    { key: "ecmwf", label: t.map.ecmwf, on: ecmwfOn, setOn: setEcmwfOn, hasOptions: true },
   ];
   const toggleLayer = (def) => {
     const next = !def.on;
     if (def.key === "global" && next) setRadarOn(false);
+    // 同じ場の二重描画になる組み合わせはモデル場側を消す。
+    if (def.key === "ecmwf" && next && modelOn
+      && ECMWF_MODEL_DUPLICATES[ecmwfVar] === modelVar) setModelOn(false);
     def.setOn(next);
     if (next && def.hasOptions) setExpandedLayer(def.key);
     else if (!next && expandedLayer === def.key) setExpandedLayer(null);
@@ -3199,6 +3436,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
         setGlobalOn(false);
       }
       if (varId === "temp2m" && wdistMode === "temperature") setWdistOn(false);
+      if (ecmwfOn && ECMWF_MODEL_DUPLICATES[ecmwfVar] === varId) setEcmwfOn(false);
     };
     layerOptions = (
       <div className="map-model-options">
@@ -3230,6 +3468,43 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
           ))}
           <span className="map-option-label" style={{ color: tokens.textSecondary }}>
             {t.map.modelNote(modelLabel, MODEL_FIELD_API_COST)}
+          </span>
+        </div>
+      </div>
+    );
+  } else if (expandedDef?.key === "ecmwf") {
+    // 同じ場をモデル場と二重に描く組み合わせはモデル場側を消す。
+    // 台風発生確率×気象庁台風は補完関係なので重ね表示を許す。
+    const selectEcmwfVar = (varId) => {
+      setEcmwfVar(varId);
+      if (modelOn && ECMWF_MODEL_DUPLICATES[varId] === modelVar) setModelOn(false);
+    };
+    layerOptions = (
+      <div className="map-model-options">
+        <div className="map-layer-options">
+          {ECMWF_VAR_IDS.map((varId) => optionChip(
+            varId, t.map.ecmwfVars[varId], ecmwfVar === varId,
+            () => selectEcmwfVar(varId),
+          ))}
+        </div>
+        <div className="map-layer-options">
+          {ecmwfVar === "genesis"
+            ? ECMWF_GENESIS_MODEL_IDS.map((model) => optionChip(
+              model, t.map.ecmwfGenesisModels[model], ecmwfGenesisModel === model,
+              () => setEcmwfGenesisModel(model),
+            ))
+            : ecmwfVar === "pm25"
+              ? (
+                <span className="map-option-label" style={{ color: tokens.textSecondary }}>
+                  CAMS
+                </span>
+              )
+              : ECMWF_KIND_IDS.map((kind) => optionChip(
+                kind, t.map.ecmwfKinds[kind], ecmwfKind === kind,
+                () => setEcmwfKind(kind),
+              ))}
+          <span className="map-option-label" style={{ color: tokens.textSecondary }}>
+            {t.map.ecmwfNote}
           </span>
         </div>
       </div>
@@ -3308,7 +3583,13 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
               style={{ color: tokens.text, borderColor: tokens.cardBorder }}
               onClick={() => shareMapImage([
                 layerDefs.filter((def) => def.on).map((def) => def.label).join(" / ") || t.map.off,
-                globalOn ? `${t.map.attribution} / RainViewer` : t.map.attribution,
+                [
+                  t.map.attribution,
+                  globalOn ? "RainViewer" : null,
+                  ecmwfOn && ecmwfVar === "pm25"
+                    ? t.map.ecmwfCamsCredit(new Date().getFullYear())
+                    : null,
+                ].filter(Boolean).join(" / "),
               ])}
             >
               {shareState === "working" ? t.weather.loading : t.map.shareSave}
@@ -3357,7 +3638,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
             </span>
           ))}
         </div>
-        {layerOptions && (expandedDef?.key === "model"
+        {layerOptions && (expandedDef?.key === "model" || expandedDef?.key === "ecmwf"
           ? layerOptions
           : <div className="map-layer-options">{layerOptions}</div>)}
       </div>

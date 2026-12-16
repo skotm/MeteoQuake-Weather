@@ -21,6 +21,7 @@
 | モデル場（Open-Meteo 格子270地点・1°、選択モデル1つ、等圧線/500hPa高度/風/降水量/2m気温/850hPa気温/雲量/湿度/CAPEの10変数を束ねて取得）・タップ地点天気（Open-Meteo、座標を約1kmに丸めて30分キャッシュ） | Open-Meteo | 地図レイヤー・タップ表示 | 無料枠は非商用のみ（CC BY 4.0、出典表示）。モデル場は開いた時だけ取得・1時間キャッシュ（保持は直近2モデル分まで）で約270回分（10変数まで同額）、オン状態は保存しない。出力が無いモデル×変数は「出力なし」と表示し補間しない。生モデル出力で公式予報ではない旨と格子間隔を表示。タップ地点は約1回分 |
 | 全球レーダー（weather-maps.json、タイル） | RainViewer | 海外・全球表示 | 無料APIは個人・教育・小規模コミュニティ向け、出典リンク必須（凡例にリンク表示）。商用・高負荷は個別交渉 |
 | 降水量予報（rasrf/targetTimes.json、rasrf・rasrf03h・rasrf24hタイル）・天気分布予報（wdist/targetTimes.json、wm・tempタイル、3時間ごと）・警報区域（r8 map.json 全国一括、市区町村面塗り） | 気象庁 | 地図レイヤー | 公共データ利用規約（第1.0版）。出典表示。bosai は画面表示用データで公式APIではない。警報は市区町村ポリゴン（自前PMTiles）を feature-state で色分け。氾濫情報も市区町村コードで反映。取得失敗時は「未確認」と表示し、正常に見せない |
+| ECMWF公式図（ecCharts WMS 1.3.0、公開レイヤー token=public。海面気圧・500hPa高度・850hPa気温・850hPa風速のHRES/ENS平均/ENSスプレッド、台風発生確率 IFS ENS・AIFS ENS、PM2.5。格子0.25°、6時間刻み・144時間以降12時間刻み、PM2.5は3時間刻み） | ECMWF（PM2.5はCopernicus CAMS） | 地図レイヤー | CC BY 4.0、出典表示（Map data: © ECMWF, CC BY 4.0）で商用可。PM2.5は「Generated using Copernicus Atmosphere Monitoring Service information（年）…」のクレジットを併記。時刻一覧（GetCapabilities 約465KB）は初めてオンにしたときだけ取得し1時間キャッシュ、タイルは表示中だけ取得（生成に数秒かかる）。オン状態は保存しない。取得失敗時は「未確認」と表示し、古い時刻を最新に見せない。生モデル出力で公式予報ではない旨を凡例に明示 |
 
 ## 天気記号
 

@@ -60,3 +60,20 @@ test("面塗りの補間選択を保存・復元し既定はオフ", () => {
   const broken = normalizeMapState({ elements: { modelInterp: "yes" } });
   assert.equal(broken.elements.modelInterp, "off");
 });
+
+test("ECMWF公式図は選択だけ保存し、オン状態は復元しない", () => {
+  const state = normalizeMapState({
+    layers: { ecmwf: true },
+    elements: { ecmwfVar: "genesis", ecmwfKind: "spread", ecmwfGenesisModel: "aifs" },
+  });
+  assert.equal(state.layers.ecmwf, false);
+  assert.equal(state.elements.ecmwfVar, "genesis");
+  assert.equal(state.elements.ecmwfKind, "spread");
+  assert.equal(state.elements.ecmwfGenesisModel, "aifs");
+  const broken = normalizeMapState({
+    elements: { ecmwfVar: "rain", ecmwfKind: "median", ecmwfGenesisModel: "gfs" },
+  });
+  assert.equal(broken.elements.ecmwfVar, "msl");
+  assert.equal(broken.elements.ecmwfKind, "hres");
+  assert.equal(broken.elements.ecmwfGenesisModel, "ifs");
+});

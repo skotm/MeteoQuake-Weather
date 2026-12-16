@@ -483,6 +483,15 @@ button:active:not(:disabled) { transform: scale(0.97); }
 .map-hud .map-rain-legend { margin-top: 3px; }
 .map-hud .map-gradient-legend { margin-top: 3px; }
 .map-hud .map-warning-legend { margin-top: 3px; }
+/* ECMWF公式凡例（GetLegend画像）。白背景の公式画像をそのまま出す。 */
+.map-ecmwf-legend-img {
+  display: block;
+  width: min(300px, 100%);
+  height: auto;
+  margin-top: 4px;
+  background: #ffffff;
+  border-radius: 4px;
+}
 .map-tap-card { position: relative; padding-right: 34px; font-size: 12.5px; line-height: 1.5; margin-bottom: 10px; }
 .map-tap-close {
   position: absolute; top: 2px; right: 6px;

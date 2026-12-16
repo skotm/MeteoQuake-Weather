@@ -4,7 +4,7 @@
 export const MAP_LAYER_IDS = [
   "radar", "risk", "typhoon", "amedas", "himawari",
   "warning", "precip", "wdist", "global",
-  "lightning", "snow", "model",
+  "lightning", "snow", "model", "ecmwf",
 ];
 
 const ELEMENT_VALUES = {
@@ -21,13 +21,16 @@ const ELEMENT_VALUES = {
   particleMode: ["off", "on"],
   particleDensity: ["standard", "medium", "dense", "max"],
   modelInterp: ["off", "on"],
+  ecmwfVar: ["msl", "z500", "t850", "ws850", "genesis", "pm25"],
+  ecmwfKind: ["hres", "mean", "spread"],
+  ecmwfGenesisModel: ["ifs", "aifs"],
 };
 
 export const MAP_STATE_DEFAULTS = {
   layers: {
     radar: true, risk: false, typhoon: false, amedas: false, himawari: false,
     warning: false, precip: false, wdist: false, global: false,
-    lightning: false, snow: false, model: false,
+    lightning: false, snow: false, model: false, ecmwf: false,
   },
   elements: {
     riskElement: "land",
@@ -41,6 +44,9 @@ export const MAP_STATE_DEFAULTS = {
     particleMode: "off",
     particleDensity: "medium",
     modelInterp: "off", // 面塗りの補間。既定は格子セル（補間なし）
+    ecmwfVar: "msl",
+    ecmwfKind: "hres",
+    ecmwfGenesisModel: "ifs",
   },
   playSpeed: 1,
   sheetHeight: null,
@@ -67,6 +73,9 @@ export function normalizeMapState(value) {
   // モデル場は開くたび約270回分の取得を伴うため、オン状態は復元せず
   // 明示タップを同意とみなす（モデル・要素の選択だけ保存する）。
   layers.model = false;
+  // ECMWF公式図も時刻一覧の取得（約465KB）と遅いタイル生成を伴うため、
+  // オン状態は復元しない（変数・種別の選択だけ保存する）。
+  layers.ecmwf = false;
 
   const elements = {};
   for (const [key, allowed] of Object.entries(ELEMENT_VALUES)) {

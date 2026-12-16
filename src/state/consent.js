@@ -3,7 +3,7 @@
 // - 同意した版と日時をブラウザ内に保存し、同じ版では再表示しない。
 // - 誤字修正など実質的な変更でない更新では版を上げない運用を想定する。
 //   文面（i18n の consent.sections）を実質的に変えたら、ここも上げること。
-export const CONSENT_VERSION = "2026-12-16";
+export const CONSENT_VERSION = "2026-12-17";
 
 const CONSENT_STORAGE_KEY = "mqw.consent";
 
