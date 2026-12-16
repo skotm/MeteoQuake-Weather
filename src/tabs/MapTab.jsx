@@ -12,7 +12,7 @@ import { loadMunicipalities } from "../data/municipalities.js";
 import { buildPlaceLabels } from "../ui/mapLabels.js";
 import { WarningPanel } from "../ui/warningPanel.jsx";
 import {
-  amedasEffectiveTimeMs, amedasTimeLabel, buildAmedasFrames, fetchAmedasFrame,
+  amedasEffectiveTimeMs, buildAmedasFrames, fetchAmedasFrame,
   fetchAmedasLatestMs, normalizeAmedasEntry,
 } from "../data/amedas.js";
 import { AmedasDetailPanel, AmedasTimeSlider } from "../ui/amedasDetail.jsx";
@@ -740,6 +740,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
   const [mapAttempt, setMapAttempt] = useState(0);
   const sheetDragRef = useRef(null);
   const panelRef = useRef(null);
+  const panelScrollRef = useRef(null); // レイヤー選択・詳細側のスクロール部
   const location =
     locationActions.locations.find((item) => item.id === locationActions.selectedId) ??
     locationActions.locations[0] ??
@@ -787,7 +788,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
       });
     }
     requestAnimationFrame(() => {
-      if (panelRef.current) panelRef.current.scrollTop = 0;
+      if (panelScrollRef.current) panelScrollRef.current.scrollTop = 0;
     });
   }, [amedasSelected]);
 
@@ -1904,37 +1905,10 @@ export default function MapTab({ t, settings, locationActions, visible = true })
   const precipFrame = precip.frames[precip.index] ?? null;
   const wdistFrame = wdist.frames[wdist.index] ?? null;
 
-  // 時刻・凡例はシートを畳んでも見えるよう地図上の固定表示（HUD）に出す。
-  // シートはレイヤー選択と詳細（スライダー・一覧・詳細パネル）専用にする。
+  // 凡例はシートを畳んでも見えるよう地図上の固定表示（HUD）に出す。
+  // 時刻の表示と操作はパネル上部の時刻バーに集約するので、HUDには
+  // 時刻行を重ねて出さない（時刻操作できないレイヤーの時刻だけ出す）。
   const hudItems = [];
-  if (radarOn) {
-    hudItems.push(
-      <div key="radar" className="map-hud-line">
-        <strong>{t.map.radar}</strong>
-        <span>
-          {failed && frames.length === 0
-            ? t.map.unconfirmed
-            : frame
-              ? `${frameTimeLabel(frame, settings.locale)} · ${frame.kind === "forecast" ? t.map.forecast : t.map.observed}`
-              : t.weather.loading}
-        </span>
-      </div>,
-    );
-  }
-  if (precipOn) {
-    hudItems.push(
-      <div key="precip" className="map-hud-line">
-        <strong>{t.map.precipForecast}（{t.map.precipModes[precipMode]}）</strong>
-        <span>
-          {precip.state === "failed"
-            ? t.map.layerUnconfirmed
-            : precipFrame
-              ? `${frameDateTimeLabel(precipFrame, settings.locale)} · ${validtimeMs(precipFrame.validtime) > Date.now() ? t.map.forecast : t.map.observed}`
-              : t.weather.loading}
-        </span>
-      </div>,
-    );
-  }
   if (radarOn || precipOn) {
     hudItems.push(
       <div key="rain-legend" className="map-hud-legend">
@@ -1950,33 +1924,22 @@ export default function MapTab({ t, settings, locationActions, visible = true })
       </div>,
     );
   }
-  if (wdistOn) {
+  if (wdistOn && wdist.state !== "failed") {
     hudItems.push(
-      <div key="wdist" className="map-hud-line">
-        <strong>{t.map.wdist}（{t.map.wdistModes[wdistMode]}）</strong>
-        <span>
-          {wdist.state === "failed"
-            ? t.map.layerUnconfirmed
-            : wdistFrame
-              ? frameDateTimeLabel(wdistFrame, settings.locale)
-              : t.weather.loading}
+      <div key="wdist-legend" className="map-hud-legend">
+        <span style={{ color: tokens.textSecondary }}>
+          {t.map.wdist}（{t.map.wdistModes[wdistMode]}）
         </span>
+        {wdistMode === "temperature"
+          ? (
+            <>
+              <span style={{ color: tokens.textSecondary }}>℃</span>
+              <TempLegendBar />
+            </>
+          )
+          : <WeatherCategoryLegend t={t} />}
       </div>,
     );
-    if (wdist.state !== "failed") {
-      hudItems.push(
-        <div key="wdist-legend" className="map-hud-legend">
-          {wdistMode === "temperature"
-            ? (
-              <>
-                <span style={{ color: tokens.textSecondary }}>℃</span>
-                <TempLegendBar />
-              </>
-            )
-            : <WeatherCategoryLegend t={t} />}
-        </div>,
-      );
-    }
   }
   if (riskOn) {
     hudItems.push(
@@ -2017,29 +1980,18 @@ export default function MapTab({ t, settings, locationActions, visible = true })
       </div>,
     );
   }
-  if (amedasOn) {
+  if (amedasOn && amedasState !== "failed") {
     hudItems.push(
-      <div key="amedas" className="map-hud-line">
-        <strong>{t.map.amedas}（{t.map.amedasElements[amedasElement]}）</strong>
-        <span>
-          {amedasState === "failed"
-            ? t.map.layerUnconfirmed
-            : amedasShownMs != null
-              ? amedasTimeLabel(amedasShownMs)
-              : t.weather.loading}
+      <div key="amedas-legend" className="map-hud-legend">
+        <span style={{ color: tokens.textSecondary }}>
+          {t.map.amedas}（{t.map.amedasElements[amedasElement]}）
         </span>
+        <GradientLegendBar
+          stops={AMEDAS_ELEMENT_DEFS[amedasElement].stops}
+          unit={AMEDAS_ELEMENT_DEFS[amedasElement].unit}
+        />
       </div>,
     );
-    if (amedasState !== "failed") {
-      hudItems.push(
-        <div key="amedas-legend" className="map-hud-legend">
-          <GradientLegendBar
-            stops={AMEDAS_ELEMENT_DEFS[amedasElement].stops}
-            unit={AMEDAS_ELEMENT_DEFS[amedasElement].unit}
-          />
-        </div>,
-      );
-    }
   }
   if (himawariOn) {
     hudItems.push(
@@ -2068,6 +2020,125 @@ export default function MapTab({ t, settings, locationActions, visible = true })
       <div key="global" className="map-hud-line">
         <strong>{t.map.globalRadar}</strong>
         <span>{globalState === "failed" ? t.map.layerUnconfirmed : t.map.globalRadarLegend}</span>
+      </div>,
+    );
+  }
+
+  // 時刻バー: 時刻を操作できるレイヤーのスライダー＋再生を、レイヤー
+  // 選択・詳細（スクロール部）から分離してパネル上部に固定する。
+  // 時刻表示もここに集約し、HUDとは重ねない。
+  const timeRows = [];
+  if (radarOn) {
+    timeRows.push(
+      <div key="radar" className="map-time-row">
+        <div className="map-time-head" style={{ color: tokens.text }}>
+          <strong>{t.map.radar}</strong>
+          <span style={{ color: tokens.textSecondary }}>
+            {failed && frames.length === 0
+              ? t.map.unconfirmed
+              : frame
+                ? `${frameTimeLabel(frame, settings.locale)} · ${frame.kind === "forecast" ? t.map.forecast : t.map.observed}`
+                : t.weather.loading}
+          </span>
+        </div>
+        {frames.length > 0 && (
+          <FrameSlider
+            t={t}
+            length={frames.length}
+            index={frameIndex ?? 0}
+            onChange={setFrameIndex}
+            playing={radarPlaying}
+            onTogglePlay={toggleRadarPlay}
+            speed={playSpeed}
+            onCycleSpeed={cyclePlaySpeed}
+            nowIndex={radarNowIndex}
+            ariaLabel={t.map.radar}
+          />
+        )}
+      </div>,
+    );
+  }
+  if (precipOn) {
+    timeRows.push(
+      <div key="precip" className="map-time-row">
+        <div className="map-time-head" style={{ color: tokens.text }}>
+          <strong>{t.map.precipForecast}（{t.map.precipModes[precipMode]}）</strong>
+          <span style={{ color: tokens.textSecondary }}>
+            {precip.state === "failed"
+              ? t.map.layerUnconfirmed
+              : precipFrame
+                ? `${frameDateTimeLabel(precipFrame, settings.locale)} · ${validtimeMs(precipFrame.validtime) > Date.now() ? t.map.forecast : t.map.observed}`
+                : t.weather.loading}
+          </span>
+        </div>
+        {precip.frames.length > 1 && (
+          <FrameSlider
+            t={t}
+            length={precip.frames.length}
+            index={precip.index}
+            onChange={precip.setIndex}
+            playing={precipPlaying}
+            onTogglePlay={togglePrecipPlay}
+            speed={playSpeed}
+            onCycleSpeed={cyclePlaySpeed}
+            nowIndex={precipNowIndex}
+            ariaLabel={t.map.precipForecast}
+          />
+        )}
+      </div>,
+    );
+  }
+  if (wdistOn) {
+    timeRows.push(
+      <div key="wdist" className="map-time-row">
+        <div className="map-time-head" style={{ color: tokens.text }}>
+          <strong>{t.map.wdist}（{t.map.wdistModes[wdistMode]}）</strong>
+          <span style={{ color: tokens.textSecondary }}>
+            {wdist.state === "failed"
+              ? t.map.layerUnconfirmed
+              : wdistFrame
+                ? frameDateTimeLabel(wdistFrame, settings.locale)
+                : t.weather.loading}
+          </span>
+        </div>
+        {wdist.frames.length > 1 && (
+          <FrameSlider
+            t={t}
+            length={wdist.frames.length}
+            index={wdist.index}
+            onChange={wdist.setIndex}
+            playing={wdistPlaying}
+            onTogglePlay={toggleWdistPlay}
+            speed={playSpeed}
+            onCycleSpeed={cyclePlaySpeed}
+            nowIndex={wdistNowIndex}
+            ariaLabel={t.map.wdist}
+          />
+        )}
+      </div>,
+    );
+  }
+  if (amedasOn) {
+    timeRows.push(
+      <div key="amedas" className="map-time-row">
+        <div className="map-time-head" style={{ color: tokens.text }}>
+          <strong>{t.map.amedas}（{t.map.amedasElements[amedasElement]}）</strong>
+          {amedasFrames.length === 0 && (
+            <span style={{ color: tokens.textSecondary }}>
+              {amedasState === "failed" ? t.map.layerUnconfirmed : t.weather.loading}
+            </span>
+          )}
+        </div>
+        {amedasFrames.length > 0 && (
+          <AmedasTimeSlider
+            t={t}
+            frames={amedasFrames}
+            index={amedasSliderIndex}
+            onChange={changeAmedasFrame}
+            state={amedasState === "failed" ? "failed" : amedasState === "loading" ? "loading" : "ok"}
+            note={amedasElement === "snow" ? t.amedas.snowHourly : null}
+          />
+        )}
       </div>,
     );
   }
@@ -2226,6 +2297,8 @@ export default function MapTab({ t, settings, locationActions, visible = true })
         >
           <span />
         </div>
+        {timeRows.length > 0 && <div className="map-time-bar">{timeRows}</div>}
+        <div className="map-panel-scroll" ref={panelScrollRef}>
         {amedasOn && amedasSelected && (
           <div style={{ marginBottom: 14, color: tokens.text }}>
             <AmedasDetailPanel
@@ -2255,20 +2328,6 @@ export default function MapTab({ t, settings, locationActions, visible = true })
             {radarOn ? t.map.radar : t.map.off}
           </button>
         </div>
-        {frames.length > 0 && (
-          <FrameSlider
-            t={t}
-            length={frames.length}
-            index={frameIndex ?? 0}
-            onChange={setFrameIndex}
-            playing={radarPlaying}
-            onTogglePlay={toggleRadarPlay}
-            speed={playSpeed}
-            onCycleSpeed={cyclePlaySpeed}
-            nowIndex={radarNowIndex}
-            ariaLabel={t.map.radar}
-          />
-        )}
         {(radarOn || precipOn) && (
           <div className="map-rain-legend-head" style={{ marginTop: 8 }}>
             <span style={{ color: tokens.textSecondary, fontSize: 12 }}>
@@ -2405,7 +2464,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
             </button>
           ))}
         </div>
-        {(typhoonOn || amedasOn || warningOn || precipOn || wdistOn) && (
+        {(typhoonOn || warningOn) && (
           <div className="map-legend" style={{ color: tokens.textSecondary }}>
             {typhoonOn && (
               <div style={{ marginTop: 4 }}>
@@ -2434,61 +2493,11 @@ export default function MapTab({ t, settings, locationActions, visible = true })
                 />
               </div>
             )}
-            {precipOn && precip.frames.length > 1 && (
-              <div>
-                {t.map.precipForecast}（{t.map.precipModes[precipMode]}）
-                {(
-                  <FrameSlider
-                    t={t}
-                    length={precip.frames.length}
-                    index={precip.index}
-                    onChange={precip.setIndex}
-                    playing={precipPlaying}
-                    onTogglePlay={togglePrecipPlay}
-                    speed={playSpeed}
-                    onCycleSpeed={cyclePlaySpeed}
-                    nowIndex={precipNowIndex}
-                    ariaLabel={t.map.precipForecast}
-                  />
-                )}
-              </div>
-            )}
-            {wdistOn && wdist.frames.length > 1 && (
-              <div>
-                {t.map.wdist}（{t.map.wdistModes[wdistMode]}）
-                <FrameSlider
-                  t={t}
-                  length={wdist.frames.length}
-                  index={wdist.index}
-                  onChange={wdist.setIndex}
-                  playing={wdistPlaying}
-                  onTogglePlay={toggleWdistPlay}
-                  speed={playSpeed}
-                  onCycleSpeed={cyclePlaySpeed}
-                  nowIndex={wdistNowIndex}
-                  ariaLabel={t.map.wdist}
-                />
-              </div>
-            )}
-            {amedasOn && (
-              <div>
-                {t.map.amedas}（{t.map.amedasElements[amedasElement]}）
-                {amedasFrames.length > 0 && (
-                  <AmedasTimeSlider
-                    t={t}
-                    frames={amedasFrames}
-                    index={amedasSliderIndex}
-                    onChange={changeAmedasFrame}
-                    state={amedasState === "failed" ? "failed" : amedasState === "loading" ? "loading" : "ok"}
-                    note={amedasElement === "snow" ? t.amedas.snowHourly : null}
-                  />
-                )}
-              </div>
-            )}
           </div>
         )}
         <div className="map-attribution" style={{ color: tokens.textTertiary }}>
           {t.map.attribution}
+        </div>
         </div>
       </div>
     </section>

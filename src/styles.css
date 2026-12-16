@@ -391,7 +391,8 @@ button:active:not(:disabled) { transform: scale(0.97); }
    シートの下端をタブバーの上端に1px重ね、接する側の角丸と縁の光を
    消すことで、単一のガラスが下から伸びた一体のパネルに見せる。
    タブバーは高さ46px（ボタン34px＋上下パディング6px）・下端12px固定。
-   横画面（右パネル＋中央タブバー）と広い画面では連結せず従来どおり。 */
+   横画面・広い画面ではタブバーを右に寄せ、右パネルと連結する
+   （横画面ブロック側）。 */
 @media (max-width: 699px), (orientation: portrait) and (max-width: 1023px) {
   .map-panel {
     bottom: calc(57px + env(safe-area-inset-bottom));
@@ -520,10 +521,35 @@ button:active:not(:disabled) { transform: scale(0.97); }
 
 .attribution-footer { text-align: center; font-size: 11px; margin: 18px 0 0; line-height: 1.6; }
 .attribution-footer a { color: inherit; }
-.map-sheet-handle { display: flex; justify-content: center; padding: 2px 0 8px; cursor: grab; touch-action: none; }
+.map-sheet-handle { display: flex; justify-content: center; padding: 2px 0 8px; cursor: grab; touch-action: none; flex: none; }
 .map-sheet-handle span { width: 44px; height: 5px; border-radius: 999px; background: rgba(128,140,155,0.55); }
-.map-panel { overflow-y: auto; scrollbar-width: none; }
-.map-panel::-webkit-scrollbar { display: none; }
+/* パネルは「時刻バー（固定）＋スクロール部（レイヤー選択・詳細）」の
+   縦積み。時刻操作がスクロールに埋もれないよう、スクロールは内側だけ。 */
+.map-panel { display: flex; flex-direction: column; overflow: hidden; }
+.map-panel-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+.map-panel-scroll::-webkit-scrollbar { display: none; }
+/* 時刻バー: 表示中レイヤーの時刻スライダー＋再生をパネル上部に固定。
+   レイヤーが多くて収まらない時だけバー内をスクロールさせる。 */
+.map-time-bar {
+  flex: none;
+  max-height: 52dvh;
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 0.5px solid rgba(var(--mqw-ink), 0.16);
+}
+.map-time-bar::-webkit-scrollbar { display: none; }
+.map-time-row + .map-time-row { margin-top: 10px; }
+.map-time-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 12.5px; }
+.map-time-head strong { white-space: nowrap; }
+.map-time-bar .map-frame-slider { margin-top: 4px; }
 .terms-body p { font-size: 14px; }
 .tab-order-row { display: flex; align-items: center; gap: 8px; padding: 10px 4px; }
 .tab-order-row span { flex: 1; }
@@ -1293,15 +1319,24 @@ button:active:not(:disabled) { transform: scale(0.97); }
   /* 設定: 横に伸ばしすぎず中央寄せ */
   .settings-page { max-width: 720px; margin-inline: auto; }
 
-  /* 地図: シートは右側パネルに。縦ドラッグの取っ手は出さない */
+  /* 地図: シートは右側パネルに。縦ドラッグの取っ手は出さない。
+     下端は右寄せタブバー（下端8px・高さ42px）の上端に1px重ね、
+     幅と右位置をタブバーと揃えて一体のパネルに見せる（連結）。 */
   .map-panel {
     left: auto;
     transform: none;
     right: calc(12px + env(safe-area-inset-right, 0px));
-    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(49px + env(safe-area-inset-bottom, 0px));
     width: min(384px, 44vw);
-    max-height: calc(100dvh - 96px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
-    border-radius: 16px;
+    max-height: calc(100dvh - 61px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+    border-radius: 16px 16px 0 0;
+    padding-bottom: 14px;
+    /* 下辺の縁の光を消し、左右と上だけ残す */
+    box-shadow:
+      inset 0.75px 0 0 var(--mqw-rim),
+      inset -0.75px 0 0 var(--mqw-rim),
+      inset 0 0.75px 0 var(--mqw-rim),
+      inset 0 1px 0 var(--mqw-rim-hi) !important;
   }
   .map-sheet-handle { display: none; }
   .map-page .maplibregl-ctrl-top-right {
@@ -1313,13 +1348,33 @@ button:active:not(:disabled) { transform: scale(0.97); }
     left: env(safe-area-inset-left, 0px);
   }
 
-  /* タブバー: 下部中央ピルのまま少し圧縮。左右 safe-area を避ける */
+  /* タブバー: 全タブ共通で画面右に寄せる。幅は地図の右パネルと同じに
+     して、地図タブではパネル下端と連結して一体に見えるようにする。
+     ボタン上下7pxで高さ42px（ボタン30px＋上下パディング6px）。 */
   .tab-bar-nav {
-    width: min(480px, calc(100% - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))) !important;
+    left: auto !important;
+    right: calc(12px + env(safe-area-inset-right, 0px)) !important;
+    transform: none !important;
+    width: min(384px, 44vw) !important;
     bottom: calc(8px + env(safe-area-inset-bottom, 0px)) !important;
   }
   .tab-bar-nav .tab-nav-button { padding: 7px 4px !important; }
-  .update-banner { width: min(480px, calc(100% - 24px)); bottom: calc(72px + env(safe-area-inset-bottom)); }
+  .tab-bar-nav.is-attached {
+    border-radius: 0 0 21px 21px !important;
+    /* 上辺は縁の光の代わりに、パネルとナビ行の境界のヘアラインだけ */
+    box-shadow:
+      inset 0.75px 0 0 var(--mqw-rim),
+      inset -0.75px 0 0 var(--mqw-rim),
+      inset 0 -0.75px 0 var(--mqw-rim),
+      inset 0 0.5px 0 rgba(var(--mqw-ink), 0.14) !important;
+  }
+  .update-banner {
+    left: auto;
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    transform: none;
+    width: min(384px, 44vw);
+    bottom: calc(60px + env(safe-area-inset-bottom));
+  }
   .consent-gate-inner {
     padding-left: calc(20px + env(safe-area-inset-left, 0px));
     padding-right: calc(20px + env(safe-area-inset-right, 0px));
