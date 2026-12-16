@@ -226,6 +226,19 @@ export default {
     ensembleNote: "ECMWF IFS ensemble, 51 members: mean, 10–90% band, and precipitation probability (share above 0.1 mm/h). Fetched only when opened, 1-hour cache (about {cost} API calls).",
     ensembleTemp: "Temperature mean and 10–90% band",
     ensembleProb: "Precipitation probability",
+    meteogramTitle: "ECMWF official meteogram",
+    meteogramNote: "Official ECMWF ENS distribution chart (cloud, precipitation, wind, temperature). Fetched only when opened and cached by place and base time. The base time may lag the latest run.",
+    meteogramLayouts: {
+      classical_10d: "10 days",
+      classical_15d: "15 days",
+      classical_15d_with_climate: "15d + climate",
+      classical_plume: "Plume",
+    },
+    meteogramCaption: (baseTime, grid) => `Base time ${baseTime} · Grid point ${grid} (may snap to the nearest land point)`,
+    meteogramCredit: (year) => `© ${year} ECMWF, CC BY 4.0 (official OpenCharts chart; raw model output, not an official forecast)`,
+    meteogramUnconfirmed: "Could not fetch the official meteogram (unconfirmed)",
+    meteogramZoomHint: "Tap to enlarge",
+    meteogramClose: "Close",
     profileTitle: "Vertical profile",
     profileNote: "Pressure-level temperature (solid), dew point (dashed), and wind (arrows at right) at the cursor time. Top 4 models, 7 days, fetched only when opened, 1-hour cache (about {cost} API calls).",
     profileOutOfRange: "Cursor time is beyond the fetched range (7 days).",
@@ -410,7 +423,7 @@ export default {
       },
       {
         heading: "Data sources",
-        body: "Japan Meteorological Agency (Public Data License 1.0, processed for display), Open-Meteo (CC BY 4.0), ECMWF ecCharts (© ECMWF, CC BY 4.0; PM2.5 generated using Copernicus Atmosphere Monitoring Service information), RainViewer and BigDataCloud. Weather symbols: Yr weather symbols (© Yr/NRK, CC BY 4.0, night moon colours adjusted). Map boundary data is generated in-house. Displays may stop or change if a data source changes its specifications.",
+        body: "Japan Meteorological Agency (Public Data License 1.0, processed for display), Open-Meteo (CC BY 4.0), ECMWF ecCharts and OpenCharts (© ECMWF, CC BY 4.0; PM2.5 generated using Copernicus Atmosphere Monitoring Service information), RainViewer and BigDataCloud. Weather symbols: Yr weather symbols (© Yr/NRK, CC BY 4.0, night moon colours adjusted). Map boundary data is generated in-house. Displays may stop or change if a data source changes its specifications.",
       },
       {
         heading: "Location handling",

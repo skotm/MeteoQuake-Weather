@@ -22,6 +22,7 @@
 | 全球レーダー（weather-maps.json、タイル） | RainViewer | 海外・全球表示 | 無料APIは個人・教育・小規模コミュニティ向け、出典リンク必須（凡例にリンク表示）。商用・高負荷は個別交渉 |
 | 降水量予報（rasrf/targetTimes.json、rasrf・rasrf03h・rasrf24hタイル）・天気分布予報（wdist/targetTimes.json、wm・tempタイル、3時間ごと）・警報区域（r8 map.json 全国一括、市区町村面塗り） | 気象庁 | 地図レイヤー | 公共データ利用規約（第1.0版）。出典表示。bosai は画面表示用データで公式APIではない。警報は市区町村ポリゴン（自前PMTiles）を feature-state で色分け。氾濫情報も市区町村コードで反映。取得失敗時は「未確認」と表示し、正常に見せない |
 | ECMWF公式図（ecCharts WMS 1.3.0、公開レイヤー token=public。海面気圧・500hPa高度・850hPa気温・850hPa風速のHRES/ENS平均/ENSスプレッド、台風発生確率 IFS ENS・AIFS ENS、PM2.5。格子0.25°、6時間刻み・144時間以降12時間刻み、PM2.5は3時間刻み） | ECMWF（PM2.5はCopernicus CAMS） | 地図レイヤー | CC BY 4.0、出典表示（Map data: © ECMWF, CC BY 4.0）で商用可。PM2.5は「Generated using Copernicus Atmosphere Monitoring Service information（年）…」のクレジットを併記。時刻一覧（GetCapabilities 約465KB）は初めてオンにしたときだけ取得し1時間キャッシュ、タイルは表示中だけ取得（生成に数秒かかる）。オン状態は保存しない。取得失敗時は「未確認」と表示し、古い時刻を最新に見せない。生モデル出力で公式予報ではない旨を凡例に明示 |
+| ECMWF公式メテオグラム（OpenCharts API、opencharts_meteogram。ENS分布図10日／15日／15日+気候値／プルーム、PNG 700×966・約140〜240KB。座標は0.25°格子へ丸めて送る） | ECMWF | モデル比較タブ | CC BY 4.0、出典表示（© ECMWF, CC BY 4.0）で商用可。最新base_timeはスキーマ（約5KB）のenum/defaultから取得し30分キャッシュ。メテオグラムはIFS最新ランより遅れ12時間刻み更新のため、初期時刻をJST/UTC併記で明示する。折りたたみを開いたときだけ取得し、地点格子＋レイアウト＋base_timeでキャッシュ。取得失敗時は「未確認」と表示し、古い図を最新に見せない。生モデル出力で公式予報ではない旨を明示 |
 
 ## 天気記号
 

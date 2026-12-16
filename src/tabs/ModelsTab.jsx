@@ -1,4 +1,5 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ThemeContext } from "../ui/theme.js";
 import { Glass } from "../ui/glass.jsx";
 import { convertTemp, convertWind, tempUnitLabel, windUnitLabel } from "../data/units.js";
@@ -31,6 +32,7 @@ import {
   fetchProfile,
 } from "../data/models.js";
 import { COASTLINE_RINGS } from "../data/coastline.js";
+import { METEOGRAM_LAYOUT_IDS, fetchEcmwfMeteogram } from "../data/ecmwfMeteogram.js";
 
 const STORAGE_KEY = "mqw.models.selected";
 const RANGE_KEY = "mqw.models.rangeDays";
@@ -676,6 +678,215 @@ function EnsembleSection({ t, location, rangeDays, settings }) {
   );
 }
 
+// ── ECMWF公式メテオグラム ──
+// 自前アンサンブルグラフの置き換えではなく、公式図を補完として並べる。
+// 開いたときだけ取得し、地点・レイアウト切替時は取り直す（キャッシュは
+// データ層が地点格子＋レイアウト＋base_time で保持する）。
+const METEOGRAM_LAYOUT_KEY = "mqw.models.meteogramLayout";
+
+function loadMeteogramLayout() {
+  try {
+    const value = localStorage.getItem(METEOGRAM_LAYOUT_KEY);
+    if (METEOGRAM_LAYOUT_IDS.includes(value)) return value;
+  } catch {
+    // 既定値へ
+  }
+  return METEOGRAM_LAYOUT_IDS[0];
+}
+
+function formatBaseTime(iso) {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return iso;
+  const fmt = (value) =>
+    new Date(value).toISOString().slice(5, 16).replace("T", " ").replace("-", "/");
+  return `${fmt(ms + 9 * 3600 * 1000)} JST / ${fmt(ms)} UTC`;
+}
+
+function formatGrid(grid) {
+  const lat = `${Math.abs(grid.lat).toFixed(2)}°${grid.lat < 0 ? "S" : "N"}`;
+  const lon = `${Math.abs(grid.lon).toFixed(2)}°${grid.lon < 0 ? "W" : "E"}`;
+  return `${lat} ${lon}`;
+}
+
+function MeteogramSection({ t, location }) {
+  const { tokens } = useContext(ThemeContext);
+  const [open, setOpen] = useState(false);
+  const [layout, setLayout] = useState(loadMeteogramLayout);
+  const [result, setResult] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [imgLoaded, setImgLoaded] = useState(false);
+  const [zoomed, setZoomed] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
+  const forceRef = useRef(false);
+  const locationKey = location ? `${location.latitude},${location.longitude}` : "";
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(METEOGRAM_LAYOUT_KEY, layout);
+    } catch {
+      // 保存できなくても動かす
+    }
+  }, [layout]);
+
+  // 地点・レイアウトが変わったら前の図を残さない（別地点・別形式の図を
+  // 現在のものとして見せない）。再取得失敗時だけ同じ条件の図を stale として残す。
+  useEffect(() => {
+    setResult((prev) =>
+      prev && prev.locationKey === locationKey && prev.layout === layout ? prev : null,
+    );
+    setFailed(false);
+    setZoomed(false);
+  }, [locationKey, layout]);
+
+  useEffect(() => {
+    if (!open || !location) return undefined;
+    let alive = true;
+    const force = forceRef.current;
+    forceRef.current = false;
+    fetchEcmwfMeteogram(location, layout, { force })
+      .then((value) => {
+        if (alive) {
+          setResult({ ...value, locationKey });
+          setFailed(false);
+        }
+      })
+      .catch(() => {
+        if (alive) setFailed(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [open, location, locationKey, layout, retryNonce]);
+
+  useEffect(() => {
+    setImgLoaded(false);
+  }, [result?.href]);
+
+  useEffect(() => {
+    if (!zoomed) return undefined;
+    const onKey = (event) => {
+      if (event.key === "Escape") setZoomed(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [zoomed]);
+
+  const retry = () => {
+    forceRef.current = true;
+    setFailed(false);
+    setRetryNonce((value) => value + 1);
+  };
+
+  return (
+    <Glass className="panel models-panel" radius={20}>
+      <div className="models-map-head">
+        <h2>{t.models.meteogramTitle}</h2>
+        <button type="button" className="primary-button" onClick={() => setOpen((v) => !v)}>
+          {open ? t.home.showLess : t.models.mapOpen}
+        </button>
+      </div>
+      <p className="weather-foot" style={{ color: tokens.textTertiary }}>
+        {t.models.meteogramNote}
+      </p>
+      {open && (
+        <>
+          <div
+            className="segmented meteogram-layouts"
+            style={{ background: tokens.cardBg, borderColor: tokens.cardBorder }}
+            role="group"
+            aria-label={t.models.meteogramTitle}
+          >
+            {METEOGRAM_LAYOUT_IDS.map((id) => (
+              <button
+                key={id}
+                type="button"
+                className={id === layout ? "is-active" : ""}
+                style={{ color: id === layout ? tokens.text : tokens.textSecondary }}
+                onClick={() => setLayout(id)}
+                aria-pressed={id === layout}
+              >
+                {t.models.meteogramLayouts[id]}
+              </button>
+            ))}
+          </div>
+          {failed && !result && (
+            <p style={{ color: tokens.textSecondary }}>
+              {t.models.meteogramUnconfirmed}{" "}
+              <button type="button" className="secondary-button" onClick={retry}>
+                {t.retry}
+              </button>
+            </p>
+          )}
+          {!result && !failed && (
+            <p style={{ color: tokens.textSecondary }}>{t.weather.loading}</p>
+          )}
+          {result && (
+            <>
+              <button
+                type="button"
+                className="meteogram-image-button"
+                onClick={() => setZoomed(true)}
+                aria-label={`${t.models.meteogramTitle} ${t.models.meteogramZoomHint}`}
+              >
+                <img
+                  src={result.href}
+                  alt={t.models.meteogramTitle}
+                  onLoad={() => setImgLoaded(true)}
+                  onError={() => setFailed(true)}
+                />
+              </button>
+              {!imgLoaded && !failed && (
+                <p style={{ color: tokens.textSecondary }}>{t.weather.loading}</p>
+              )}
+              <p className="weather-foot" style={{ color: tokens.textSecondary }}>
+                {t.models.meteogramCaption(formatBaseTime(result.baseTime), formatGrid(result.grid))}
+                {" · "}
+                {t.models.meteogramZoomHint}
+              </p>
+              <p className="weather-foot" style={{ color: tokens.textTertiary }}>
+                {t.models.meteogramCredit(result.baseTime.slice(0, 4))}
+              </p>
+              {failed && (
+                <p style={{ color: tokens.textSecondary }}>
+                  {t.weather.stale}{" "}
+                  <button type="button" className="secondary-button" onClick={retry}>
+                    {t.retry}
+                  </button>
+                </p>
+              )}
+            </>
+          )}
+        </>
+      )}
+      {zoomed && result && createPortal(
+        <div
+          className="meteogram-zoom"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.models.meteogramTitle}
+          onClick={() => setZoomed(false)}
+        >
+          <div className="meteogram-zoom-scroll">
+            <img
+              src={result.href}
+              alt={t.models.meteogramTitle}
+              onClick={(event) => event.stopPropagation()}
+            />
+          </div>
+          <button
+            type="button"
+            className="meteogram-zoom-close"
+            onClick={() => setZoomed(false)}
+          >
+            {t.models.meteogramClose}
+          </button>
+        </div>,
+        document.body,
+      )}
+    </Glass>
+  );
+}
+
 // ── 鉛直プロファイル ──
 function ProfileSection({ t, location, cursor, dataTimes, settings }) {
   const { tokens } = useContext(ThemeContext);
@@ -1115,6 +1326,7 @@ export default function ModelsTab({ t, settings, locationActions }) {
       </Glass>
 
       <EnsembleSection t={t} location={location} rangeDays={rangeDays} settings={settings} />
+      <MeteogramSection t={t} location={location} />
       <ProfileSection t={t} location={location} cursor={cursor} dataTimes={data?.times} settings={settings} />
       <MapComparison t={t} locale={locale} />
     </section>

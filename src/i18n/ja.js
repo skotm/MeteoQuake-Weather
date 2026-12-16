@@ -220,6 +220,19 @@ export default {
     ensembleNote: "ECMWF IFSアンサンブル51メンバーの平均と10〜90%帯、降水確率（0.1mm/h超の割合）。開いた時だけ取得し1時間キャッシュ（1回でAPI約{cost}回分）。",
     ensembleTemp: "気温 平均と10〜90%帯",
     ensembleProb: "降水確率",
+    meteogramTitle: "ECMWF公式メテオグラム",
+    meteogramNote: "ECMWF公式のENS分布図（雲量・降水・風・気温）。開いた時だけ取得し、地点と初期時刻でキャッシュします。公式図のため英語表記で、初期時刻は最新ランより遅れることがあります。",
+    meteogramLayouts: {
+      classical_10d: "10日",
+      classical_15d: "15日",
+      classical_15d_with_climate: "15日+気候値",
+      classical_plume: "プルーム",
+    },
+    meteogramCaption: (baseTime, grid) => `初期時刻 ${baseTime} · 格子点 ${grid}（最寄りの陸地点に寄る場合があります）`,
+    meteogramCredit: (year) => `© ${year} ECMWF, CC BY 4.0（OpenCharts公式図・生モデル出力で公式予報ではありません）`,
+    meteogramUnconfirmed: "公式メテオグラムを取得できませんでした（未確認）",
+    meteogramZoomHint: "タップで拡大",
+    meteogramClose: "閉じる",
     profileTitle: "鉛直プロファイル",
     profileNote: "カーソル時刻の気圧面気温（実線）・露点（破線）と風（右の矢印）。上位4モデル・7日分を開いた時だけ取得し1時間キャッシュ（1回でAPI約{cost}回分）。",
     profileOutOfRange: "カーソル時刻が取得範囲（7日）を超えています。",
@@ -403,7 +416,7 @@ export default {
       },
       {
         heading: "データ出典",
-        body: "気象庁（公共データ利用規約第1.0版、加工して表示）、Open-Meteo（CC BY 4.0）、ECMWF ecCharts（© ECMWF, CC BY 4.0。PM2.5はCopernicus Atmosphere Monitoring Serviceの情報を用いて生成）、RainViewer、BigDataCloud。天気記号は Yr weather symbols（© Yr/NRK、CC BY 4.0、夜の月の色のみ調整）。地図の境界データは自前生成です。各データ源の仕様変更により、表示が止まったり変わったりする場合があります。",
+        body: "気象庁（公共データ利用規約第1.0版、加工して表示）、Open-Meteo（CC BY 4.0）、ECMWF ecCharts・OpenCharts（© ECMWF, CC BY 4.0。PM2.5はCopernicus Atmosphere Monitoring Serviceの情報を用いて生成）、RainViewer、BigDataCloud。天気記号は Yr weather symbols（© Yr/NRK、CC BY 4.0、夜の月の色のみ調整）。地図の境界データは自前生成です。各データ源の仕様変更により、表示が止まったり変わったりする場合があります。",
       },
       {
         heading: "位置情報の扱い",
