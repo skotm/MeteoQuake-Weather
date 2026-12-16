@@ -58,3 +58,39 @@ export async function fetchRiskTileUrl(element) {
   if (!entry) throw new Error("risk empty");
   return { url: riskTileUrl(entry, element), validtime: entry.validtime };
 }
+
+// タップ位置の危険度をタイル画像の色から読むための補助。
+// 緯度経度→タイル座標とタイル内のピクセル位置（タイルは256px想定）。
+export function riskTilePixel(longitude, latitude, zoom = 10) {
+  const n = 2 ** zoom;
+  const xFloat = ((longitude + 180) / 360) * n;
+  const latRad = (Math.max(-85.0511, Math.min(85.0511, latitude)) * Math.PI) / 180;
+  const yFloat = ((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n;
+  const x = Math.floor(xFloat);
+  const y = Math.floor(yFloat);
+  return {
+    z: zoom,
+    x,
+    y,
+    px: Math.min(255, Math.max(0, Math.floor((xFloat - x) * 256))),
+    py: Math.min(255, Math.max(0, Math.floor((yFloat - y) * 256))),
+  };
+}
+
+function hexToRgb(hex) {
+  return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+}
+
+// ピクセル色→危険度。透明（色なし）は null。凡例色に近いものだけ拾い、
+// 境界のアンチエイリアス等で中途半端な色なら最も近い段階に寄せる。
+export function riskLevelForPixel(r, g, b, a) {
+  if (!Number.isFinite(a) || a < 16) return null;
+  let best = null;
+  for (const item of RISK_LEGEND_LEVELS) {
+    const [lr, lg, lb] = hexToRgb(item.color);
+    const distance = (r - lr) ** 2 + (g - lg) ** 2 + (b - lb) ** 2;
+    if (!best || distance < best.distance) best = { ...item, distance };
+  }
+  // どの凡例色からも遠い色は危険度として読まない。
+  return best && best.distance <= 120 ** 2 ? best : null;
+}

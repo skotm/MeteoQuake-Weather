@@ -7,7 +7,9 @@ maplibregl.addProtocol("pmtiles", pmtilesProtocol.tile);
 import "maplibre-gl/dist/maplibre-gl.css";
 import { ThemeContext } from "../ui/theme.js";
 import { useGlassSurface } from "../ui/glass.jsx";
-import { fetchWarningAreas, loadAmedasTable, prefectureForCityCode, WARNING_LEVEL_COLOR, AMEDAS_ELEMENT_DEFS, amedasPick, windArrowRotation } from "../data/jma.js";
+import { fetchWarningAreas, loadAmedasTable, prefectureForCityCode, WARNING_LEVEL_COLOR, WARNING_LEVEL_TEXT, AMEDAS_ELEMENT_DEFS, amedasPick, windArrowRotation } from "../data/jma.js";
+import { loadMunicipalities } from "../data/municipalities.js";
+import { buildPlaceLabels } from "../ui/mapLabels.js";
 import { WarningPanel } from "../ui/warningPanel.jsx";
 import {
   amedasEffectiveTimeMs, amedasTimeLabel, buildAmedasFrames, fetchAmedasFrame,
@@ -26,7 +28,7 @@ import {
   WEATHER_CATEGORIES, WDIST_MODE_IDS, fetchPrecipFrames, fetchWdistFrames,
   nearestFrameIndex, validtimeMs,
 } from "../data/distForecast.js";
-import { RISK_ELEMENTS, RISK_LEGEND_LEVELS, fetchRiskTileUrl } from "../data/risk.js";
+import { RISK_ELEMENTS, RISK_LEGEND_LEVELS, fetchRiskTileUrl, riskLevelForPixel, riskTilePixel } from "../data/risk.js";
 import { normalizeMapMaxZoom, resolveMapColors } from "../ui/mapDisplay.js";
 import { focusMapBounds, focusMapPoint } from "../ui/mapFocus.js";
 
@@ -305,11 +307,31 @@ function removeLayerAndSource(map, layerId, sourceId) {
   if (map.getSource(sourceId)) map.removeSource(sourceId);
 }
 
+// 市区町村ポリゴン。警報面塗りと地図タップ判定で共有する。
+// タップ判定だけなら面は見せない（不透明度0）ので、通常は読まない。
+function ensureCitySource(map) {
+  if (!map.getSource("cities")) {
+    map.addSource("cities", {
+      type: "vector",
+      url: `pmtiles://${import.meta.env.BASE_URL}map/cities.pmtiles`,
+      promoteId: "code",
+      attribution: "気象庁",
+    });
+  }
+  if (!map.getLayer("city-hit")) {
+    map.addLayer({
+      id: "city-hit", type: "fill", source: "cities", "source-layer": "cities",
+      paint: { "fill-color": "#000000", "fill-opacity": 0 },
+    });
+  }
+}
+
 // 地図スタイルに glyphs（フォント配信）が無いため symbol の文字は描けない。
 // 外部フォント配信に依存せず、アメダスの数値ラベルと風矢印は canvas で
 // 画像に焼いて登録する。地図が未登録の画像idを要求した時点で生成する
 // （styleimagemissing）ので、実際に表示される値の分だけ作られる。
 const LABEL_IMAGE_PREFIX = "mqw-label|";
+const PLACE_IMAGE_PREFIX = "mqw-place|";
 const ARROW_IMAGE_PREFIX = "mqw-arrow|";
 const LABEL_SCALE = 2; // 高解像度端末用に2倍で焼く
 
@@ -362,9 +384,38 @@ function addArrowImage(map, id) {
   map.addImage(id, ctx.getImageData(0, 0, size, size), { pixelRatio: LABEL_SCALE });
 }
 
+// 地名ラベル。雨・警報の色面の上でも読めるよう、縁取りは太く濃くする。
+// id は mqw-place|文字サイズ|文字色|縁色|地名（地名に | は入らない）。
+function addPlaceImage(map, id) {
+  const [, sizeText, color, halo, ...rest] = id.split("|");
+  const label = rest.join("|");
+  const size = Number(sizeText);
+  if (!label || !color || !halo || !Number.isFinite(size) || map.hasImage(id)) return;
+  const fontPx = size * LABEL_SCALE;
+  const font = `600 ${fontPx}px "Noto Sans JP Variable", "Inter Variable", system-ui, sans-serif`;
+  const probe = document.createElement("canvas").getContext("2d");
+  probe.font = font;
+  const pad = 5 * LABEL_SCALE;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.ceil(probe.measureText(label).width) + pad * 2;
+  canvas.height = fontPx + pad * 2;
+  const ctx = canvas.getContext("2d");
+  ctx.font = font;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = 4 * LABEL_SCALE;
+  ctx.strokeStyle = halo;
+  ctx.strokeText(label, canvas.width / 2, canvas.height / 2);
+  ctx.fillStyle = color;
+  ctx.fillText(label, canvas.width / 2, canvas.height / 2);
+  map.addImage(id, ctx.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: LABEL_SCALE });
+}
+
 function registerLabelImages(map) {
   map.on("styleimagemissing", (event) => {
-    if (event.id.startsWith(LABEL_IMAGE_PREFIX)) addLabelImage(map, event.id);
+    if (event.id.startsWith(PLACE_IMAGE_PREFIX)) addPlaceImage(map, event.id);
+    else if (event.id.startsWith(LABEL_IMAGE_PREFIX)) addLabelImage(map, event.id);
     else if (event.id.startsWith(ARROW_IMAGE_PREFIX)) addArrowImage(map, event.id);
   });
 }
@@ -382,7 +433,7 @@ function pruneLabelImages(map, neededIds) {
 // 分布予報（降水量・天気分布）のコマ取得。表示中だけ取得し、定期的に
 // 取り直す。取り直しでは選択中の時刻を保ち、要素切替では現在に最も
 // 近いコマへ戻す。
-function useDistFrames({ on, modeId, fetcher, refreshMs }) {
+function useDistFrames({ on, modeId, fetcher, refreshMs, active = true }) {
   const [frames, setFrames] = useState([]);
   const [index, setIndex] = useState(0);
   const [state, setState] = useState("idle"); // idle|loading|ok|failed
@@ -390,16 +441,26 @@ function useDistFrames({ on, modeId, fetcher, refreshMs }) {
   const indexRef = useRef(0);
   framesRef.current = frames;
   indexRef.current = index;
+  const resetKeyRef = useRef(null);
   useEffect(() => {
     if (!on) {
       setState("idle");
+      resetKeyRef.current = null;
       return undefined;
     }
+    // 地図タブ非表示・画面非表示の間は取得を止める（表示中のコマは残す）。
+    // 戻ったらこの effect が再実行されて即1回取り直す。
+    if (!active) return undefined;
     let alive = true;
-    let first = true;
-    // 要素切替で前の要素のコマを新しい凡例の下に残さない
-    setFrames([]);
-    setIndex(0);
+    // 要素切替で前の要素のコマを新しい凡例の下に残さない。
+    // 表示復帰だけではコマを捨てない（ちらつき防止）。
+    const resetKey = `${on}:${modeId}`;
+    let first = resetKeyRef.current !== resetKey;
+    if (first) {
+      resetKeyRef.current = resetKey;
+      setFrames([]);
+      setIndex(0);
+    }
     const load = () => {
       if (first) setState("loading");
       fetcher(modeId)
@@ -422,7 +483,7 @@ function useDistFrames({ on, modeId, fetcher, refreshMs }) {
       alive = false;
       clearInterval(timer);
     };
-  }, [on, modeId, fetcher, refreshMs]);
+  }, [on, modeId, fetcher, refreshMs, active]);
   return { frames, index, setIndex, state };
 }
 
@@ -593,6 +654,18 @@ function GradientLegendBar({ stops, unit }) {
 
 export default function MapTab({ t, settings, locationActions, visible = true }) {
   const { tokens, mode } = useContext(ThemeContext);
+  // 前回のレイヤー・要素・シート高さ・地図位置を復元する（初回は既定値）。
+  const [restored] = useState(() => storedSettings.mapState.load());
+  // 地図タブ表示中かつ画面表示中のときだけ定期取得する。
+  const [docVisible, setDocVisible] = useState(
+    () => typeof document === "undefined" || !document.hidden,
+  );
+  useEffect(() => {
+    const onVisibility = () => setDocVisible(!document.hidden);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
+  const active = visible && docVisible;
   const surface = useGlassSurface({ blur: 16 });
   const containerRef = useRef(null);
   const mapRef = useRef(null);
@@ -600,21 +673,21 @@ export default function MapTab({ t, settings, locationActions, visible = true })
   const markerRef = useRef(null);
   const [frames, setFrames] = useState([]);
   const [frameIndex, setFrameIndex] = useState(null);
-  const [radarOn, setRadarOn] = useState(true);
-  const [riskOn, setRiskOn] = useState(false);
-  const [riskElement, setRiskElement] = useState("land");
+  const [radarOn, setRadarOn] = useState(restored.layers.radar);
+  const [riskOn, setRiskOn] = useState(restored.layers.risk);
+  const [riskElement, setRiskElement] = useState(restored.elements.riskElement);
   const [riskState, setRiskState] = useState("idle");
   const [riskTime, setRiskTime] = useState("");
-  const [typhoonOn, setTyphoonOn] = useState(false);
+  const [typhoonOn, setTyphoonOn] = useState(restored.layers.typhoon);
   const [typhoonState, setTyphoonState] = useState("idle"); // idle|loading|ok|none|failed
   const [typhoons, setTyphoons] = useState([]);
   const [selectedTyphoonId, setSelectedTyphoonId] = useState(null);
-  const [himawariOn, setHimawariOn] = useState(false);
-  const [himawariType, setHimawariType] = useState("infrared");
+  const [himawariOn, setHimawariOn] = useState(restored.layers.himawari);
+  const [himawariType, setHimawariType] = useState(restored.elements.himawariType);
   const [himawariState, setHimawariState] = useState("idle");
   const [himawariTime, setHimawariTime] = useState("");
-  const [amedasOn, setAmedasOn] = useState(false);
-  const [amedasElement, setAmedasElement] = useState("temp");
+  const [amedasOn, setAmedasOn] = useState(restored.layers.amedas);
+  const [amedasElement, setAmedasElement] = useState(restored.elements.amedasElement);
   const [amedasState, setAmedasState] = useState("idle"); // idle|loading|ok|failed
   const [amedasLatestMs, setAmedasLatestMs] = useState(null);
   const [amedasTimeMs, setAmedasTimeMs] = useState(null); // 選択中の観測時刻
@@ -627,39 +700,80 @@ export default function MapTab({ t, settings, locationActions, visible = true })
   const amedasSliderTimerRef = useRef(null);
   const amedasLatestRef = useRef(null);
   const [failed, setFailed] = useState(false);
-  const [warningOn, setWarningOn] = useState(false);
+  const [warningOn, setWarningOn] = useState(restored.layers.warning);
   const [warningState, setWarningState] = useState("idle"); // idle|loading|ok|failed
   const [warningAreasList, setWarningAreasList] = useState([]);
   const [warningStale, setWarningStale] = useState(false);
   const [selectedWarningCode, setSelectedWarningCode] = useState(null);
   const warningFlyTokenRef = useRef(0);
   const warningLoadedRef = useRef(false);
-  const [precipOn, setPrecipOn] = useState(false);
-  const [precipMode, setPrecipMode] = useState("precip1h");
+  const [precipOn, setPrecipOn] = useState(restored.layers.precip);
+  const [precipMode, setPrecipMode] = useState(restored.elements.precipMode);
   const precip = useDistFrames({
-    on: precipOn, modeId: precipMode, fetcher: fetchPrecipFrames, refreshMs: 10 * 60 * 1000,
+    on: precipOn, modeId: precipMode, fetcher: fetchPrecipFrames, refreshMs: 10 * 60 * 1000, active,
   });
-  const [wdistOn, setWdistOn] = useState(false);
-  const [wdistMode, setWdistMode] = useState("weather");
+  const [wdistOn, setWdistOn] = useState(restored.layers.wdist);
+  const [wdistMode, setWdistMode] = useState(restored.elements.wdistMode);
   const wdist = useDistFrames({
-    on: wdistOn, modeId: wdistMode, fetcher: fetchWdistFrames, refreshMs: 30 * 60 * 1000,
+    on: wdistOn, modeId: wdistMode, fetcher: fetchWdistFrames, refreshMs: 30 * 60 * 1000, active,
   });
-  const [globalOn, setGlobalOn] = useState(false);
+  const [globalOn, setGlobalOn] = useState(restored.layers.global);
   const [globalState, setGlobalState] = useState("idle");
   const [rainScheme, setRainScheme] = useState(() => storedSettings.rainColorScheme.load());
   const [radarPlaying, setRadarPlaying] = useState(false);
   const [precipPlaying, setPrecipPlaying] = useState(false);
   const [wdistPlaying, setWdistPlaying] = useState(false);
-  const [playSpeed, setPlaySpeed] = useState(1);
-  const [sheetHeight, setSheetHeight] = useState(null);
+  const [playSpeed, setPlaySpeed] = useState(restored.playSpeed);
+  const [sheetHeight, setSheetHeight] = useState(() => (
+    restored.sheetHeight == null
+      ? null
+      : Math.max(120, Math.min(window.innerHeight * 0.85, restored.sheetHeight))
+  ));
   const [sheetDragging, setSheetDragging] = useState(false);
   const [mapFailed, setMapFailed] = useState(false);
+  const [municipalities, setMunicipalities] = useState(null);
+  const [tapInfo, setTapInfo] = useState(null); // 地図タップした市区町村の情報
+  const tapTokenRef = useRef(0);
+  const riskTileUrlRef = useRef(null);
+  const warningCacheRef = useRef(null); // { at, areas } タップ用に取得した警報
+  const cityHitRef = useRef(false); // 市区町村ポリゴンをタップ判定用に読んだか
   const [mapAttempt, setMapAttempt] = useState(0);
   const sheetDragRef = useRef(null);
   const location =
     locationActions.locations.find((item) => item.id === locationActions.selectedId) ??
     locationActions.locations[0] ??
     null;
+
+  // 状態保存。地図位置とシート高さは操作の区切り（moveend・ドラッグ終了）で
+  // refへ入れて保存し、レイヤー・要素は変わるたびに保存する。
+  const viewRef = useRef(restored.view);
+  const sheetHeightRef = useRef(sheetHeight);
+  sheetHeightRef.current = sheetHeight;
+  const persistMapState = () => {
+    storedSettings.mapState.save({
+      layers: {
+        radar: radarOn, risk: riskOn, typhoon: typhoonOn, amedas: amedasOn,
+        himawari: himawariOn, warning: warningOn, precip: precipOn,
+        wdist: wdistOn, global: globalOn,
+      },
+      elements: { riskElement, himawariType, amedasElement, precipMode, wdistMode },
+      playSpeed,
+      sheetHeight: sheetHeightRef.current,
+      view: viewRef.current,
+    });
+  };
+  const persistRef = useRef(persistMapState);
+  persistRef.current = persistMapState;
+  useEffect(() => {
+    if (sheetHeight == null) return undefined;
+    const id = setTimeout(() => persistRef.current(), 400);
+    return () => clearTimeout(id);
+  }, [sheetHeight]);
+  useEffect(() => {
+    persistRef.current();
+  }, [radarOn, riskOn, typhoonOn, amedasOn, himawariOn, warningOn, precipOn,
+    wdistOn, globalOn, riskElement, himawariType, amedasElement, precipMode,
+    wdistMode, playSpeed]);
 
   // 再生は地図タブ表示中だけ。タブ離脱・画面非表示で止める。
   useFramePlayback({
@@ -761,10 +875,10 @@ export default function MapTab({ t, settings, locationActions, visible = true })
     if (!map) return;
     const token = ++warningFlyTokenRef.current;
     const loadedBbox = () => {
-      if (!map.getSource("warning-areas")) return null;
+      if (!map.getSource("cities")) return null;
       let features;
       try {
-        features = map.querySourceFeatures("warning-areas", {
+        features = map.querySourceFeatures("cities", {
           sourceLayer: "cities",
           filter: ["==", ["get", "code"], area.code],
         });
@@ -824,6 +938,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
   };
 
   useEffect(() => {
+    if (!active) return undefined;
     let alive = true;
     const load = () => {
       fetchFrames()
@@ -861,7 +976,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
       alive = false;
       clearInterval(timer);
     };
-  }, []);
+  }, [active]);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return undefined;
@@ -914,8 +1029,10 @@ export default function MapTab({ t, settings, locationActions, visible = true })
           },
         ],
       },
-        center: location ? [location.longitude, location.latitude] : [138.25, 37.5],
-        zoom: location ? 8 : 5,
+        center: restored.view
+          ? [restored.view.longitude, restored.view.latitude]
+          : location ? [location.longitude, location.latitude] : [138.25, 37.5],
+        zoom: restored.view ? restored.view.zoom : location ? 8 : 5,
         maxZoom: normalizeMapMaxZoom(settings?.mapMaxZoom),
         attributionControl: false,
         // 高解像度端末で描画バッファが膨らまないよう上限を付ける
@@ -934,6 +1051,26 @@ export default function MapTab({ t, settings, locationActions, visible = true })
     };
     canvas.addEventListener("webglcontextlost", onContextLost);
     registerLabelImages(map);
+    // 地名ラベルは後から足されるレイヤー（レーダー等）の下に沈まないよう、
+    // スタイル変更のたびに最上位へ戻す。
+    map.on("styledata", () => {
+      const layers = map.getStyle()?.layers ?? [];
+      const ids = layers.map((layer) => layer.id);
+      for (const id of ["place-label-pref", "place-label-city"]) {
+        if (ids.includes(id) && ids[ids.length - 1] !== id
+          && !(id === "place-label-pref" && ids[ids.length - 1] === "place-label-city")) {
+          try { map.moveLayer(id); } catch { /* 読み込み途中は次回に回す */ }
+        }
+      }
+    });
+    // 地図位置は操作の区切りで保存し、再起動後に復元する。
+    let viewSaveTimer = null;
+    map.on("moveend", () => {
+      const center = map.getCenter();
+      viewRef.current = { longitude: center.lng, latitude: center.lat, zoom: map.getZoom() };
+      if (viewSaveTimer) clearTimeout(viewSaveTimer);
+      viewSaveTimer = setTimeout(() => persistRef.current(), 400);
+    });
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
     mapRef.current = map;
     if (location) {
@@ -991,6 +1128,79 @@ export default function MapTab({ t, settings, locationActions, visible = true })
     if (map.getZoom() > maxZoom) map.easeTo({ zoom: maxZoom, duration: 300 });
   }, [settings?.mapMaxZoom, mapAttempt]);
 
+  const locationMovedRef = useRef(false);
+  // 地名ラベル用の市区町村辞書。ラベル表示中だけ取得し、以後は保持する。
+  useEffect(() => {
+    if (settings?.mapLabels === false || municipalities) return undefined;
+    let alive = true;
+    loadMunicipalities()
+      .then((list) => { if (alive) setMunicipalities(list); })
+      .catch(() => { /* ラベルが出ないだけにする */ });
+    return () => { alive = false; };
+  }, [settings?.mapLabels, municipalities]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return undefined;
+    const clear = () => {
+      removeLayerAndSource(map, "place-label-city", "place-label-city");
+      removeLayerAndSource(map, "place-label-pref", "place-label-pref");
+    };
+    if (settings?.mapLabels === false || !municipalities) {
+      if (map.isStyleLoaded()) clear();
+      return undefined;
+    }
+    const labels = buildPlaceLabels(municipalities, settings?.locale);
+    const textColor = mode === "dark" ? "#eef3f8" : "#26313c";
+    const haloColor = mode === "dark" ? "rgba(8,12,18,0.72)" : "rgba(255,255,255,0.85)";
+    const withIcons = (collection, size) => ({
+      type: "FeatureCollection",
+      features: collection.features.map((feature) => ({
+        ...feature,
+        properties: {
+          ...feature.properties,
+          iconId: `${PLACE_IMAGE_PREFIX}${size}|${textColor}|${haloColor}|${feature.properties.name}`,
+        },
+      })),
+    });
+    const apply = () => {
+      const specs = [
+        {
+          id: "place-label-pref", data: withIcons(labels.prefectures, 12),
+          minzoom: 4.8, maxzoom: 9.2,
+          opacity: ["interpolate", ["linear"], ["zoom"], 4.8, 0, 5.4, 1, 8.6, 1, 9.2, 0],
+        },
+        {
+          id: "place-label-city", data: withIcons(labels.cities, 11),
+          minzoom: 7, maxzoom: 22,
+          opacity: ["interpolate", ["linear"], ["zoom"], 7, 0, 7.6, 1],
+        },
+      ];
+      for (const spec of specs) {
+        if (map.getSource(spec.id)) {
+          map.getSource(spec.id).setData(spec.data);
+          continue;
+        }
+        map.addSource(spec.id, { type: "geojson", data: spec.data });
+        map.addLayer({
+          id: spec.id, type: "symbol", source: spec.id,
+          minzoom: spec.minzoom, maxzoom: spec.maxzoom,
+          layout: {
+            "icon-image": ["get", "iconId"],
+            "icon-allow-overlap": false,
+            "icon-ignore-placement": false,
+            "icon-padding": spec.id === "place-label-pref" ? 0 : 2,
+            "symbol-sort-key": ["get", "rank"],
+          },
+          paint: { "icon-opacity": spec.opacity },
+        });
+      }
+    };
+    if (map.isStyleLoaded()) apply();
+    else map.once("load", apply);
+    return undefined;
+  }, [municipalities, settings?.mapLabels, settings?.locale, mode, mapAttempt]);
+
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -1005,6 +1215,12 @@ export default function MapTab({ t, settings, locationActions, visible = true })
         .addTo(map);
     } else {
       markerRef.current.setLngLat([location.longitude, location.latitude]);
+    }
+    // 復元した地図位置がある初回は、登録地点へ飛ばさずそのまま出す。
+    // 地点を切り替えたときだけ移動する。
+    if (!locationMovedRef.current) {
+      locationMovedRef.current = true;
+      if (restored.view) return;
     }
     map.easeTo({ center: [location.longitude, location.latitude], zoom: Math.max(map.getZoom(), 8) });
   }, [location]);
@@ -1042,10 +1258,12 @@ export default function MapTab({ t, settings, locationActions, visible = true })
       setRiskState("idle");
       return undefined;
     }
+    if (!active) return undefined;
     const load = () => {
       fetchRiskTileUrl(riskElement)
         .then(({ url, validtime }) => {
           if (!alive) return;
+          riskTileUrlRef.current = url;
           setRiskTime(validtime);
           const apply = () => {
             clear();
@@ -1080,7 +1298,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
       alive = false;
       clearInterval(timer);
     };
-  }, [riskOn, riskElement]);
+  }, [riskOn, riskElement, active]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1098,6 +1316,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
       setSelectedTyphoonId(null);
       return undefined;
     }
+    if (!active) return undefined;
     setTyphoonState((prev) => (prev === "ok" || prev === "none" ? prev : "loading"));
     const load = () => {
       fetchTyphoons()
@@ -1165,7 +1384,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
       alive = false;
       clearInterval(timer);
     };
-  }, [typhoonOn]);
+  }, [typhoonOn, active]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -1177,6 +1396,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
       setHimawariState("idle");
       return undefined;
     }
+    if (!active) return undefined;
     const load = () => {
       fetchHimawariTileUrl(himawariType)
         .then(({ url, validtime }) => {
@@ -1213,12 +1433,12 @@ export default function MapTab({ t, settings, locationActions, visible = true })
       alive = false;
       clearInterval(timer);
     };
-  }, [himawariOn, himawariType]);
+  }, [himawariOn, himawariType, active]);
 
   // アメダス: 最新時刻の取得（10分ごと）。最新を見ている間は追従し、
   // 過去へ巻き戻している間は選択中の時刻を保つ。
   useEffect(() => {
-    if (!amedasOn) return undefined;
+    if (!amedasOn || !active) return undefined;
     let alive = true;
     const loadLatest = () => {
       fetchAmedasLatestMs()
@@ -1243,7 +1463,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
       alive = false;
       clearInterval(timer);
     };
-  }, [amedasOn]);
+  }, [amedasOn, active]);
 
   // アメダス: 選択中の時刻のコマを表示する。全国コマは大きいため取得は
   // キャッシュ付き（data/amedas.js）で、要素切替では取り直さない。
@@ -1352,30 +1572,134 @@ export default function MapTab({ t, settings, locationActions, visible = true })
     };
   }, [amedasOn, amedasElement, amedasTimeMs, tokens.text]);
 
-  // アメダス: 観測点クリックで詳細パネルを開く。
+  // 地図タップ: アメダス観測点（周囲12px）を最優先し、次に市区町村の
+  // 警報・注意報（キキクル表示中はその場所の危険度も）を出す。
+  const tapContextRef = useRef({});
+  tapContextRef.current = {
+    amedasOn, warningAreasList, warningState, riskOn, riskElement, municipalities,
+  };
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !amedasOn) return undefined;
-    const onClick = (event) => {
-      if (!map.getLayer("amedas")) return;
-      // 点は小さいため、タップ位置の周囲12pxまで拾う
-      const { x, y } = event.point;
-      const feature = map.queryRenderedFeatures(
-        [[x - 12, y - 12], [x + 12, y + 12]], { layers: ["amedas"] },
-      )[0];
-      if (!feature) return;
-      const station = {
-        code: feature.properties.code,
-        nameJa: feature.properties.nameJa,
-        nameEn: feature.properties.nameEn,
-      };
-      amedasSelectedRef.current = station;
-      setAmedasSelected(station);
-      setAmedasDetailEntry(amedasEntriesRef.current.get(station.code) ?? null);
+    if (!map) return undefined;
+    const sampleRisk = async (lngLat, element) => {
+      const template = riskTileUrlRef.current;
+      if (!template) return { element, levelId: null, failed: true };
+      try {
+        const tile = riskTilePixel(lngLat.lng, lngLat.lat, 10);
+        const url = template
+          .replace("{z}", String(tile.z))
+          .replace("{x}", String(tile.x))
+          .replace("{y}", String(tile.y));
+        const response = await fetch(url);
+        if (!response.ok) {
+          // タイルが無い場所は色なしとして扱う
+          return { element, levelId: null, failed: false };
+        }
+        const bitmap = await createImageBitmap(await response.blob());
+        const canvas = document.createElement("canvas");
+        canvas.width = 1;
+        canvas.height = 1;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        ctx.drawImage(
+          bitmap,
+          (tile.px / 256) * bitmap.width, (tile.py / 256) * bitmap.height, 1, 1,
+          0, 0, 1, 1,
+        );
+        bitmap.close?.();
+        const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+        const level = riskLevelForPixel(r, g, b, a);
+        return { element, levelId: level?.id ?? null, failed: false };
+      } catch {
+        return { element, levelId: null, failed: true };
+      }
+    };
+    const onClick = async (event) => {
+      const ctx = tapContextRef.current;
+      const token = ++tapTokenRef.current;
+      if (ctx.amedasOn && map.getLayer("amedas")) {
+        // 点は小さいため、タップ位置の周囲12pxまで拾う
+        const { x, y } = event.point;
+        const feature = map.queryRenderedFeatures(
+          [[x - 12, y - 12], [x + 12, y + 12]], { layers: ["amedas"] },
+        )[0];
+        if (feature) {
+          const station = {
+            code: feature.properties.code,
+            nameJa: feature.properties.nameJa,
+            nameEn: feature.properties.nameEn,
+          };
+          amedasSelectedRef.current = station;
+          setAmedasSelected(station);
+          setAmedasDetailEntry(amedasEntriesRef.current.get(station.code) ?? null);
+          setTapInfo(null);
+          return;
+        }
+      }
+      // 市区町村ポリゴンはタップされて初めて読む（通常時の通信を増やさない）
+      const queryCity = () => (map.getLayer("city-hit")
+        ? map.queryRenderedFeatures(event.point, { layers: ["city-hit"] })[0]
+        : null);
+      let cityFeature = queryCity();
+      if (!cityFeature) {
+        cityHitRef.current = true;
+        try {
+          ensureCitySource(map);
+        } catch {
+          return;
+        }
+        await new Promise((resolve) => {
+          const timer = setTimeout(resolve, 3000);
+          map.once("idle", () => { clearTimeout(timer); resolve(); });
+        });
+        if (token !== tapTokenRef.current) return;
+        cityFeature = queryCity();
+      }
+      if (!cityFeature) {
+        setTapInfo(null);
+        return;
+      }
+      const code = String(cityFeature.properties?.code ?? cityFeature.id ?? "");
+      if (!code) {
+        setTapInfo(null);
+        return;
+      }
+      setTapInfo({ status: "loading", code });
+      const municipality = ctx.municipalities?.find((m) => m.code === code) ?? null;
+      const pref = prefectureForCityCode(code);
+      // 警報は面塗り表示中の取得分を優先し、無ければタップ時に1回だけ取る
+      // （5分キャッシュ）。失敗したら「未確認」として分ける。
+      let areas = null;
+      if (ctx.warningState === "ok") {
+        areas = ctx.warningAreasList;
+      } else if (warningCacheRef.current
+        && Date.now() - warningCacheRef.current.at < 5 * 60 * 1000) {
+        areas = warningCacheRef.current.areas;
+      } else {
+        try {
+          areas = (await fetchWarningAreas()).areas;
+          warningCacheRef.current = { at: Date.now(), areas };
+        } catch {
+          areas = null;
+        }
+      }
+      const area = areas?.find((item) => item.code === code) ?? null;
+      const risk = ctx.riskOn
+        ? await sampleRisk(event.lngLat, ctx.riskElement)
+        : null;
+      if (token !== tapTokenRef.current) return;
+      setTapInfo({
+        status: "ok",
+        code,
+        nameJa: municipality?.name ?? area?.nameJa ?? code,
+        prefJa: pref?.nameJa ?? area?.prefJa ?? "",
+        prefEn: pref?.nameEn ?? area?.prefEn ?? "",
+        kinds: areas == null ? null : (area?.kinds ?? []),
+        risk,
+      });
     };
     map.on("click", onClick);
     return () => map.off("click", onClick);
-  }, [amedasOn]);
+  }, [mapAttempt]);
 
   // スライダーは操作が落ち着いてから取得する（全国コマを連続取得しない）。
   const amedasFrames = buildAmedasFrames(amedasLatestMs);
@@ -1400,8 +1724,10 @@ export default function MapTab({ t, settings, locationActions, visible = true })
     if (!map) return undefined;
     let alive = true;
     const clear = () => {
-      removeLayerAndSource(map, "warning-areas-line", "warning-areas");
-      removeLayerAndSource(map, "warning-areas", "warning-areas");
+      if (map.getLayer("warning-areas-line")) map.removeLayer("warning-areas-line");
+      if (map.getLayer("warning-areas")) map.removeLayer("warning-areas");
+      // タップ判定用に読んだ市区町村ポリゴンは残す
+      if (!cityHitRef.current) removeLayerAndSource(map, "city-hit", "cities");
     };
     if (!warningOn) {
       if (map.isStyleLoaded()) clear();
@@ -1411,6 +1737,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
       setSelectedWarningCode(null);
       return undefined;
     }
+    if (!active) return undefined;
     const load = () => {
       // 面塗りのレベルと区域一覧は同じ1回の取得から作る
       setWarningState((prev) => (prev === "ok" ? prev : "loading"));
@@ -1422,22 +1749,17 @@ export default function MapTab({ t, settings, locationActions, visible = true })
           setWarningStale(false);
           setWarningState("ok");
           const apply = () => {
-            if (!map.getSource("warning-areas")) {
-              map.addSource("warning-areas", {
-                type: "vector",
-                url: `pmtiles://${import.meta.env.BASE_URL}map/cities.pmtiles`,
-                promoteId: "code",
-                attribution: "気象庁",
-              });
+            ensureCitySource(map);
+            if (!map.getLayer("warning-areas")) {
               map.addLayer({
-                id: "warning-areas", type: "fill", source: "warning-areas", "source-layer": "cities",
+                id: "warning-areas", type: "fill", source: "cities", "source-layer": "cities",
                 paint: {
                   "fill-color": ["match", ["feature-state", "level"], 4, WARNING_LEVEL_COLOR[4], 3, WARNING_LEVEL_COLOR[3], 2, WARNING_LEVEL_COLOR[2], 1, WARNING_LEVEL_COLOR[1], "rgba(0,0,0,0)"],
                   "fill-opacity": ["match", ["feature-state", "level"], 4, 0.6, 3, 0.55, 2, 0.45, 1, 0.35, 0],
                 },
               });
               map.addLayer({
-                id: "warning-areas-line", type: "line", source: "warning-areas", "source-layer": "cities",
+                id: "warning-areas-line", type: "line", source: "cities", "source-layer": "cities",
                 paint: {
                   "line-color": ["match", ["feature-state", "level"], 4, WARNING_LEVEL_COLOR[4], 3, WARNING_LEVEL_COLOR[3], 2, WARNING_LEVEL_COLOR[2], 1, WARNING_LEVEL_COLOR[1], "rgba(0,0,0,0)"],
                   "line-width": 1,
@@ -1445,9 +1767,9 @@ export default function MapTab({ t, settings, locationActions, visible = true })
                 },
               });
             }
-            map.removeFeatureState({ source: "warning-areas", sourceLayer: "cities" });
+            map.removeFeatureState({ source: "cities", sourceLayer: "cities" });
             for (const [code, level] of Object.entries(levels)) {
-              map.setFeatureState({ source: "warning-areas", sourceLayer: "cities", id: code }, { level });
+              map.setFeatureState({ source: "cities", sourceLayer: "cities", id: code }, { level });
             }
           };
           if (map.isStyleLoaded()) apply();
@@ -1464,7 +1786,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
     load();
     const timer = setInterval(load, 5 * 60 * 1000);
     return () => { alive = false; clearInterval(timer); };
-  }, [warningOn]);
+  }, [warningOn, active]);
 
   // 降水量予報（1時間・3時間・24時間積算）。配色はレーダーと共通で、
   // 代替配色の変換も同じ経路を通す。
@@ -1523,6 +1845,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
       setGlobalState("idle");
       return undefined;
     }
+    if (!active) return undefined;
     const load = () => {
       fetchGlobalRadar()
         .then(({ url }) => {
@@ -1551,7 +1874,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
     load();
     const timer = setInterval(load, 10 * 60 * 1000);
     return () => { alive = false; clearInterval(timer); map.off("error", onError); };
-  }, [globalOn]);
+  }, [globalOn, active]);
 
   const frame = frameIndex != null ? frames[frameIndex] : null;
   // 目盛りで目立たせる「現在」: レーダーは最後の実況コマ、
@@ -1565,9 +1888,247 @@ export default function MapTab({ t, settings, locationActions, visible = true })
   const precipFrame = precip.frames[precip.index] ?? null;
   const wdistFrame = wdist.frames[wdist.index] ?? null;
 
+  // 時刻・凡例はシートを畳んでも見えるよう地図上の固定表示（HUD）に出す。
+  // シートはレイヤー選択と詳細（スライダー・一覧・詳細パネル）専用にする。
+  const hudItems = [];
+  if (radarOn) {
+    hudItems.push(
+      <div key="radar" className="map-hud-line">
+        <strong>{t.map.radar}</strong>
+        <span>
+          {failed && frames.length === 0
+            ? t.map.unconfirmed
+            : frame
+              ? `${frameTimeLabel(frame, settings.locale)} · ${frame.kind === "forecast" ? t.map.forecast : t.map.observed}`
+              : t.weather.loading}
+        </span>
+      </div>,
+    );
+  }
+  if (precipOn) {
+    hudItems.push(
+      <div key="precip" className="map-hud-line">
+        <strong>{t.map.precipForecast}（{t.map.precipModes[precipMode]}）</strong>
+        <span>
+          {precip.state === "failed"
+            ? t.map.layerUnconfirmed
+            : precipFrame
+              ? `${frameDateTimeLabel(precipFrame, settings.locale)} · ${validtimeMs(precipFrame.validtime) > Date.now() ? t.map.forecast : t.map.observed}`
+              : t.weather.loading}
+        </span>
+      </div>,
+    );
+  }
+  if (radarOn || precipOn) {
+    hudItems.push(
+      <div key="rain-legend" className="map-hud-legend">
+        <span style={{ color: tokens.textSecondary }}>
+          {precipOn
+            ? `${t.map.precipAmount} ${PRECIP_MODES[precipMode].unit}`
+            : `${t.map.rainIntensity} ${RAIN_UNIT}`}
+        </span>
+        <RainLegendBar
+          schemeId={rainScheme}
+          bounds={precipOn ? PRECIP_MODES[precipMode].bounds : RAIN_BOUNDS}
+        />
+      </div>,
+    );
+  }
+  if (wdistOn) {
+    hudItems.push(
+      <div key="wdist" className="map-hud-line">
+        <strong>{t.map.wdist}（{t.map.wdistModes[wdistMode]}）</strong>
+        <span>
+          {wdist.state === "failed"
+            ? t.map.layerUnconfirmed
+            : wdistFrame
+              ? frameDateTimeLabel(wdistFrame, settings.locale)
+              : t.weather.loading}
+        </span>
+      </div>,
+    );
+    if (wdist.state !== "failed") {
+      hudItems.push(
+        <div key="wdist-legend" className="map-hud-legend">
+          {wdistMode === "temperature"
+            ? (
+              <>
+                <span style={{ color: tokens.textSecondary }}>℃</span>
+                <TempLegendBar />
+              </>
+            )
+            : <WeatherCategoryLegend t={t} />}
+        </div>,
+      );
+    }
+  }
+  if (riskOn) {
+    hudItems.push(
+      <div key="risk" className="map-hud-line">
+        <strong>{t.map.risk}（{t.map.riskElements[riskElement]}）</strong>
+        <span>
+          {riskState === "failed"
+            ? t.map.layerUnconfirmed
+            : riskTime
+              ? frameTimeLabel({ validtime: riskTime }, settings.locale)
+              : t.weather.loading}
+        </span>
+      </div>,
+    );
+    if (riskState !== "failed") {
+      hudItems.push(
+        <div key="risk-legend" className="map-hud-legend">
+          <span className="map-warning-legend">
+            {RISK_LEGEND_LEVELS.map((item) => (
+              <span key={item.id} className="map-warning-legend-item">
+                <span
+                  className="map-warning-legend-swatch"
+                  style={{ background: item.color, borderColor: tokens.cardBorder }}
+                />
+                {t.map.riskLegendLevels[item.id]}
+              </span>
+            ))}
+          </span>
+        </div>,
+      );
+    }
+  }
+  if (warningOn) {
+    hudItems.push(
+      <div key="warning" className="map-hud-line">
+        <strong>{t.map.warningFill}</strong>
+        <span>{warningState === "failed" ? t.map.layerUnconfirmed : t.map.warningFillLegend}</span>
+      </div>,
+    );
+  }
+  if (amedasOn) {
+    hudItems.push(
+      <div key="amedas" className="map-hud-line">
+        <strong>{t.map.amedas}（{t.map.amedasElements[amedasElement]}）</strong>
+        <span>
+          {amedasState === "failed"
+            ? t.map.layerUnconfirmed
+            : amedasShownMs != null
+              ? amedasTimeLabel(amedasShownMs)
+              : t.weather.loading}
+        </span>
+      </div>,
+    );
+    if (amedasState !== "failed") {
+      hudItems.push(
+        <div key="amedas-legend" className="map-hud-legend">
+          <GradientLegendBar
+            stops={AMEDAS_ELEMENT_DEFS[amedasElement].stops}
+            unit={AMEDAS_ELEMENT_DEFS[amedasElement].unit}
+          />
+        </div>,
+      );
+    }
+  }
+  if (himawariOn) {
+    hudItems.push(
+      <div key="himawari" className="map-hud-line">
+        <strong>{t.map.himawari}</strong>
+        <span>
+          {himawariState === "failed"
+            ? t.map.layerUnconfirmed
+            : himawariTime
+              ? `${frameTimeLabel({ validtime: himawariTime }, settings.locale)} · ${t.map.himawariLegend[himawariType]}`
+              : t.weather.loading}
+        </span>
+      </div>,
+    );
+  }
+  if (typhoonOn && typhoonState === "ok") {
+    hudItems.push(
+      <div key="typhoon" className="map-hud-line">
+        <strong>{t.map.typhoon}</strong>
+        <span>{t.map.typhoonLegend}</span>
+      </div>,
+    );
+  }
+  if (globalOn) {
+    hudItems.push(
+      <div key="global" className="map-hud-line">
+        <strong>{t.map.globalRadar}</strong>
+        <span>{globalState === "failed" ? t.map.layerUnconfirmed : t.map.globalRadarLegend}</span>
+      </div>,
+    );
+  }
+
+  const overlayStyle = {
+    background: surface.background,
+    backdropFilter: surface.backdropFilter,
+    WebkitBackdropFilter: surface.backdropFilter,
+    boxShadow: `inset 0 0 0 0.75px ${tokens.rimLight}, inset 0 1px 0 ${tokens.rimHighlight}`,
+    color: tokens.text,
+  };
+
   return (
     <section className="map-page">
       <div ref={containerRef} className="map-canvas" />
+      {(hudItems.length > 0 || tapInfo) && (
+        <div className="map-overlay">
+          {hudItems.length > 0 && (
+            <div className="map-hud" style={overlayStyle}>{hudItems}</div>
+          )}
+          {tapInfo && (
+            <div className="map-tap-card" style={overlayStyle} role="status">
+              <button
+                type="button"
+                className="map-tap-close"
+                aria-label={t.home.close}
+                style={{ color: tokens.textSecondary }}
+                onClick={() => { tapTokenRef.current += 1; setTapInfo(null); }}
+              >
+                ×
+              </button>
+              {tapInfo.status === "loading" ? (
+                <span style={{ color: tokens.textSecondary }}>{t.weather.loading}</span>
+              ) : (
+                <>
+                  <div className="map-tap-name">
+                    <strong>{tapInfo.nameJa}</strong>
+                    <span style={{ color: tokens.textSecondary }}>
+                      {settings.locale === "en" ? tapInfo.prefEn : tapInfo.prefJa}
+                    </span>
+                  </div>
+                  {tapInfo.kinds == null ? (
+                    <div style={{ color: tokens.textSecondary }}>{t.map.tapUnconfirmed}</div>
+                  ) : tapInfo.kinds.length === 0 ? (
+                    <div style={{ color: tokens.textSecondary }}>{t.map.tapNoWarning}</div>
+                  ) : (
+                    <div className="map-tap-kinds">
+                      {tapInfo.kinds.map((kind) => (
+                        <span
+                          key={kind.code}
+                          className="map-tap-kind"
+                          style={{
+                            background: WARNING_LEVEL_COLOR[kind.level],
+                            color: WARNING_LEVEL_TEXT[kind.level],
+                          }}
+                        >
+                          {settings.locale === "en" ? kind.en : kind.ja}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {tapInfo.risk && (
+                    <div className="map-tap-risk" style={{ color: tokens.textSecondary }}>
+                      {t.map.risk}（{t.map.riskElements[tapInfo.risk.element]}）:{" "}
+                      {tapInfo.risk.failed
+                        ? t.map.layerUnconfirmed
+                        : tapInfo.risk.levelId
+                          ? t.map.riskLegendLevels[tapInfo.risk.levelId]
+                          : t.map.riskNone}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
       {mapFailed && (
         <div className="map-failed" role="alert">
           <p>{t.map.failed}</p>
@@ -1646,13 +2207,6 @@ export default function MapTab({ t, settings, locationActions, visible = true })
         </div>
         <div className="map-panel-head">
           <strong>{t.map.radar}</strong>
-          <span style={{ color: tokens.textSecondary }}>
-            {failed && frames.length === 0
-              ? t.map.unconfirmed
-              : frame
-                ? `${frameTimeLabel(frame, settings.locale)} · ${frame.kind === "forecast" ? t.map.forecast : t.map.observed}`
-                : t.weather.loading}
-          </span>
           <button
             type="button"
             className="map-toggle"
@@ -1677,37 +2231,31 @@ export default function MapTab({ t, settings, locationActions, visible = true })
           />
         )}
         {(radarOn || precipOn) && (
-          <div className="map-rain-legend-block">
-            <div className="map-rain-legend-head">
-              <span style={{ color: tokens.textSecondary }}>
-                {precipOn
-                  ? `${t.map.precipAmount} ${PRECIP_MODES[precipMode].unit}`
-                  : `${t.map.rainIntensity} ${RAIN_UNIT}`}
-              </span>
-              <span className="map-rain-schemes">
-                {Object.keys(RAIN_COLOR_SCHEMES).map((schemeId) => (
-                  <button
-                    key={schemeId}
-                    type="button"
-                    className="map-toggle"
-                    aria-pressed={rainScheme === schemeId}
-                    style={{
-                      color: rainScheme === schemeId ? tokens.text : tokens.textSecondary,
-                      borderColor: tokens.cardBorder,
-                      background: rainScheme === schemeId ? tokens.cardBackground : "transparent",
-                      fontWeight: rainScheme === schemeId ? 600 : 400,
-                    }}
-                    onClick={() => changeRainScheme(schemeId)}
-                  >
-                    {t.map.rainSchemes[schemeId]}
-                  </button>
-                ))}
-              </span>
-            </div>
-            <RainLegendBar
-              schemeId={rainScheme}
-              bounds={precipOn ? PRECIP_MODES[precipMode].bounds : RAIN_BOUNDS}
-            />
+          <div className="map-rain-legend-head" style={{ marginTop: 8 }}>
+            <span style={{ color: tokens.textSecondary, fontSize: 12 }}>
+              {precipOn
+                ? `${t.map.precipAmount} ${PRECIP_MODES[precipMode].unit}`
+                : `${t.map.rainIntensity} ${RAIN_UNIT}`}
+            </span>
+            <span className="map-rain-schemes">
+              {Object.keys(RAIN_COLOR_SCHEMES).map((schemeId) => (
+                <button
+                  key={schemeId}
+                  type="button"
+                  className="map-toggle"
+                  aria-pressed={rainScheme === schemeId}
+                  style={{
+                    color: rainScheme === schemeId ? tokens.text : tokens.textSecondary,
+                    borderColor: tokens.cardBorder,
+                    background: rainScheme === schemeId ? tokens.cardBackground : "transparent",
+                    fontWeight: rainScheme === schemeId ? 600 : 400,
+                  }}
+                  onClick={() => changeRainScheme(schemeId)}
+                >
+                  {t.map.rainSchemes[schemeId]}
+                </button>
+              ))}
+            </span>
           </div>
         )}
         <div className="map-layers">
@@ -1818,31 +2366,8 @@ export default function MapTab({ t, settings, locationActions, visible = true })
             </button>
           ))}
         </div>
-        {(riskOn || typhoonOn || amedasOn || himawariOn || warningOn || precipOn || wdistOn || globalOn) && (
+        {(typhoonOn || amedasOn || warningOn || precipOn || wdistOn) && (
           <div className="map-legend" style={{ color: tokens.textSecondary }}>
-            {riskOn && (
-              <div>
-                {t.map.risk}（{t.map.riskElements[riskElement]}）
-                {riskState === "failed"
-                  ? `: ${t.map.layerUnconfirmed}`
-                  : (
-                    <>
-                      {riskTime ? ` ${frameTimeLabel({ validtime: riskTime }, settings.locale)} · ` : ": "}
-                      <span className="map-warning-legend">
-                        {RISK_LEGEND_LEVELS.map((item) => (
-                          <span key={item.id} className="map-warning-legend-item">
-                            <span
-                              className="map-warning-legend-swatch"
-                              style={{ background: item.color, borderColor: tokens.cardBorder }}
-                            />
-                            {t.map.riskLegendLevels[item.id]}
-                          </span>
-                        ))}
-                      </span>
-                    </>
-                  )}
-              </div>
-            )}
             {typhoonOn && (
               <div style={{ marginTop: 4 }}>
                 <TyphoonPanel
@@ -1854,18 +2379,6 @@ export default function MapTab({ t, settings, locationActions, visible = true })
                   selectedId={selectedTyphoonId}
                   onSelect={selectTyphoon}
                 />
-                {typhoonState === "ok" && (
-                  <div style={{ marginTop: 6 }}>{t.map.typhoonLegend}</div>
-                )}
-              </div>
-            )}
-            {himawariOn && (
-              <div>
-                {t.map.himawari}: {himawariState === "failed"
-                  ? t.map.layerUnconfirmed
-                  : himawariTime
-                    ? `${frameTimeLabel({ validtime: himawariTime }, settings.locale)} · ${t.map.himawariLegend[himawariType]}`
-                    : t.weather.loading}
               </div>
             )}
             {warningOn && (
@@ -1882,14 +2395,10 @@ export default function MapTab({ t, settings, locationActions, visible = true })
                 />
               </div>
             )}
-            {precipOn && (
+            {precipOn && precip.frames.length > 1 && (
               <div>
-                {t.map.precipForecast}（{t.map.precipModes[precipMode]}）: {precip.state === "failed"
-                  ? t.map.layerUnconfirmed
-                  : precipFrame
-                    ? `${frameDateTimeLabel(precipFrame, settings.locale)} · ${validtimeMs(precipFrame.validtime) > Date.now() ? t.map.forecast : t.map.observed}`
-                    : t.weather.loading}
-                {precip.frames.length > 1 && (
+                {t.map.precipForecast}（{t.map.precipModes[precipMode]}）
+                {(
                   <FrameSlider
                     t={t}
                     length={precip.frames.length}
@@ -1905,56 +2414,26 @@ export default function MapTab({ t, settings, locationActions, visible = true })
                 )}
               </div>
             )}
-            {wdistOn && (
+            {wdistOn && wdist.frames.length > 1 && (
               <div>
-                {t.map.wdist}（{t.map.wdistModes[wdistMode]}）: {wdist.state === "failed"
-                  ? t.map.layerUnconfirmed
-                  : wdistFrame
-                    ? `${frameDateTimeLabel(wdistFrame, settings.locale)} · ${t.map.wdistLegend[wdistMode]}`
-                    : t.weather.loading}
-                {wdist.state !== "failed" && (wdistMode === "temperature"
-                  ? (
-                    <div className="map-temp-legend-block">
-                      <span style={{ color: tokens.textSecondary }}>℃</span>
-                      <TempLegendBar />
-                    </div>
-                  )
-                  : <div><WeatherCategoryLegend t={t} /></div>)}
-                {wdist.frames.length > 1 && (
-                  <FrameSlider
-                    t={t}
-                    length={wdist.frames.length}
-                    index={wdist.index}
-                    onChange={wdist.setIndex}
-                    playing={wdistPlaying}
-                    onTogglePlay={toggleWdistPlay}
-                    speed={playSpeed}
-                    onCycleSpeed={cyclePlaySpeed}
-                    nowIndex={wdistNowIndex}
-                    ariaLabel={t.map.wdist}
-                  />
-                )}
-              </div>
-            )}
-            {globalOn && (
-              <div>
-                {t.map.globalRadar}: {globalState === "failed" ? t.map.layerUnconfirmed : t.map.globalRadarLegend}{" "}
-                <a href="https://www.rainviewer.com/" target="_blank" rel="noreferrer">RainViewer</a>
+                {t.map.wdist}（{t.map.wdistModes[wdistMode]}）
+                <FrameSlider
+                  t={t}
+                  length={wdist.frames.length}
+                  index={wdist.index}
+                  onChange={wdist.setIndex}
+                  playing={wdistPlaying}
+                  onTogglePlay={toggleWdistPlay}
+                  speed={playSpeed}
+                  onCycleSpeed={cyclePlaySpeed}
+                  nowIndex={wdistNowIndex}
+                  ariaLabel={t.map.wdist}
+                />
               </div>
             )}
             {amedasOn && (
               <div>
-                {t.map.amedas}: {amedasState === "failed"
-                  ? t.map.layerUnconfirmed
-                  : amedasShownMs != null
-                    ? `${amedasTimeLabel(amedasShownMs)} · ${t.map.amedasLegend[amedasElement]}`
-                    : t.weather.loading}
-                {amedasState !== "failed" && (
-                  <GradientLegendBar
-                    stops={AMEDAS_ELEMENT_DEFS[amedasElement].stops}
-                    unit={AMEDAS_ELEMENT_DEFS[amedasElement].unit}
-                  />
-                )}
+                {t.map.amedas}（{t.map.amedasElements[amedasElement]}）
                 {amedasFrames.length > 0 && (
                   <AmedasTimeSlider
                     t={t}

@@ -57,3 +57,22 @@ test("member が無いエントリは none に落とす", () => {
   const entry = { basetime: "20260101000000", validtime: "20260101000000" };
   assert.ok(riskTileUrl(entry, "land").includes("/none/20260101000000/surf/land/"));
 });
+
+import { riskLevelForPixel, riskTilePixel } from "../src/data/risk.js";
+
+test("タップ位置のタイルとピクセルが求まる", () => {
+  const tile = riskTilePixel(139.7, 35.7, 10);
+  assert.equal(tile.z, 10);
+  assert.ok(tile.x >= 0 && tile.x < 1024 && tile.y >= 0 && tile.y < 1024);
+  assert.ok(tile.px >= 0 && tile.px <= 255 && tile.py >= 0 && tile.py <= 255);
+  // 経度が増えればタイルも東へ進む
+  assert.ok(riskTilePixel(140.7, 35.7, 10).x > tile.x);
+});
+
+test("ピクセル色から危険度を読む。透明は色なし", () => {
+  assert.equal(riskLevelForPixel(255, 40, 0, 255).id, "alert");
+  assert.equal(riskLevelForPixel(242, 231, 0, 255).id, "caution");
+  assert.equal(riskLevelForPixel(12, 0, 12, 255).id, "imminent");
+  assert.equal(riskLevelForPixel(0, 0, 0, 0), null);
+  assert.equal(riskLevelForPixel(0, 200, 255, 255), null);
+});

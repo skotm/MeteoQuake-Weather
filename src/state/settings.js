@@ -1,4 +1,5 @@
 import { MAP_MAX_ZOOM_DEFAULT, isMapColor, normalizeMapMaxZoom } from "../ui/mapDisplay.js";
+import { normalizeMapState } from "../ui/mapState.js";
 
 // 設定保存の共通パターン。キーごとに読み書き関数を持ち、壊れた値は既定値に戻す。
 function read(key, fallback, validate) {
@@ -70,6 +71,14 @@ export const settings = {
   skyAnimation: {
     load: () => read("mqw.skyAnimation", true, (v) => typeof v === "boolean"),
     save: (v) => write("mqw.skyAnimation", v),
+  },
+  mapLabels: {
+    load: () => read("mqw.mapLabels", true, (v) => typeof v === "boolean"),
+    save: (v) => write("mqw.mapLabels", v),
+  },
+  mapState: {
+    load: () => normalizeMapState(read("mqw.mapState", null, (v) => v != null && typeof v === "object")),
+    save: (v) => write("mqw.mapState", normalizeMapState(v)),
   },
   panelOpacity: {
     load: () => read("mqw.panelOpacity", 0.82, (v) => typeof v === "number" && v >= 0.4 && v <= 1),

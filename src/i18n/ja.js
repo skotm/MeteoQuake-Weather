@@ -259,6 +259,9 @@ export default {
     rainIntensity: "降水強度",
     rainSchemes: { standard: "標準", vivid: "鮮やか" },
     warningLevels: ["注意報", "警報", "危険警報", "特別警報"],
+    tapNoWarning: "警報・注意報は発表されていません",
+    tapUnconfirmed: "警報・注意報を確認できませんでした（未確認）",
+    riskNone: "色なし",
   },
   footer: "データ: 気象庁 / Open-Meteo / RainViewer、天気記号: Yr（出典は設定の利用規約・免責）",
   settings: {
@@ -282,6 +285,7 @@ export default {
     mapColorResetAll: "地図の色をすべて既定に戻す",
     mapMaxZoom: "最大ズーム",
     mapMaxZoomNote: "白地図をこれ以上は拡大できません。",
+    mapLabels: "地名ラベル",
 
     categoryUnits: "単位",
     categoryCustomize: "カスタマイズ",

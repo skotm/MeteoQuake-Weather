@@ -237,6 +237,18 @@ export default function SettingsTab({ t, settings }) {
             <div className="setting-row">
               <span style={{ color: tokens.textSecondary, fontSize: 13 }}>{t.settings.mapMaxZoomNote}</span>
             </div>
+            <div className="setting-row">
+              <span>{t.settings.mapLabels}</span>
+              <Segmented
+                tokens={tokens}
+                value={settings.mapLabels ? "on" : "off"}
+                onChange={(value) => settings.setMapLabels(value === "on")}
+                options={[
+                  { value: "on", label: t.settings.on },
+                  { value: "off", label: t.settings.off },
+                ]}
+              />
+            </div>
           </>
         )}
         {category === "units" && (

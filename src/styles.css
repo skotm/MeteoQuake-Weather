@@ -390,6 +390,7 @@ button:active:not(:disabled) { transform: scale(0.97); }
   display: flex;
   align-items: center;
   gap: 10px;
+  justify-content: space-between;
   font-size: 14px;
 }
 .map-panel-head span { flex: 1; font-size: 13px; }
@@ -404,6 +405,42 @@ button:active:not(:disabled) { transform: scale(0.97); }
 }
 .map-panel input[type="range"] { width: 100%; margin: 10px 0 2px; }
 .map-attribution { font-size: 11px; text-align: right; }
+/* 時刻・凡例の固定表示（シートを畳んでも見える）とタップ情報 */
+.map-overlay {
+  position: absolute;
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  left: calc(10px + env(safe-area-inset-left, 0px));
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(320px, calc(100vw - 84px));
+  pointer-events: none;
+}
+.map-hud, .map-tap-card {
+  border-radius: 14px;
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.map-hud-line { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.map-hud-line strong { font-size: 12.5px; white-space: nowrap; }
+.map-hud-legend { margin: 2px 0 4px; }
+.map-hud .map-rain-legend { width: 200px; max-width: 100%; }
+.map-hud .map-gradient-legend { max-width: 200px; }
+.map-tap-card { position: relative; pointer-events: auto; padding-right: 34px; }
+.map-tap-close {
+  position: absolute; top: 2px; right: 6px;
+  appearance: none; background: none; border: none;
+  font-size: 18px; line-height: 1; padding: 6px; cursor: pointer;
+}
+.map-tap-name { display: flex; gap: 8px; align-items: baseline; font-size: 13px; }
+.map-tap-kinds { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.map-tap-kind {
+  border-radius: 6px; padding: 1px 7px;
+  font-size: 12px; font-weight: 600;
+}
+.map-tap-risk { margin-top: 5px; }
 .map-layers { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .map-legend { font-size: 12px; line-height: 1.5; margin-top: 8px; }
 .map-frame-slider { display: flex; align-items: center; gap: 8px; margin-top: 8px; }

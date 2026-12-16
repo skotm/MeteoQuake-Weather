@@ -265,6 +265,9 @@ export default {
     rainIntensity: "Rainfall intensity",
     rainSchemes: { standard: "Standard", vivid: "Vivid" },
     warningLevels: ["Advisory", "Warning", "Danger warning", "Emergency warning"],
+    tapNoWarning: "No warnings or advisories in effect",
+    tapUnconfirmed: "Could not confirm warnings (unconfirmed)",
+    riskNone: "No colour",
   },
   footer: "Data: JMA / Open-Meteo / RainViewer, symbols: Yr (see Terms in Settings)",
   settings: {
@@ -288,6 +291,7 @@ export default {
     mapColorResetAll: "Reset all map colours",
     mapMaxZoom: "Maximum zoom",
     mapMaxZoomNote: "The plain map cannot be zoomed in beyond this level.",
+    mapLabels: "Place labels",
 
     categoryUnits: "Units",
     categoryCustomize: "Customise",

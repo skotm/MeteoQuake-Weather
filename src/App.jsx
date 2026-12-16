@@ -255,6 +255,7 @@ export default function App() {
   const [landColor, setLandColorState] = useState(() => settings.landColor.load());
   const [boundaryColor, setBoundaryColorState] = useState(() => settings.boundaryColor.load());
   const [mapMaxZoom, setMapMaxZoomState] = useState(() => settings.mapMaxZoom.load());
+  const [mapLabels, setMapLabelsState] = useState(() => settings.mapLabels.load());
   const [tempUnit, setTempUnitState] = useState(() => settings.tempUnit.load());
   const [windUnit, setWindUnitState] = useState(() => settings.windUnit.load());
   const [tabOrder, setTabOrderState] = useState(() => settings.tabOrder.load() ?? TABS.map((item) => item.id));
@@ -387,6 +388,11 @@ export default function App() {
     setTabOrder: (next) => {
       setTabOrderState(next);
       settings.tabOrder.save(next);
+    },
+    mapLabels,
+    setMapLabels: (next) => {
+      setMapLabelsState(next);
+      settings.mapLabels.save(next);
     },
     skyAnimation,
     setSkyAnimation: (next) => {

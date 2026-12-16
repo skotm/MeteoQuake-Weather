@@ -1,0 +1,71 @@
+// 地図タブの状態保存（レイヤー・要素・シート高さ・地図位置）。
+// 保存値は壊れていても既定値に戻せるよう、読み書きの両方で正規化する。
+
+export const MAP_LAYER_IDS = [
+  "radar", "risk", "typhoon", "amedas", "himawari",
+  "warning", "precip", "wdist", "global",
+];
+
+const ELEMENT_VALUES = {
+  riskElement: ["land", "rain_mesh"],
+  himawariType: ["infrared", "truecolor"],
+  amedasElement: ["temp", "precipitation1h", "wind", "humidity", "snow", "sun1h"],
+  precipMode: ["precip1h", "precip3h", "precip24h"],
+  wdistMode: ["weather", "temperature"],
+};
+
+export const MAP_STATE_DEFAULTS = {
+  layers: {
+    radar: true, risk: false, typhoon: false, amedas: false, himawari: false,
+    warning: false, precip: false, wdist: false, global: false,
+  },
+  elements: {
+    riskElement: "land",
+    himawariType: "infrared",
+    amedasElement: "temp",
+    precipMode: "precip1h",
+    wdistMode: "weather",
+  },
+  playSpeed: 1,
+  sheetHeight: null,
+  view: null, // { longitude, latitude, zoom }
+};
+
+function finiteIn(value, min, max) {
+  return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max
+    ? value
+    : null;
+}
+
+export function normalizeMapState(value) {
+  const source = value && typeof value === "object" ? value : {};
+  const layers = {};
+  for (const id of MAP_LAYER_IDS) {
+    layers[id] = typeof source.layers?.[id] === "boolean"
+      ? source.layers[id]
+      : MAP_STATE_DEFAULTS.layers[id];
+  }
+  // 全球レーダーを付けると国内レーダーは消す仕様なので、両方オンの
+  // 保存値は全球側を優先して片方に寄せる。
+  if (layers.global) layers.radar = false;
+
+  const elements = {};
+  for (const [key, allowed] of Object.entries(ELEMENT_VALUES)) {
+    elements[key] = allowed.includes(source.elements?.[key])
+      ? source.elements[key]
+      : MAP_STATE_DEFAULTS.elements[key];
+  }
+
+  const playSpeed = [0.5, 1, 2].includes(source.playSpeed) ? source.playSpeed : 1;
+  const sheetHeight = finiteIn(source.sheetHeight, 120, 4000);
+
+  let view = null;
+  const longitude = finiteIn(source.view?.longitude, -180, 180);
+  const latitude = finiteIn(source.view?.latitude, -85, 85);
+  const zoom = finiteIn(source.view?.zoom, 0, 22);
+  if (longitude != null && latitude != null && zoom != null) {
+    view = { longitude, latitude, zoom };
+  }
+
+  return { layers, elements, playSpeed, sheetHeight, view };
+}
