@@ -19,6 +19,16 @@ import {
   GRID_LATS,
   GRID_LONS,
   GRID_API_COST,
+  MODELS_API_COST,
+  ENSEMBLE_API_COST,
+  PREVIOUS_RUN_API_COST,
+  PROFILE_API_COST,
+  PROFILE_MODEL_IDS,
+  fetchModelRunTimes,
+  fetchEnsemble,
+  fetchPreviousRuns,
+  alignSeries,
+  fetchProfile,
 } from "../data/models.js";
 import { COASTLINE_RINGS } from "../data/coastline.js";
 
@@ -62,7 +72,7 @@ function formatTime(iso) {
 }
 
 // 平均線＋ばらつき帯を主役に、個別モデルは細く半透明で重ねる。
-function Chart({ times, series, cursor, onCursor, tokens, variable, rangeDays }) {
+function Chart({ times, series, prevSeries, cursor, onCursor, tokens, variable, rangeDays }) {
   const width = 720;
   const height = 450;
   const pad = { left: 50, right: 12, top: 14, bottom: 32 };
@@ -73,13 +83,14 @@ function Chart({ times, series, cursor, onCursor, tokens, variable, rangeDays })
   let min = Math.min(...values);
   let max = Math.max(...values);
   if (variable === "wind_direction_10m") { min = 0; max = 360; }
-  if (variable === "precipitation") min = Math.min(0, min);
+  if (["precipitation", "cape", "snowfall", "freezing_level_height"].includes(variable)) min = Math.min(0, min);
+  if (variable === "cloud_cover" || variable === "precipitation_probability") { min = 0; max = 100; }
   if (min === max) {
     min -= 1;
     max += 1;
   }
   const span = max - min;
-  if (variable !== "wind_direction_10m") {
+  if (!["wind_direction_10m", "cloud_cover", "precipitation_probability"].includes(variable)) {
     min -= span * 0.06;
     max += span * 0.06;
   }
@@ -148,6 +159,19 @@ function Chart({ times, series, cursor, onCursor, tokens, variable, rangeDays })
       {variable !== "wind_direction_10m" && (
         <polygon points={bandPoints} fill={tokens.accentText} opacity="0.12" />
       )}
+      {(prevSeries ?? []).map((item) => {
+        const model = MODELS.find((entry) => entry.id === item.id);
+        return segments(item.values).map((points, segIndex) => (
+          <polyline
+            key={`${item.id}-${segIndex}`}
+            points={points}
+            fill="none"
+            stroke={model?.color}
+            strokeWidth="1.2"
+            opacity="0.32"
+          />
+        ));
+      })}
       {series.map((item) => {
         const model = MODELS.find((entry) => entry.id === item.id);
         const step = model?.stepHours ?? 1;
@@ -222,12 +246,12 @@ function ComparisonTable({ t, locale, data, selected, cursor, settings, tokens }
   const rows = MODELS.filter((model) => selected.includes(model.id));
   const convertFor = (variableId, v) => {
     if (v == null) return null;
-    if (variableId === "temperature_2m" || variableId === "temperature_850hPa") return convertTemp(v, settings.tempUnit);
+    if (["temperature_2m", "temperature_850hPa", "dew_point_2m"].includes(variableId)) return convertTemp(v, settings.tempUnit);
     if (variableId === "wind_speed_10m") return convertWind(v, settings.windUnit);
     return v;
   };
   const unitFor = (variable) =>
-    variable.id === "temperature_2m" || variable.id === "temperature_850hPa"
+    ["temperature_2m", "temperature_850hPa", "dew_point_2m"].includes(variable.id)
       ? tempUnitLabel(settings.tempUnit)
       : variable.id === "wind_speed_10m"
         ? windUnitLabel(settings.windUnit)
@@ -548,6 +572,240 @@ function MapComparison({ t, locale }) {
   );
 }
 
+
+// ── アンサンブル（IFS ENS） ──
+function EnsembleSection({ t, location, rangeDays, settings }) {
+  const { tokens } = useContext(ThemeContext);
+  const [open, setOpen] = useState(false);
+  const [ens, setEns] = useState(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setEns(null);
+    setFailed(false);
+  }, [location]);
+
+  useEffect(() => {
+    if (!open || ens || !location) return undefined;
+    let alive = true;
+    fetchEnsemble(location)
+      .then((value) => { if (alive) { setEns(value); setFailed(false); } })
+      .catch(() => { if (alive) setFailed(true); });
+    return () => { alive = false; };
+  }, [open, ens, location]);
+
+  const chart = (seriesList, { minFixed = null, maxFixed = null, unit = "" } = {}) => {
+    if (!ens) return null;
+    const hours = Math.min(rangeDays * 24 + 1, ens.times.length);
+    const width = 720;
+    const height = 220;
+    const pad = { left: 50, right: 12, top: 12, bottom: 28 };
+    const all = seriesList.flatMap((item) => item.values.slice(0, hours)).filter((v) => v != null);
+    if (all.length === 0) return null;
+    let min = minFixed ?? Math.min(...all);
+    let max = maxFixed ?? Math.max(...all);
+    if (min === max) { min -= 1; max += 1; }
+    const x = (i) => pad.left + (i / Math.max(1, hours - 1)) * (width - pad.left - pad.right);
+    const y = (v) => pad.top + (1 - (v - min) / (max - min)) * (height - pad.top - pad.bottom);
+    const pts = (arr) => arr.slice(0, hours).map((v, i) => (v == null ? null : `${x(i).toFixed(1)},${y(v).toFixed(1)}`)).filter(Boolean).join(" ");
+    const band = seriesList.find((item) => item.band);
+    const xStep = rangeDays <= 3 ? 12 : rangeDays <= 7 ? 24 : 48;
+    return (
+      <svg viewBox={`0 0 ${width} ${height}`} className="model-chart" role="img">
+        {[0, 0.5, 1].map((f) => {
+          const tick = min + (max - min) * f;
+          return (
+            <g key={f}>
+              <line x1={pad.left} x2={width - pad.right} y1={y(tick)} y2={y(tick)} stroke={tokens.divider} />
+              <text x={pad.left - 7} y={y(tick) + 4.5} textAnchor="end" fontSize="13" fill={tokens.textSecondary}>
+                {tick.toFixed(0)}{unit}
+              </text>
+            </g>
+          );
+        })}
+        {band && (
+          <polygon
+            points={`${pts(band.values)} ${pts(band.band).split(" ").reverse().join(" ")}`}
+            fill={tokens.accentText}
+            opacity="0.14"
+          />
+        )}
+        {seriesList.filter((item) => !item.band).map((item) => (
+          <polyline key={item.key} points={pts(item.values)} fill="none" stroke={item.color} strokeWidth="2" />
+        ))}
+        {Array.from({ length: Math.floor((hours - 1) / xStep) + 1 }, (_, k) => k * xStep).map((i) => (
+          <text key={i} x={x(i)} y={height - 6} textAnchor={i === 0 ? "start" : "middle"} fontSize="13" fill={tokens.textSecondary}>
+            {formatTime(ens.times[i]).slice(0, 5)}
+          </text>
+        ))}
+      </svg>
+    );
+  };
+
+  const conv = (arr) => arr.map((v) => (v == null ? null : convertTemp(v, settings.tempUnit)));
+  return (
+    <Glass className="panel models-panel" radius={20}>
+      <div className="models-map-head">
+        <h2>{t.models.ensembleTitle}</h2>
+        <button type="button" className="primary-button" onClick={() => setOpen((v) => !v)}>
+          {open ? t.home.showLess : t.models.mapOpen}
+        </button>
+      </div>
+      <p className="weather-foot" style={{ color: tokens.textTertiary }}>
+        {t.models.ensembleNote.replace("{cost}", ENSEMBLE_API_COST.toFixed(0))}
+      </p>
+      {open && failed && !ens && <p style={{ color: tokens.textSecondary }}>{t.models.unconfirmed}</p>}
+      {open && !ens && !failed && <p style={{ color: tokens.textSecondary }}>{t.weather.loading}</p>}
+      {open && ens && (
+        <>
+          <p className="weather-foot" style={{ color: tokens.textSecondary }}>
+            {t.models.ensembleTemp} ({tempUnitLabel(settings.tempUnit)}) · {ens.members}
+          </p>
+          {chart([
+            { key: "band", values: conv(ens.p90), band: conv(ens.p10) },
+            { key: "mean", values: conv(ens.mean), color: tokens.text },
+          ])}
+          <p className="weather-foot" style={{ color: tokens.textSecondary }}>{t.models.ensembleProb} (%)</p>
+          {chart([{ key: "prob", values: ens.precipProb, color: "#38bdf8" }], { minFixed: 0, maxFixed: 100 })}
+          {ens.stale && (
+            <p className="weather-foot" style={{ color: tokens.textTertiary }}>{t.weather.stale}</p>
+          )}
+        </>
+      )}
+    </Glass>
+  );
+}
+
+// ── 鉛直プロファイル ──
+function ProfileSection({ t, location, cursor, dataTimes, settings }) {
+  const { tokens } = useContext(ThemeContext);
+  const [open, setOpen] = useState(false);
+  const [profile, setProfile] = useState(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setProfile(null);
+    setFailed(false);
+  }, [location]);
+
+  useEffect(() => {
+    if (!open || profile || !location) return undefined;
+    let alive = true;
+    fetchProfile(location)
+      .then((value) => { if (alive) { setProfile(value); setFailed(false); } })
+      .catch(() => { if (alive) setFailed(true); });
+    return () => { alive = false; };
+  }, [open, profile, location]);
+
+  const cursorTime = dataTimes?.[cursor];
+  const index = profile && cursorTime ? profile.times.indexOf(cursorTime) : -1;
+
+  const renderChart = () => {
+    if (!profile || index < 0) return null;
+    const width = 720;
+    const height = 420;
+    const pad = { left: 64, right: 150, top: 14, bottom: 32 };
+    const rows = PROFILE_MODEL_IDS.map((id) => ({
+      id,
+      meta: MODELS.find((m) => m.id === id),
+      levels: profile.byModel[id].map((row) => ({
+        level: row.level,
+        temp: row.temperature[index] ?? null,
+        dew: row.dewPoint[index] ?? null,
+        windSpeed: row.windSpeed[index] ?? null,
+        windDirection: row.windDirection[index] ?? null,
+      })),
+    }));
+    const temps = rows.flatMap((r) => r.levels.map((l) => l.temp)).filter((v) => v != null);
+    if (temps.length === 0) return <p style={{ color: tokens.textSecondary }}>{t.models.noData}</p>;
+    let min = Math.min(...temps);
+    let max = Math.max(...temps);
+    const span = Math.max(10, max - min);
+    min -= span * 0.08;
+    max += span * 0.08;
+    const x = (v) => pad.left + ((v - min) / (max - min)) * (width - pad.left - pad.right);
+    // 気圧は対数軸（1000hPa下、200hPa上）。
+    const y = (level) =>
+      pad.top + ((Math.log(level) - Math.log(200)) / (Math.log(1000) - Math.log(200))) * (height - pad.top - pad.bottom);
+    const line = (levels, key) =>
+      levels
+        .filter((l) => l[key] != null && l[key] >= min && l[key] <= max)
+        .map((l) => `${x(l[key]).toFixed(1)},${y(l.level).toFixed(1)}`)
+        .join(" ");
+    const arrowCols = rows.map((_, i) => width - pad.right + 34 + i * 30);
+    return (
+      <svg viewBox={`0 0 ${width} ${height}`} className="model-chart" role="img">
+        {[1000, 850, 700, 500, 300, 200].map((level) => (
+          <g key={level}>
+            <line x1={pad.left} x2={width - pad.right + 8} y1={y(level)} y2={y(level)} stroke={tokens.divider} />
+            <text x={pad.left - 7} y={y(level) + 4.5} textAnchor="end" fontSize="13" fill={tokens.textSecondary}>
+              {level}
+            </text>
+          </g>
+        ))}
+        {Array.from({ length: 5 }, (_, i) => min + ((max - min) * i) / 4).map((tick) => (
+          <text key={tick} x={x(tick)} y={height - 8} textAnchor="middle" fontSize="13" fill={tokens.textSecondary}>
+            {convertTemp(tick, settings.tempUnit).toFixed(0)}°
+          </text>
+        ))}
+        {rows.map((row, ri) => (
+          <g key={row.id}>
+            <polyline points={line(row.levels, "temp")} fill="none" stroke={row.meta.color} strokeWidth="2" />
+            <polyline points={line(row.levels, "dew")} fill="none" stroke={row.meta.color} strokeWidth="1.4" strokeDasharray="4 3" opacity="0.75" />
+            <text x={arrowCols[ri]} y={pad.top - 2} textAnchor="middle" fontSize="12" fontWeight="700" fill={row.meta.color}>
+              {row.meta.label}
+            </text>
+            {row.levels.map((l) => {
+              if (l.windSpeed == null || l.windDirection == null) return null;
+              // 風向は「吹いてくる方向」。矢印は風の進む向きに描く。
+              const rad = ((l.windDirection + 180) * Math.PI) / 180;
+              const len = 7 + Math.min(9, l.windSpeed / 4);
+              const cx = arrowCols[ri];
+              const cy = y(l.level);
+              const dx = Math.sin(rad) * len;
+              const dy = -Math.cos(rad) * len;
+              return (
+                <g key={l.level} stroke={row.meta.color} strokeWidth="1.4">
+                  <line x1={cx - dx} y1={cy - dy} x2={cx + dx} y2={cy + dy} />
+                  <circle cx={cx + dx} cy={cy + dy} r="1.8" fill={row.meta.color} stroke="none" />
+                </g>
+              );
+            })}
+          </g>
+        ))}
+      </svg>
+    );
+  };
+
+  return (
+    <Glass className="panel models-panel" radius={20}>
+      <div className="models-map-head">
+        <h2>{t.models.profileTitle}</h2>
+        <button type="button" className="primary-button" onClick={() => setOpen((v) => !v)}>
+          {open ? t.home.showLess : t.models.mapOpen}
+        </button>
+      </div>
+      <p className="weather-foot" style={{ color: tokens.textTertiary }}>
+        {t.models.profileNote.replace("{cost}", PROFILE_API_COST.toFixed(0))}
+      </p>
+      {open && failed && !profile && <p style={{ color: tokens.textSecondary }}>{t.models.unconfirmed}</p>}
+      {open && !profile && !failed && <p style={{ color: tokens.textSecondary }}>{t.weather.loading}</p>}
+      {open && profile && index < 0 && (
+        <p style={{ color: tokens.textSecondary }}>{t.models.profileOutOfRange}</p>
+      )}
+      {open && profile && index >= 0 && (
+        <>
+          <p className="weather-foot" style={{ color: tokens.textSecondary }}>
+            {formatTime(cursorTime)} · hPa / {tempUnitLabel(settings.tempUnit)}
+            {profile.stale ? ` · ${t.weather.stale}` : ""}
+          </p>
+          {renderChart()}
+        </>
+      )}
+    </Glass>
+  );
+}
+
 export default function ModelsTab({ t, settings, locationActions }) {
   const { tokens } = useContext(ThemeContext);
   const locale = settings.locale;
@@ -561,6 +819,10 @@ export default function ModelsTab({ t, settings, locationActions }) {
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
   const [cursor, setCursor] = useState(0);
+  const [runTimes, setRunTimes] = useState(null);
+  const [prevOn, setPrevOn] = useState(false);
+  const [prevRuns, setPrevRuns] = useState(null);
+  const [prevLoading, setPrevLoading] = useState(false);
 
   useEffect(() => {
     try {
@@ -601,6 +863,25 @@ export default function ModelsTab({ t, settings, locationActions }) {
     };
   }, [location, selected]);
 
+  useEffect(() => {
+    let alive = true;
+    fetchModelRunTimes()
+      .then((value) => { if (alive) setRunTimes(value); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!prevOn || !location || !runTimes) return undefined;
+    let alive = true;
+    setPrevLoading(true);
+    fetchPreviousRuns(location, selected, variable, runTimes)
+      .then((value) => { if (alive) setPrevRuns(value); })
+      .catch(() => { if (alive) setPrevRuns([]); })
+      .finally(() => { if (alive) setPrevLoading(false); });
+    return () => { alive = false; };
+  }, [prevOn, location, selected, variable, runTimes]);
+
   const rawSeries = useMemo(
     () => (data ? seriesForVariable(data, selected, variable) : []),
     [data, selected, variable],
@@ -610,7 +891,7 @@ export default function ModelsTab({ t, settings, locationActions }) {
     [data, rawSeries, variable],
   );
   const variableMeta = MODEL_VARIABLES.find((item) => item.id === variable);
-  const isTemp = variable === "temperature_2m" || variable === "temperature_850hPa";
+  const isTemp = ["temperature_2m", "temperature_850hPa", "dew_point_2m"].includes(variable);
   const convert = (v) =>
     v == null ? null : isTemp ? convertTemp(v, settings.tempUnit)
       : variable === "wind_speed_10m" ? convertWind(v, settings.windUnit) : v;
@@ -622,6 +903,18 @@ export default function ModelsTab({ t, settings, locationActions }) {
   const chartData = data
     ? { ...data, series: rawSeries.map((item) => ({ ...item, values: item.values.map(convert) })) }
     : null;
+  const prevSeries = useMemo(() => {
+    if (!prevOn || !prevRuns || !data) return null;
+    return prevRuns
+      .filter((run) => !run.failed)
+      .map((run) => ({
+        id: run.id,
+        values: alignSeries(data.times, run.times, run.values).map(convert),
+      }));
+  }, [prevOn, prevRuns, data, variable, settings.tempUnit, settings.windUnit]);
+  const prevFailedLabels = prevOn && prevRuns
+    ? prevRuns.filter((run) => run.failed).map((run) => MODELS.find((m) => m.id === run.id)?.label).filter(Boolean)
+    : [];
   const cursorTime = chartData?.times[cursor];
   // カーソル時刻をJSTとUTCで併記（応答のUTCオフセットから換算）。
   const cursorTimeLabel = (() => {
@@ -669,7 +962,12 @@ export default function ModelsTab({ t, settings, locationActions }) {
               <span className="model-dot" style={{ background: model.color }} />
               <span className="model-legend-name">{model.label}</span>
               <span className="model-legend-detail" style={{ color: tokens.textSecondary }}>
-                {model.org}・{locale === "ja" ? model.detailJa : model.detailEn}
+                <span>{model.org}・{locale === "ja" ? model.detailJa : model.detailEn}</span>
+                {runTimes?.[model.id] != null && (
+                  <span>
+                    {t.models.initTime(new Date(runTimes[model.id] * 1000).toISOString().slice(5, 16).replace("T", " ").replace("-", "/") + " UTC")}
+                  </span>
+                )}
               </span>
               <span className="model-legend-value">
                 {on && value != null ? `${value.toFixed(variableMeta.decimals)} ${unitLabel}` : "—"}
@@ -752,6 +1050,7 @@ export default function ModelsTab({ t, settings, locationActions }) {
             <Chart
               times={chartData.times}
               series={chartData.series}
+              prevSeries={prevSeries}
               cursor={cursor}
               onCursor={setCursor}
               tokens={tokens}
@@ -765,6 +1064,27 @@ export default function ModelsTab({ t, settings, locationActions }) {
           <p style={{ color: tokens.textSecondary }}>{t.weather.loading}</p>
         )}
         {!chartData && legendRows}
+        <div className="models-prev-row">
+          <button
+            type="button"
+            className={prevOn ? "primary-button" : "secondary-button"}
+            onClick={() => setPrevOn((v) => !v)}
+            aria-pressed={prevOn}
+          >
+            {t.models.prevRun}
+          </button>
+          {prevOn && prevLoading && (
+            <span style={{ color: tokens.textSecondary }}>{t.weather.loading}</span>
+          )}
+          {prevFailedLabels.length > 0 && (
+            <span style={{ color: tokens.textSecondary }}>
+              {prevFailedLabels.join("・")}: {t.models.prevRunFailed}
+            </span>
+          )}
+        </div>
+        <p className="weather-foot" style={{ color: tokens.textTertiary }}>
+          {t.models.prevRunNote.replace("{cost}", String(PREVIOUS_RUN_API_COST))}
+        </p>
         {data && (
           <>
             <h2 className="models-table-title">{t.models.tableTitle}</h2>
@@ -789,8 +1109,13 @@ export default function ModelsTab({ t, settings, locationActions }) {
           {t.models.rawNote} {t.weather.source}
           {data?.stale ? ` · ${t.weather.stale}` : ""}
         </p>
+        <p className="weather-foot" style={{ color: tokens.textTertiary }}>
+          {t.models.costNote.replace("{cost}", MODELS_API_COST.toFixed(0))}
+        </p>
       </Glass>
 
+      <EnsembleSection t={t} location={location} rangeDays={rangeDays} settings={settings} />
+      <ProfileSection t={t} location={location} cursor={cursor} dataTimes={data?.times} settings={settings} />
       <MapComparison t={t} locale={locale} />
     </section>
   );

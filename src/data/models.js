@@ -1,14 +1,14 @@
 // 複数モデル比較（Open-Meteo の models 指定）。
 // 生モデル出力の可視化であり、公式予報ではない。
 export const MODELS = [
-  { id: "ecmwf_ifs025", label: "IFS", org: "ECMWF", detailJa: "25km・3h・15日", detailEn: "25km · 3h · 15d", color: "#38bdf8", stepHours: 3 },
-  { id: "ecmwf_aifs025_single", label: "AIFS", org: "ECMWF", detailJa: "AI・25km・6h・15日", detailEn: "AI · 25km · 6h · 15d", color: "#818cf8", stepHours: 6, ai: true },
-  { id: "gfs_seamless", label: "GFS", org: "NOAA", detailJa: "25km・1h・16日", detailEn: "25km · 1h · 16d", color: "#a78bfa", stepHours: 1 },
-  { id: "ncep_aigfs025", label: "AIGFS", org: "NOAA", detailJa: "AI・25km・6h・16日", detailEn: "AI · 25km · 6h · 16d", color: "#e879f9", stepHours: 6, ai: true },
-  { id: "jma_gsm", label: "GSM", org: "JMA", detailJa: "55km・6h・11日", detailEn: "55km · 6h · 11d", color: "#fb923c", stepHours: 6 },
-  { id: "jma_msm", label: "MSM", org: "JMA", detailJa: "5km・1h・4日", detailEn: "5km · 1h · 4d", color: "#f472b6", stepHours: 1 },
-  { id: "icon_seamless", label: "ICON", org: "DWD", detailJa: "11km・1h・7日", detailEn: "11km · 1h · 7d", color: "#34d399", stepHours: 1 },
-  { id: "ukmo_seamless", label: "UKMO", org: "Met Office", detailJa: "10km・1h・7日", detailEn: "10km · 1h · 7d", color: "#f87171", stepHours: 1 },
+  { id: "ecmwf_ifs025", label: "IFS", org: "ECMWF", detailJa: "25km・3h・15日", detailEn: "25km · 3h · 15d", color: "#38bdf8", stepHours: 3, metaSlug: "ecmwf_ifs025", singleRunId: "ecmwf_ifs025", runIntervalHours: 6 },
+  { id: "ecmwf_aifs025_single", label: "AIFS", org: "ECMWF", detailJa: "AI・25km・6h・15日", detailEn: "AI · 25km · 6h · 15d", color: "#818cf8", stepHours: 6, ai: true, metaSlug: "ecmwf_aifs025_single", singleRunId: "ecmwf_aifs025_single", runIntervalHours: 6 },
+  { id: "gfs_seamless", label: "GFS", org: "NOAA", detailJa: "25km・1h・16日", detailEn: "25km · 1h · 16d", color: "#a78bfa", stepHours: 1, metaSlug: "ncep_gfs025", singleRunId: "gfs_global", runIntervalHours: 6 },
+  { id: "ncep_aigfs025", label: "AIGFS", org: "NOAA", detailJa: "AI・25km・6h・16日", detailEn: "AI · 25km · 6h · 16d", color: "#e879f9", stepHours: 6, ai: true, metaSlug: "ncep_aigfs025", singleRunId: "ncep_aigfs025", runIntervalHours: 6 },
+  { id: "jma_gsm", label: "GSM", org: "JMA", detailJa: "55km・6h・11日", detailEn: "55km · 6h · 11d", color: "#fb923c", stepHours: 6, metaSlug: "jma_gsm", singleRunId: "jma_gsm", runIntervalHours: 6 },
+  { id: "jma_msm", label: "MSM", org: "JMA", detailJa: "5km・1h・4日", detailEn: "5km · 1h · 4d", color: "#f472b6", stepHours: 1, metaSlug: "jma_msm", singleRunId: "jma_msm", runIntervalHours: 3 },
+  { id: "icon_seamless", label: "ICON", org: "DWD", detailJa: "11km・1h・7日", detailEn: "11km · 1h · 7d", color: "#34d399", stepHours: 1, metaSlug: "dwd_icon", singleRunId: "icon_global", runIntervalHours: 6 },
+  { id: "ukmo_seamless", label: "UKMO", org: "Met Office", detailJa: "10km・1h・7日", detailEn: "10km · 1h · 7d", color: "#f87171", stepHours: 1, metaSlug: "ukmo_global_deterministic_10km", singleRunId: "ukmo_global_deterministic_10km", runIntervalHours: 6 },
 ];
 
 export const MODEL_VARIABLES = [
@@ -19,6 +19,12 @@ export const MODEL_VARIABLES = [
   { id: "wind_speed_10m", unit: "m/s", ja: "10m風速", en: "10 m wind speed", decimals: 1 },
   { id: "wind_direction_10m", unit: "°", ja: "10m風向", en: "10 m wind direction", decimals: 0 },
   { id: "precipitation", unit: "mm", ja: "降水量", en: "Precipitation", decimals: 1 },
+  { id: "precipitation_probability", unit: "%", ja: "降水確率", en: "Precipitation probability", decimals: 0 },
+  { id: "cape", unit: "J/kg", ja: "CAPE", en: "CAPE", decimals: 0 },
+  { id: "freezing_level_height", unit: "m", ja: "0℃高度", en: "0 °C level", decimals: 0 },
+  { id: "snowfall", unit: "cm", ja: "降雪量", en: "Snowfall", decimals: 1 },
+  { id: "cloud_cover", unit: "%", ja: "雲量", en: "Cloud cover", decimals: 0 },
+  { id: "dew_point_2m", unit: "°C", ja: "露点", en: "Dew point", decimals: 1 },
 ];
 
 // 比較表の基準モデル（差の併記に使う）。
@@ -48,6 +54,12 @@ const SPREAD_SCALE = {
   wind_speed_10m: 5,
   wind_direction_10m: 60,
   pressure_msl: 6,
+  precipitation_probability: 40,
+  cape: 800,
+  freezing_level_height: 600,
+  snowfall: 2,
+  cloud_cover: 40,
+  dew_point_2m: 4,
 };
 
 export function agreementScore(series, variable, fromIndex = 0, hours = 48) {
@@ -84,7 +96,12 @@ export function agreementScore(series, variable, fromIndex = 0, hours = 48) {
 }
 
 // 全変数を1リクエストで取る（比較表が全変数を同時に必要とするため）。
-// 消費目安: max(1, (変数7×モデル数/10) × max(1, 日数16/14)) 回分。8モデルで約6.4回分。
+// 消費目安: max(1, (変数×モデル数/10) × max(1, 日数/14)) 回分。
+// 13変数×8モデル×16日で約11.9回分。
+export function apiCost(variables, models, days) {
+  return Math.max(1, ((variables * models) / 10) * Math.max(1, days / 14));
+}
+export const MODELS_API_COST = apiCost(MODEL_VARIABLES.length, MODELS.length, MODELS_FORECAST_DAYS);
 export function normalizeModelDetail(data, modelIds, variables = MODEL_VARIABLES.map((v) => v.id)) {
   const times = data.hourly?.time ?? [];
   const byModel = {};
@@ -289,4 +306,225 @@ export function contourSegments(field, lats, lons, level) {
     }
   }
   return segments;
+}
+
+// ── 初期時刻（モデル更新メタデータ、API消費にカウントされない） ──
+let runTimesCache = null;
+
+export async function fetchModelRunTimes({ signal } = {}) {
+  if (runTimesCache && Date.now() - runTimesCache.fetchedAt < MODELS_TTL_MS) {
+    return runTimesCache.value;
+  }
+  const entries = await Promise.all(
+    MODELS.map(async (model) => {
+      try {
+        const response = await fetch(
+          `https://api.open-meteo.com/data/${model.metaSlug}/static/meta.json`,
+          { signal },
+        );
+        if (!response.ok) return [model.id, null];
+        const data = await response.json();
+        const t = data.last_run_initialisation_time;
+        return [model.id, Number.isFinite(t) ? t : null];
+      } catch {
+        return [model.id, null];
+      }
+    }),
+  );
+  const value = Object.fromEntries(entries);
+  // 全滅した場合はキャッシュせず次回再試行する。
+  if (Object.values(value).some((v) => v != null)) {
+    runTimesCache = { fetchedAt: Date.now(), value };
+  }
+  return value;
+}
+
+// ── アンサンブル（IFS ENS 51メンバー、気温・降水） ──
+// 消費目安: 2変数×51メンバー×15日で約10.9回分。開いた時だけ取得。
+export const ENSEMBLE_API_COST = apiCost(2 * 51, 1, 15);
+
+export function percentile(sorted, q) {
+  if (sorted.length === 0) return null;
+  const pos = (sorted.length - 1) * q;
+  const base = Math.floor(pos);
+  const rest = pos - base;
+  return sorted[base + 1] != null
+    ? sorted[base] + rest * (sorted[base + 1] - sorted[base])
+    : sorted[base];
+}
+
+export function normalizeEnsemble(data) {
+  const times = data.hourly?.time ?? [];
+  const memberKeys = (variable) =>
+    Object.keys(data.hourly ?? {}).filter(
+      (key) => key === variable || key.startsWith(`${variable}_member`),
+    );
+  const tempKeys = memberKeys("temperature_2m");
+  const precipKeys = memberKeys("precipitation");
+  const at = (keys, i) =>
+    keys.map((key) => data.hourly[key]?.[i]).filter((v) => v != null && Number.isFinite(v));
+  const mean = [];
+  const p10 = [];
+  const p90 = [];
+  const precipProb = [];
+  const precipMean = [];
+  for (let i = 0; i < times.length; i += 1) {
+    const temps = at(tempKeys, i).sort((a, b) => a - b);
+    if (temps.length === 0) {
+      mean.push(null); p10.push(null); p90.push(null);
+    } else {
+      mean.push(temps.reduce((sum, v) => sum + v, 0) / temps.length);
+      p10.push(percentile(temps, 0.1));
+      p90.push(percentile(temps, 0.9));
+    }
+    const precips = at(precipKeys, i);
+    if (precips.length === 0) {
+      precipProb.push(null); precipMean.push(null);
+    } else {
+      // 降水確率 = 0.1mm/h を超えるメンバーの割合。
+      precipProb.push((precips.filter((v) => v > 0.1).length / precips.length) * 100);
+      precipMean.push(precips.reduce((sum, v) => sum + v, 0) / precips.length);
+    }
+  }
+  return { times, mean, p10, p90, precipProb, precipMean, members: tempKeys.length };
+}
+
+const ensembleCache = new Map();
+
+export async function fetchEnsemble(location, { signal } = {}) {
+  const key = `${location.latitude.toFixed(3)},${location.longitude.toFixed(3)}`;
+  const cached = ensembleCache.get(key);
+  if (cached && Date.now() - cached.fetchedAt < MODELS_TTL_MS) {
+    return { ...cached.value, stale: false };
+  }
+  const url = new URL("https://ensemble-api.open-meteo.com/v1/ensemble");
+  url.searchParams.set("latitude", location.latitude);
+  url.searchParams.set("longitude", location.longitude);
+  url.searchParams.set("hourly", "temperature_2m,precipitation");
+  url.searchParams.set("models", "ecmwf_ifs025");
+  url.searchParams.set("timezone", "auto");
+  url.searchParams.set("forecast_days", "15");
+  try {
+    const response = await fetch(url, { signal });
+    if (!response.ok) throw new Error(`ensemble ${response.status}`);
+    const data = await response.json();
+    const fetchedAt = Date.now();
+    const value = { ...normalizeEnsemble(data), fetchedAt };
+    ensembleCache.set(key, { fetchedAt, value });
+    return { ...value, stale: false };
+  } catch (error) {
+    if (cached) return { ...cached.value, stale: true };
+    throw error;
+  }
+}
+
+// ── 前回ラン比較（Single Runs API） ──
+// seamless モデルは単体モデルIDに読み替える（GFS→gfs_global、
+// ICON→icon_global、UKMO→ukmo_global_deterministic_10km）。
+// 消費目安: 1変数×16日で1モデル約1回分、8モデルで約8回分。
+export const PREVIOUS_RUN_API_COST = MODELS.length;
+
+export function alignSeries(times, sourceTimes, sourceValues) {
+  const byTime = new Map(sourceTimes.map((time, i) => [time, sourceValues[i] ?? null]));
+  return times.map((time) => byTime.get(time) ?? null);
+}
+
+const previousCache = new Map();
+
+export async function fetchPreviousRuns(location, modelIds, variable, runTimes, { signal } = {}) {
+  const results = await Promise.all(
+    modelIds.map(async (id) => {
+      const model = MODELS.find((entry) => entry.id === id);
+      const latest = runTimes?.[id];
+      if (!model || latest == null) return { id, runTime: null, times: [], values: [], failed: true };
+      const prevEpoch = latest - model.runIntervalHours * 3600;
+      const run = new Date(prevEpoch * 1000).toISOString().slice(0, 16);
+      const key = `${location.latitude.toFixed(3)},${location.longitude.toFixed(3)}:${id}:${variable}:${run}`;
+      const cached = previousCache.get(key);
+      if (cached && Date.now() - cached.fetchedAt < MODELS_TTL_MS) return cached.value;
+      const url = new URL("https://single-runs-api.open-meteo.com/v1/forecast");
+      url.searchParams.set("latitude", location.latitude);
+      url.searchParams.set("longitude", location.longitude);
+      url.searchParams.set("hourly", variable);
+      url.searchParams.set("models", model.singleRunId);
+      url.searchParams.set("run", run);
+      url.searchParams.set("timezone", "auto");
+      url.searchParams.set("forecast_days", String(MODELS_FORECAST_DAYS));
+      url.searchParams.set("wind_speed_unit", "ms");
+      try {
+        const response = await fetch(url, { signal });
+        if (!response.ok) throw new Error(`single-runs ${response.status}`);
+        const data = await response.json();
+        const value = {
+          id,
+          runTime: prevEpoch,
+          times: data.hourly?.time ?? [],
+          values: data.hourly?.[variable] ?? [],
+          failed: false,
+        };
+        previousCache.set(key, { fetchedAt: Date.now(), value });
+        return value;
+      } catch {
+        return { id, runTime: prevEpoch, times: [], values: [], failed: true };
+      }
+    }),
+  );
+  return results;
+}
+
+// ── 鉛直プロファイル（気圧面） ──
+// 上位4モデル×7面×4要素=112変数、7日で消費約11.2回分。開いた時だけ取得。
+export const PROFILE_MODEL_IDS = ["ecmwf_ifs025", "gfs_seamless", "jma_msm", "icon_seamless"];
+export const PROFILE_LEVELS = [1000, 925, 850, 700, 500, 300, 200];
+export const PROFILE_API_COST = apiCost(PROFILE_LEVELS.length * 4 * PROFILE_MODEL_IDS.length, 1, 7);
+
+export function normalizeProfile(data) {
+  const times = data.hourly?.time ?? [];
+  const byModel = {};
+  for (const id of PROFILE_MODEL_IDS) {
+    byModel[id] = PROFILE_LEVELS.map((level) => ({
+      level,
+      temperature: data.hourly?.[`temperature_${level}hPa_${id}`] ?? [],
+      dewPoint: data.hourly?.[`dew_point_${level}hPa_${id}`] ?? [],
+      windSpeed: data.hourly?.[`wind_speed_${level}hPa_${id}`] ?? [],
+      windDirection: data.hourly?.[`wind_direction_${level}hPa_${id}`] ?? [],
+    }));
+  }
+  return { times, byModel };
+}
+
+const profileCache = new Map();
+
+export async function fetchProfile(location, { signal } = {}) {
+  const key = `${location.latitude.toFixed(3)},${location.longitude.toFixed(3)}`;
+  const cached = profileCache.get(key);
+  if (cached && Date.now() - cached.fetchedAt < MODELS_TTL_MS) {
+    return { ...cached.value, stale: false };
+  }
+  const hourly = PROFILE_LEVELS.flatMap((level) => [
+    `temperature_${level}hPa`,
+    `dew_point_${level}hPa`,
+    `wind_speed_${level}hPa`,
+    `wind_direction_${level}hPa`,
+  ]).join(",");
+  const url = new URL("https://api.open-meteo.com/v1/forecast");
+  url.searchParams.set("latitude", location.latitude);
+  url.searchParams.set("longitude", location.longitude);
+  url.searchParams.set("hourly", hourly);
+  url.searchParams.set("models", PROFILE_MODEL_IDS.join(","));
+  url.searchParams.set("timezone", "auto");
+  url.searchParams.set("forecast_days", "7");
+  url.searchParams.set("wind_speed_unit", "ms");
+  try {
+    const response = await fetch(url, { signal });
+    if (!response.ok) throw new Error(`profile ${response.status}`);
+    const data = await response.json();
+    const fetchedAt = Date.now();
+    const value = { ...normalizeProfile(data), fetchedAt };
+    profileCache.set(key, { fetchedAt, value });
+    return { ...value, stale: false };
+  } catch (error) {
+    if (cached) return { ...cached.value, stale: true };
+    throw error;
+  }
 }

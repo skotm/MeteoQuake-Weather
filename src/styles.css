@@ -1157,8 +1157,19 @@ button:active:not(:disabled) { transform: scale(0.97); }
 }
 .model-legend-row:not(.is-on) { opacity: 0.5; }
 .model-legend-name { font-weight: 700; min-width: 42px; }
-.model-legend-detail { flex: 1; font-size: 11px; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.model-legend-detail { flex: 1; font-size: 11px; letter-spacing: -0.02em; display: flex; flex-direction: column; line-height: 1.35; min-width: 0; }
 .model-legend-value { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.models-prev-row {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin: 12px 0 4px; padding-top: 12px;
+  border-top: 0.5px solid var(--mqw-divider, rgba(128,128,128,0.3));
+  font-size: 13px;
+}
+.secondary-button {
+  appearance: none; border: 0.5px solid var(--mqw-divider, rgba(128,128,128,0.4));
+  border-radius: 8px; padding: 10px 15px; background: transparent;
+  color: inherit; font-weight: 600;
+}
 .models-map-head {
   display: flex;
   align-items: center;

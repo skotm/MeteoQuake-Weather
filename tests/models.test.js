@@ -16,6 +16,14 @@ import {
   MODELS,
   MODEL_VARIABLES,
   MODELS_FORECAST_DAYS,
+  MODELS_API_COST,
+  ENSEMBLE_API_COST,
+  PROFILE_API_COST,
+  normalizeEnsemble,
+  percentile,
+  alignSeries,
+  normalizeProfile,
+  PROFILE_MODEL_IDS,
 } from "../src/data/models.js";
 
 test("モデル系列を正規化できる", () => {
@@ -84,9 +92,9 @@ test("等値線の線分を引ける", () => {
   assert.equal(contourSegments([[null, 3], [-3, 3]], [35, 36], [139, 140], 0).length, 0);
 });
 
-test("8モデル・7変数を正規化できる", () => {
+test("8モデル・13変数を正規化できる", () => {
   assert.equal(MODELS.length, 8);
-  assert.equal(MODEL_VARIABLES.length, 7);
+  assert.equal(MODEL_VARIABLES.length, 13);
   assert.ok(MODELS.some((m) => m.id === "ecmwf_aifs025_single" && m.ai));
   assert.ok(MODELS.some((m) => m.id === "ncep_aigfs025" && m.ai));
   const detail = normalizeModelDetail(
@@ -115,4 +123,67 @@ test("取得は16日で、凡例に予報期間が入る", () => {
     assert.match(model.detailJa, /\d+日$/);
     assert.ok(model.detailJa.length <= 16, model.detailJa);
   }
+});
+
+test("追加変数と消費目安", () => {
+  const ids = MODEL_VARIABLES.map((v) => v.id);
+  for (const id of ["cape", "freezing_level_height", "snowfall", "cloud_cover", "dew_point_2m", "precipitation_probability"]) {
+    assert.ok(ids.includes(id), id);
+  }
+  assert.ok(Math.abs(MODELS_API_COST - 11.9) < 0.1);
+  assert.ok(Math.abs(ENSEMBLE_API_COST - 10.9) < 0.1);
+  assert.ok(Math.abs(PROFILE_API_COST - 11.2) < 0.1);
+  // 一致度は追加変数でも計算できる
+  const score = agreementScore([{ values: [100] }, { values: [2000] }], "cape");
+  assert.ok(score < 50);
+});
+
+test("アンサンブル集計（平均・帯・降水確率）", () => {
+  const hourly = { time: ["2026-12-16T00:00", "2026-12-16T01:00"] };
+  hourly.temperature_2m = [10, null];
+  hourly.precipitation = [0, 0.2];
+  for (let i = 1; i <= 50; i += 1) {
+    const key = `temperature_2m_member${String(i).padStart(2, "0")}`;
+    hourly[key] = [10 + i * 0.1, null];
+    hourly[`precipitation_member${String(i).padStart(2, "0")}`] = [i <= 25 ? 0.2 : 0, 0];
+  }
+  const ens = normalizeEnsemble({ hourly });
+  assert.equal(ens.members, 51);
+  assert.ok(ens.mean[0] > 12 && ens.mean[0] < 13);
+  assert.ok(ens.p10[0] < ens.mean[0] && ens.p90[0] > ens.mean[0]);
+  // 0.1mm超は 25/51
+  assert.ok(Math.abs(ens.precipProb[0] - (25 / 51) * 100) < 0.01);
+  assert.equal(ens.mean[1], null);
+  assert.equal(percentile([0, 10], 0.5), 5);
+});
+
+test("前回ランの時刻合わせ", () => {
+  const aligned = alignSeries(
+    ["2026-12-16T00:00", "2026-12-16T01:00", "2026-12-16T02:00"],
+    ["2026-12-16T01:00", "2026-12-16T02:00"],
+    [5, 6],
+  );
+  assert.deepEqual(aligned, [null, 5, 6]);
+  // seamless の読み替え先が全モデルにある
+  for (const model of MODELS) {
+    assert.ok(model.singleRunId && model.metaSlug && model.runIntervalHours > 0, model.id);
+  }
+  assert.equal(MODELS.find((m) => m.id === "gfs_seamless").singleRunId, "gfs_global");
+  assert.equal(MODELS.find((m) => m.id === "icon_seamless").singleRunId, "icon_global");
+});
+
+test("鉛直プロファイル正規化", () => {
+  const profile = normalizeProfile({
+    hourly: {
+      time: ["2026-12-16T00:00"],
+      temperature_850hPa_ecmwf_ifs025: [-2],
+      dew_point_850hPa_ecmwf_ifs025: [-5],
+      wind_speed_850hPa_ecmwf_ifs025: [8],
+      wind_direction_850hPa_ecmwf_ifs025: [315],
+    },
+  });
+  assert.equal(PROFILE_MODEL_IDS.length, 4);
+  const row850 = profile.byModel.ecmwf_ifs025.find((r) => r.level === 850);
+  assert.equal(row850.temperature[0], -2);
+  assert.equal(row850.windDirection[0], 315);
 });
