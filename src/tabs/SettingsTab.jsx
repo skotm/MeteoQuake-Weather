@@ -267,6 +267,24 @@ export default function SettingsTab({ t, settings }) {
         )}
         {category === "customize" && (
           <>
+            <div className="setting-row"><span>{t.settings.homeShow}</span></div>
+            {[
+              { label: t.tide.title, value: settings.homeTide, set: settings.setHomeTide },
+              { label: t.records.title, value: settings.homeRecords, set: settings.setHomeRecords },
+            ].map((item) => (
+              <div className="setting-row" key={item.label}>
+                <span>{item.label}</span>
+                <Segmented
+                  tokens={tokens}
+                  value={item.value ? "on" : "off"}
+                  onChange={(value) => item.set(value === "on")}
+                  options={[
+                    { value: "on", label: t.settings.on },
+                    { value: "off", label: t.settings.off },
+                  ]}
+                />
+              </div>
+            ))}
             <div className="setting-row"><span>{t.settings.tabOrder}</span></div>
             {settings.tabOrder.map((id, index) => (
               <div key={id} className="tab-order-row">

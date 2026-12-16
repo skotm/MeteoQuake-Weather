@@ -77,6 +77,43 @@ function HomeSection({ className = "", children }) {
   return <section className={`home-section ${className}`}>{children}</section>;
 }
 
+const HOME_FOLD_KEY = "mqw.homeFold";
+
+function loadHomeFold() {
+  try {
+    const value = JSON.parse(localStorage.getItem(HOME_FOLD_KEY));
+    return value != null && typeof value === "object" ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+// 折りたたみセクション。閉じている間は見出し＋要点1行だけ出し、
+// タップで展開する。展開状態は保存し、既定は閉。面・ピルは使わず
+// ヘアラインとシェブロンだけ（HomeSectionの上辺が区切り）。
+function FoldSection({ foldKey, title, summary, children }) {
+  const [open, setOpen] = useState(() => loadHomeFold()[foldKey] === true);
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    try {
+      localStorage.setItem(HOME_FOLD_KEY, JSON.stringify({ ...loadHomeFold(), [foldKey]: next }));
+    } catch {
+      // 保存できなくても開閉自体は効かせる
+    }
+  };
+  return (
+    <HomeSection className="home-fold">
+      <button type="button" className="home-fold-head" aria-expanded={open} onClick={toggle}>
+        <span className="home-fold-title">{title}</span>
+        {!open && summary ? <span className="home-fold-summary">{summary}</span> : null}
+        <span className={`home-fold-chevron${open ? " is-open" : ""}`} aria-hidden="true">›</span>
+      </button>
+      {open && <div className="home-fold-body">{children}</div>}
+    </HomeSection>
+  );
+}
+
 // 詳細の1行。ラベル左・値右の表組み。
 function DetailRow({ label, value, sub }) {
   return (
@@ -188,7 +225,6 @@ function WarningTimelineSection({ t, locale, value, bandStyle, bandLabel }) {
 
 function AmedasCard({ t, locale, location, settings }) {
   const japan = location && isJapanLocation(location);
-  const [open, setOpen] = useState(false);
   const { value, failed } = usePolled(
     () => (japan ? fetchNearestAmedas(location) : Promise.resolve(null)),
     [location?.id, location?.latitude, location?.longitude],
@@ -198,9 +234,16 @@ function AmedasCard({ t, locale, location, settings }) {
   const windText = value
     ? `${windDirName(value.windDirection, locale) ?? ""} ${fmt(convertWind(value.wind, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}`
     : "";
+  const precipText = value
+    ? fmt(value.precipitation1h, "mm", value.precipitation1h % 1 ? 1 : 0)
+    : "";
+  const summary = value
+    ? `${locale === "ja" ? value.nameJa : value.nameEn} ${fmt(convertTemp(value.temp, settings.tempUnit), "°", 1)} · ${t.weather.precipitation}${precipText}`
+    : failed
+      ? t.home.unconfirmedShort
+      : t.weather.loading;
   return (
-    <HomeSection>
-      <div className="home-card-label">{t.amedas.title}</div>
+    <FoldSection foldKey="amedas" title={t.amedas.title} summary={summary}>
       {!value ? (
         <p className="home-note" style={{ margin: 0 }}>{failed ? t.amedas.unconfirmed : t.weather.loading}</p>
       ) : (
@@ -214,10 +257,9 @@ function AmedasCard({ t, locale, location, settings }) {
               {t.amedas.precipitation1h} {fmt(value.precipitation1h, " mm", 1)} · {t.amedas.wind} {windText}
             </span>
           </div>
-          {open && !value.code && (
+          {!value.code ? (
             <p className="home-note" style={{ margin: "12px 0 0" }}>{t.amedas.unconfirmed}</p>
-          )}
-          {open && value.code && (
+          ) : (
             <div style={{ marginTop: 12 }}>
               <AmedasDetailPanel
                 t={t}
@@ -237,13 +279,10 @@ function AmedasCard({ t, locale, location, settings }) {
               {value.time.slice(0, 16).replace("T", " ")} · {locale === "ja" ? "気象庁" : "JMA"}
               {failed ? ` · ${t.warnings.stale}` : ""}
             </span>
-            <button type="button" className="home-text-button" onClick={() => setOpen(!open)}>
-              {open ? t.home.showLess : t.home.showMore}
-            </button>
           </div>
         </>
       )}
-    </HomeSection>
+    </FoldSection>
   );
 }
 
@@ -400,11 +439,8 @@ function OfficialForecastSection({ t, locale, settings, value, failed }) {
     return idx >= 0 ? WIND_DIR_NAMES_EN[idx] : direction;
   };
   return (
-    <HomeSection>
-      <div className="home-card-label">
-        {t.official.title}
-        {areaName ? ` · ${areaName}` : ""}
-      </div>
+    <>
+      {areaName ? <div className="home-official-area">{areaName}</div> : null}
       <div className="home-official-short">
         {value.shortDays.map((day) => (
           <div key={day.dateTime} className="home-official-day">
@@ -473,7 +509,7 @@ function OfficialForecastSection({ t, locale, settings, value, failed }) {
           {failed || value.stale ? ` · ${t.warnings.stale}` : ""}
         </span>
       </div>
-    </HomeSection>
+    </>
   );
 }
 
@@ -611,8 +647,8 @@ function WeeklySection({ t, locale, settings, japan, official, officialFailed, w
   );
 }
 
-// 公式予報（今日〜明後日＋3時間時系列）と統合週間。公式データの取得は
-// ここで1回だけ行い、両セクションで共有する。
+// 統合週間と公式予報（今日〜明後日＋3時間時系列、折りたたみ）。
+// 公式データの取得はここで1回だけ行い、両セクションで共有する。
 function OfficialAndWeekly({ t, locale, location, settings, weather, weatherFailed }) {
   const japan = location && isJapanLocation(location);
   const { value, failed } = usePolled(
@@ -635,15 +671,26 @@ function OfficialAndWeekly({ t, locale, location, settings, weather, weatherFail
       />
     ) : null;
   }
+  // 折りたたみ行の要点は公式予報から作る（例: 今日 晴れ 最高12°）。
+  // 夕方発表では当日の最高気温が無いので、最高気温がある最初の日を使う。
+  const firstDay = value && value !== false
+    ? value.shortDays?.find((day) => day.tempMax != null) ?? value.shortDays?.[0]
+    : null;
+  const summary = value === false || (value === null && failed)
+    ? t.home.unconfirmedShort
+    : !firstDay
+      ? t.weather.loading
+      : [
+          forecastDayLabel(t, locale, firstDay.date, value.reportDatetime).split(" ")[0],
+          locale === "ja"
+            ? firstDay.weather?.replace(/\s+/g, "")
+            : weatherCodeLabel(jmaWeatherIconCode(firstDay.weatherCode), locale),
+          firstDay.tempMax != null
+            ? `${t.weather.high}${fmt(convertTemp(firstDay.tempMax, settings.tempUnit), "°")}`
+            : null,
+        ].filter(Boolean).join(" ");
   return (
     <>
-      {value === false ? (
-        <p className="home-note">{t.official.areaUnknown}</p>
-      ) : value === null ? (
-        <p className="home-note">{failed ? t.official.unconfirmed : t.official.loading}</p>
-      ) : (
-        <OfficialForecastSection t={t} locale={locale} settings={settings} value={value} failed={failed} />
-      )}
       <WeeklySection
         t={t}
         locale={locale}
@@ -654,6 +701,15 @@ function OfficialAndWeekly({ t, locale, location, settings, weather, weatherFail
         weather={weather}
         weatherFailed={weatherFailed}
       />
+      <FoldSection foldKey="official" title={t.official.titleShort} summary={summary}>
+        {value === false ? (
+          <p className="home-note" style={{ margin: 0 }}>{t.official.areaUnknown}</p>
+        ) : value === null ? (
+          <p className="home-note" style={{ margin: 0 }}>{failed ? t.official.unconfirmed : t.official.loading}</p>
+        ) : (
+          <OfficialForecastSection t={t} locale={locale} settings={settings} value={value} failed={failed} />
+        )}
+      </FoldSection>
     </>
   );
 }
@@ -1484,8 +1540,19 @@ export default function HomeTab({ t, settings, locationActions }) {
             weatherFailed={failed}
           />
 
-          <HomeSection>
-            <div className="home-card-label">{t.tiles.title}</div>
+          <FoldSection
+            foldKey="details"
+            title={t.tiles.title}
+            summary={[
+              `${t.weather.wind} ${windDirName(
+                current.windDirection == null
+                  ? null
+                  : ((Math.round(current.windDirection / 22.5) - 1 + 16) % 16) + 1,
+                locale,
+              ) ?? ""} ${fmt(convertWind(current.windSpeed, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}`.trim(),
+              `${t.weather.humidity}${fmt(current.humidity, "%")}`,
+            ].join(" · ")}
+          >
             <ul className="home-details">
               <DetailRow
                 label={t.weather.wind}
@@ -1514,13 +1581,18 @@ export default function HomeTab({ t, settings, locationActions }) {
                 value={today ? `${today.sunrise?.slice(11, 16) ?? "—"} / ${today.sunset?.slice(11, 16) ?? "—"}` : "—"}
               />
             </ul>
-          </HomeSection>
+          </FoldSection>
 
           <AmedasCard t={t} locale={locale} location={location} settings={settings} />
 
-          <TideCard t={t} locale={locale} location={location} settings={settings} />
+          {/* 潮位・全国の記録は設定でオンにしたときだけ表示し、オフ時は取得もしない */}
+          {settings.homeTide && (
+            <TideCard t={t} locale={locale} location={location} settings={settings} />
+          )}
 
-          <RecordsCard t={t} locale={locale} location={location} settings={settings} />
+          {settings.homeRecords && (
+            <RecordsCard t={t} locale={locale} location={location} settings={settings} />
+          )}
           </div>
           </div>
 

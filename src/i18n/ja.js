@@ -32,6 +32,7 @@ export default {
     close: "閉じる",
     showMore: "詳しく見る",
     showLess: "閉じる",
+    unconfirmedShort: "未確認",
   },
   weather: {
     feelsLike: "体感",
@@ -143,6 +144,7 @@ export default {
   },
   official: {
     title: "気象庁公式予報",
+    titleShort: "公式予報",
     unconfirmed: "気象庁公式予報を取得できませんでした（未確認）",
     areaUnknown: "予報区域を特定できませんでした（未確認）",
     loading: "気象庁公式予報を確認中…",
@@ -302,6 +304,7 @@ export default {
     installDone: "すでにホーム画面から起動しています。",
     tempUnit: "気温の単位",
     windUnit: "風速の単位",
+    homeShow: "ホームに表示",
     tabOrder: "タブの順序",
     moveUp: "上へ",
     moveDown: "下へ",

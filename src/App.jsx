@@ -265,6 +265,8 @@ export default function App() {
   const [boundaryColor, setBoundaryColorState] = useState(() => settings.boundaryColor.load());
   const [mapMaxZoom, setMapMaxZoomState] = useState(() => settings.mapMaxZoom.load());
   const [mapLabels, setMapLabelsState] = useState(() => settings.mapLabels.load());
+  const [homeTide, setHomeTideState] = useState(() => settings.homeTide.load());
+  const [homeRecords, setHomeRecordsState] = useState(() => settings.homeRecords.load());
   const [tempUnit, setTempUnitState] = useState(() => settings.tempUnit.load());
   const [windUnit, setWindUnitState] = useState(() => settings.windUnit.load());
   const [tabOrder, setTabOrderState] = useState(() => settings.tabOrder.load() ?? TABS.map((item) => item.id));
@@ -407,6 +409,16 @@ export default function App() {
     setSkyAnimation: (next) => {
       setSkyAnimationState(next);
       settings.skyAnimation.save(next);
+    },
+    homeTide,
+    setHomeTide: (next) => {
+      setHomeTideState(next);
+      settings.homeTide.save(next);
+    },
+    homeRecords,
+    setHomeRecords: (next) => {
+      setHomeRecordsState(next);
+      settings.homeRecords.save(next);
     },
     panelOpacity,
     setPanelOpacity: (next) => {

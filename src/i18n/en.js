@@ -32,6 +32,7 @@ export default {
     close: "Close",
     showMore: "Show details",
     showLess: "Hide details",
+    unconfirmedShort: "Unconfirmed",
   },
   weather: {
     feelsLike: "Feels like",
@@ -149,6 +150,7 @@ export default {
   },
   official: {
     title: "Official JMA forecast",
+    titleShort: "Official forecast",
     unconfirmed: "Could not fetch the official JMA forecast (unconfirmed)",
     areaUnknown: "Could not identify the forecast area (unconfirmed)",
     loading: "Checking the official JMA forecast…",
@@ -308,6 +310,7 @@ export default {
     installDone: "You are already running it from the home screen.",
     tempUnit: "Temperature unit",
     windUnit: "Wind unit",
+    homeShow: "Show on home",
     tabOrder: "Tab order",
     moveUp: "Up",
     moveDown: "Down",

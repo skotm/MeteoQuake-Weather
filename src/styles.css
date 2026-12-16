@@ -924,6 +924,51 @@ button:active:not(:disabled) { transform: scale(0.97); }
   color: rgba(255, 255, 255, 0.97);
   margin-bottom: 10px;
 }
+/* 折りたたみ行。面・ピルは使わず、見出し＋要点1行＋シェブロンだけ。
+   区切りはHomeSectionの上辺ヘアライン */
+.home-fold { padding-top: 0; }
+.home-fold-head {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 13px 0;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+.home-fold-title { font-size: 15px; font-weight: 700; white-space: nowrap; }
+.home-fold-summary {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  color: rgba(255, 255, 255, 0.9);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.home-fold-chevron {
+  flex: none;
+  margin-left: auto;
+  font-size: 17px;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.85);
+  transition: transform 200ms ease;
+}
+.home-fold-chevron.is-open { transform: rotate(90deg); }
+.home-fold-body { padding-bottom: 10px; }
+.home-official-area {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.97);
+  margin-bottom: 10px;
+}
 /* 「今日の一日」はカードの箱を持たず、上下ヘアラインで区切るだけ。
    帯自体も角丸なしの平らな面にする */
 .home-band-card {
@@ -1361,6 +1406,7 @@ button:active:not(:disabled) { transform: scale(0.97); }
   .tab-bar-nav { transition: none !important; }
   .map-panel { transition: none !important; }
   .warning-chevron { transition: none !important; }
+  .home-fold-chevron { transition: none !important; }
   .home-sheet { transform: none; opacity: 0; transition: opacity 150ms ease; }
   .home-sheet.is-open { opacity: 1; }
   .home-sheet.is-closing { opacity: 0; }

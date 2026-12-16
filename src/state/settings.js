@@ -76,6 +76,15 @@ export const settings = {
     load: () => read("mqw.mapLabels", true, (v) => typeof v === "boolean"),
     save: (v) => write("mqw.mapLabels", v),
   },
+  // 潮位・全国の記録はホームから外し、設定でオンにしたときだけ出す（既定オフ）。
+  homeTide: {
+    load: () => read("mqw.homeTide", false, (v) => typeof v === "boolean"),
+    save: (v) => write("mqw.homeTide", v),
+  },
+  homeRecords: {
+    load: () => read("mqw.homeRecords", false, (v) => typeof v === "boolean"),
+    save: (v) => write("mqw.homeRecords", v),
+  },
   mapState: {
     load: () => normalizeMapState(read("mqw.mapState", null, (v) => v != null && typeof v === "object")),
     save: (v) => write("mqw.mapState", normalizeMapState(v)),
