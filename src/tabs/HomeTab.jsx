@@ -1103,15 +1103,18 @@ function FirstLocationPanel({ t, settings, locationActions }) {
 export default function HomeTab({ t, settings, locationActions }) {
   const { locations, selectedId, rename } = locationActions;
   const [sheetOpen, setSheetOpen] = useState(false);
-  // 横画面2カラム用: 左カラムの実測高さをCSS変数に渡し、stickyの貼り付き位置を決める
-  const leftColRef = useRef(null);
+  // 固定ヘッダー（地点名＋警報帯）の実測高さ。横画面で左カラムが
+  // ヘッダーの下に貼り付く位置の計算に使う（時系列展開で高さが変わる）。
+  const pageRef = useRef(null);
+  const headRef = useRef(null);
   useEffect(() => {
-    const el = leftColRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return undefined;
-    const apply = () => el.style.setProperty("--home-left-h", `${el.offsetHeight}px`);
+    const head = headRef.current;
+    const page = pageRef.current;
+    if (!head || !page || typeof ResizeObserver === "undefined") return undefined;
+    const apply = () => page.style.setProperty("--home-head-h", `${head.offsetHeight}px`);
     apply();
     const observer = new ResizeObserver(apply);
-    observer.observe(el);
+    observer.observe(head);
     return () => observer.disconnect();
   });
   const location = locations.find((item) => item.id === selectedId) ?? locations[0] ?? null;
@@ -1225,19 +1228,23 @@ export default function HomeTab({ t, settings, locationActions }) {
   }, [sky]);
 
   return (
-    <section className="home-page">
+    <section className="home-page" ref={pageRef}>
       <SkyBackground sky={sky} />
-      <button type="button" className="home-place" onClick={() => setSheetOpen(true)}>
-        {placeName}
-        <span className="home-place-chevron" aria-hidden="true">▾</span>
-      </button>
+      {/* 地点名と警報帯はスクロールしても上部に固定する。
+          背景は空グラデーションそのもの（CSS側で画面高に合わせて敷く） */}
+      <div className="home-sticky-head" ref={headRef} style={{ "--home-sky": sky }}>
+        <button type="button" className="home-place" onClick={() => setSheetOpen(true)}>
+          {placeName}
+          <span className="home-place-chevron" aria-hidden="true">▾</span>
+        </button>
 
-      <WarningBanner
-        t={t}
-        locale={locale}
-        location={location}
-        onCityResolved={(id, city) => rename(id, { cityCode: city.code, cityNameJa: city.nameJa })}
-      />
+        <WarningBanner
+          t={t}
+          locale={locale}
+          location={location}
+          onCityResolved={(id, city) => rename(id, { cityCode: city.code, cityNameJa: city.nameJa })}
+        />
+      </div>
 
       {!location ? (
         <FirstLocationPanel t={t} settings={settings} locationActions={locationActions} />
@@ -1250,7 +1257,7 @@ export default function HomeTab({ t, settings, locationActions }) {
       ) : (
         <>
         <div className="home-columns">
-          <div className="home-col home-col-left" ref={leftColRef}>
+          <div className="home-col home-col-left">
           <div className="home-hero">
             <div className="home-hero-main">
               <WeatherIcon code={current.weatherCode} isDay={current.isDay} size={54} alt={weatherCodeLabel(current.weatherCode, locale)} />

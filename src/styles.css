@@ -4,6 +4,8 @@
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  /* 上部パディング（safe-area込み）。ホーム固定ヘッダーが負マージンで打ち消す */
+  --main-pad-top: calc(20px + env(safe-area-inset-top, 0px));
 }
 
 * { box-sizing: border-box; }
@@ -36,7 +38,7 @@ button:active:not(:disabled) { transform: scale(0.97); }
   width: min(880px, 100%);
   margin: 0 auto;
   /* viewport-fit=cover のため、コンテンツは safe-area 内に収める */
-  padding: calc(20px + env(safe-area-inset-top, 0px)) 16px calc(110px + env(safe-area-inset-bottom, 0px));
+  padding: var(--main-pad-top) 16px calc(110px + env(safe-area-inset-bottom, 0px));
 }
 
 .tab-page h1 { font-size: 22px; font-weight: 700; letter-spacing: 0.01em; margin: 4px 0 14px; }
@@ -503,6 +505,37 @@ button:active:not(:disabled) { transform: scale(0.97); }
   text-shadow: 0 1px 12px rgba(0, 0, 0, 0.25);
 }
 .home-place-chevron { font-size: 16px; opacity: 0.75; margin-left: 6px; vertical-align: 3px; }
+/* 地点名＋警報帯の固定ヘッダー。負マージンで上部パディング分を引き上げ、
+   safe-area込みで画面最上部に貼り付く。背景は空グラデーションを画面高で
+   敷くので、固定前も固定後も空と継ぎ目なく、下の文字は透けない */
+.home-sticky-head {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: calc(-1 * var(--main-pad-top)) -16px 0;
+  padding: var(--main-pad-top) 16px 0;
+}
+.home-sticky-head::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 100vw;
+  transform: translateX(-50%);
+  background: var(--home-sky);
+  background-size: 100% 100lvh;
+  background-repeat: no-repeat;
+  z-index: -1;
+}
+/* 警報が出ない地点（海外等）は地点名＋ヘアラインで締める */
+.home-sticky-head:not(:has(.home-warning, .home-warning-plain)) {
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.35);
+}
 .home-note { text-align: center; font-size: 13px; color: rgba(255, 255, 255, 0.92); margin: 0; }
 /* 警報: レベル色の全幅帯（画面端まで・角丸なし）。種類名＋範囲＋発表時刻の1行 */
 .home-warning, .home-warning-plain {
@@ -532,11 +565,16 @@ button:active:not(:disabled) { transform: scale(0.97); }
 .home-warning-names { font-size: 16px; font-weight: 700; }
 .home-warning-meta { font-size: 12px; opacity: 0.85; }
 .home-warning-chevron { margin-left: auto; font-size: 18px; line-height: 1; }
-/* 展開部は帯の下に薄い面で */
+/* 展開部は帯の下に薄い面で。固定ヘッダー内でも開けるよう、
+   高さを抑えて展開部だけスクロールさせる */
 .home-warning-detail {
   background: rgba(8, 18, 36, 0.55);
   color: #fff;
   padding: 10px 16px 14px;
+  max-height: min(42dvh, 420px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 /* 警報なし・確認中・未確認は面なしの素朴な1行 */
 .home-warning-plain {
@@ -1086,10 +1124,11 @@ button:active:not(:disabled) { transform: scale(0.97); }
 /* ── 横画面・広い画面の整理 ──
    iPhone横（844×390等）とPC幅。縦画面の見た目は変えない。 */
 @media (orientation: landscape) and (min-width: 700px), (min-width: 1024px) {
+  :root { --main-pad-top: calc(14px + env(safe-area-inset-top, 0px)); }
   .app-main {
     width: min(1180px, 100%);
     padding:
-      calc(14px + env(safe-area-inset-top, 0px))
+      var(--main-pad-top)
       calc(16px + env(safe-area-inset-right, 0px))
       calc(92px + env(safe-area-inset-bottom, 0px))
       calc(16px + env(safe-area-inset-left, 0px));
@@ -1107,12 +1146,23 @@ button:active:not(:disabled) { transform: scale(0.97); }
     align-items: start;
   }
   .home-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-  /* 左カラムは右よりずっと短いので sticky で残す。画面高より高い場合は
-     下端がタブバーの上に来る位置まで通常スクロールしてから貼り付く
-     （--home-left-h は実測高さ。未設定時は上端12pxで貼り付く） */
+  /* 左カラムは右よりずっと短いので sticky で残す。固定ヘッダー
+     （--home-head-h は実測高さ）の下に貼り付け、収まらない分は
+     左カラム内だけスクロールさせる */
   .home-col-left {
     position: sticky;
-    top: min(12px, calc(100dvh - var(--home-left-h, 0px) - 84px));
+    top: calc(var(--home-head-h, 96px) + 10px);
+    max-height: max(140px, calc(100dvh - var(--home-head-h, 96px) - 94px));
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .home-col-left::-webkit-scrollbar { display: none; }
+  /* 固定ヘッダーは左右 safe-area の分も含めて画面端まで */
+  .home-sticky-head {
+    margin-left: calc(-16px - env(safe-area-inset-left, 0px));
+    margin-right: calc(-16px - env(safe-area-inset-right, 0px));
+    padding-left: calc(16px + env(safe-area-inset-left, 0px));
+    padding-right: calc(16px + env(safe-area-inset-right, 0px));
   }
   /* 公式予報の週間: 日付と信頼度を1行に収める */
   .home-official-weekly li {
@@ -1236,7 +1286,9 @@ button:active:not(:disabled) { transform: scale(0.97); }
 }
 /* 高さの低い横画面（スマホ横）では上部をさらに圧縮してグラフを早く見せる */
 @media (orientation: landscape) and (max-height: 500px) {
-  .app-main { padding-top: calc(8px + env(safe-area-inset-top, 0px)); }
+  :root { --main-pad-top: calc(8px + env(safe-area-inset-top, 0px)); }
+  .home-sticky-head { gap: 8px; }
+  .home-warning-detail { max-height: 40dvh; }
   .tab-page h1 { font-size: 17px; margin-bottom: 6px; }
   .panel { padding: 12px 16px; }
   .models-hero { margin-bottom: 2px; }
