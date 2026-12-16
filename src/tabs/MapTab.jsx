@@ -678,7 +678,7 @@ function GradientLegendBar({ stops, unit }) {
   );
 }
 
-export default function MapTab({ t, settings, locationActions, visible = true }) {
+export default function MapTab({ t, settings, locationActions, visible = true, onAttachedChange }) {
   const { tokens, mode } = useContext(ThemeContext);
   // 前回のレイヤー・要素・シート高さ・地図位置を復元する（初回は既定値）。
   const [restored] = useState(() => storedSettings.mapState.load());
@@ -2305,6 +2305,12 @@ export default function MapTab({ t, settings, locationActions, visible = true })
 
   // フローティングパネルは詳細専用。詳細があるときだけ出す。
   const hasDetail = Boolean(tapInfo || (amedasOn && amedasSelected) || typhoonOn || warningOn);
+  const hasTimeBar = timeRows.length > 0;
+  // タブバーの連結形状は、時刻バーか詳細パネルが実際に表示されている
+  // ときだけ。どちらも無い（レイヤー未選択など）時は通常のピルに戻す。
+  useEffect(() => {
+    onAttachedChange?.(hasDetail || hasTimeBar);
+  }, [hasDetail, hasTimeBar, onAttachedChange]);
 
   return (
     <section
@@ -2568,7 +2574,7 @@ export default function MapTab({ t, settings, locationActions, visible = true })
       {/* 時刻バー: タブバーのすぐ上に独立した細いバーとして表示。
           フローティングパネルには入れない。時刻を操作できるレイヤーが
           全部オフの時はバー自体を出さない（パネルはタブバーに直接連結）。 */}
-      {timeRows.length > 0 && (
+      {hasTimeBar && (
       <div
         ref={timeBarRef}
         className={`map-time-bar${hasDetail ? " has-panel" : ""}`}

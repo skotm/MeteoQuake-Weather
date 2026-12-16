@@ -237,6 +237,9 @@ export default function App() {
   // 地図は一度開いたら保持する。タブ切替のたびにWebGLコンテキストを
   // 作り直すと、モバイルSafariでメモリ圧迫・クラッシュの原因になる。
   const [mapVisited, setMapVisited] = useState(false);
+  // 地図の時刻バー／詳細パネルが実際に表示されている時だけ、タブバーを
+  // 連結形状にする。何も出ていない時は他タブと同じピル形状。
+  const [mapAttached, setMapAttached] = useState(false);
   const [boundaryKey, setBoundaryKey] = useState(0);
   useEffect(() => {
     if (tab === "map") setMapVisited(true);
@@ -481,6 +484,7 @@ export default function App() {
                       settings={appSettings}
                       locationActions={locationActions}
                       visible={tab === "map"}
+                      onAttachedChange={setMapAttached}
                     />
                   </div>
                 )}
@@ -508,7 +512,7 @@ export default function App() {
               </button>
             </div>
           )}
-          <TabBar t={t} tab={tab} setTab={setTab} tokens={tokens} tabs={orderedTabs} attached={tab === "map"} />
+          <TabBar t={t} tab={tab} setTab={setTab} tokens={tokens} tabs={orderedTabs} attached={tab === "map" && mapAttached} />
         </div>
       </GlassOpaqueContext.Provider>
     </ThemeContext.Provider>
