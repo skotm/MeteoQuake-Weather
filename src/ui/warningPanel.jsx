@@ -102,6 +102,9 @@ export function WarningPanel({ t, locale, colors, areas, state, stale, selectedC
                       aria-hidden="true"
                       className="warning-chevron"
                       style={{
+                        // 回転しても右端からはみ出さないよう、箱の幅を
+                        // 回転後の見かけ幅（高さ）と同じ14pxにしておく。
+                        display: "inline-block", width: 14, textAlign: "center", flexShrink: 0,
                         fontSize: 14, lineHeight: 1, color: `rgba(${colors.ink},0.5)`,
                         transform: open ? "rotate(90deg)" : "none",
                         transition: "transform 150ms var(--ease-out)",

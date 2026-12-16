@@ -315,7 +315,7 @@ export function AmedasDetailPanel({
               </button>
             )}
           </div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", padding: "8px 0 10px", marginTop: 6, borderTop: hair, borderBottom: hair }}>
+          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", padding: "8px 0 10px", marginTop: 6, borderTop: hair, borderBottom: hair }}>
             <div style={{ textAlign: "center" }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 5, height: 18, fontSize: 12.5, fontWeight: 700, color: `rgba(${colors.ink},0.72)` }}>
                 {heroColor && <span style={{ width: 8, height: 8, borderRadius: 4, background: heroColor, boxShadow: `0 0 0 1px rgba(${colors.ink},0.15)` }} />}
@@ -351,7 +351,7 @@ export function AmedasDetailPanel({
       {stats.length > 0 && (
         <div style={{ marginTop: 4 }}>
           {chunk(stats, 2).map((row, i) => (
-            <div key={i} style={{ display: "grid", gridTemplateColumns: "1fr 1fr", columnGap: 24 }}>
+            <div key={i} style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", columnGap: 24 }}>
               {row.map((stat) => (
                 <div key={stat.label} style={{
                   display: "flex", alignItems: "baseline", justifyContent: "space-between",

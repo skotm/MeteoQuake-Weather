@@ -547,10 +547,17 @@ button:active:not(:disabled) { transform: scale(0.97); }
 .map-panel-scroll {
   flex: 1 1 auto;
   min-height: 0;
+  min-width: 0;
   overflow-y: auto;
+  /* overflow-y だけ指定すると overflow-x が auto になり、回転した
+     シェブロン等の数pxのはみ出しで横スクロールできてしまう。
+     パネル内は縦スクロールのみに固定する。 */
+  overflow-x: hidden;
+  overscroll-behavior: contain;
   scrollbar-width: none;
   padding-bottom: 2px;
 }
+.map-panel-scroll > * { min-width: 0; max-width: 100%; }
 .map-panel-scroll::-webkit-scrollbar { display: none; }
 
 /* 表示レイヤー選択: 地図上部の横スクロールチップ行。要素選択は展開時に

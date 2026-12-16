@@ -89,7 +89,7 @@ function DetailCard({ t, locale, colors, typhoon, detail, onSelectDetail }) {
         border: `0.5px solid rgba(${colors.ink},0.14)`,
       }}>
         <div style={{
-          display: "grid", gridTemplateColumns: "1fr 1fr", columnGap: 8,
+          display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", columnGap: 8,
           paddingBottom: 6, marginBottom: 6,
           borderBottom: `0.5px solid rgba(${colors.ink},0.12)`,
         }}>
@@ -109,7 +109,7 @@ function DetailCard({ t, locale, colors, typhoon, detail, onSelectDetail }) {
             </div>
           ))}
         </div>
-        <div style={{ display: "grid", gridTemplateColumns: `repeat(${secondary.length}, 1fr)`, columnGap: 6 }}>
+        <div style={{ display: "grid", gridTemplateColumns: `repeat(${secondary.length}, minmax(0, 1fr))`, columnGap: 6 }}>
           {secondary.map((stat, index) => (
             <div
               key={stat.label}
@@ -161,7 +161,7 @@ function DetailCard({ t, locale, colors, typhoon, detail, onSelectDetail }) {
                     aria-pressed={selected}
                     onClick={() => onSelectDetail(entry)}
                     style={{
-                      width: "100%", display: "flex", alignItems: "center", gap: 8,
+                      width: "100%", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap",
                       padding: "8px 12px", textAlign: "left", border: "none", cursor: "pointer",
                       borderRadius: 11, color: colors.text,
                       background: selected ? `rgba(${colors.ink},0.08)` : "transparent",
@@ -239,7 +239,7 @@ export function TyphoonPanel({ t, locale, colors, typhoons, state, selectedId, o
                     aria-pressed={isSelected}
                     onClick={() => onSelect?.(item)}
                     style={{
-                      width: "100%", display: "flex", alignItems: "center", gap: 8,
+                      width: "100%", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap",
                       padding: "9px 12px", textAlign: "left", border: "none", cursor: "pointer",
                       borderRadius: 11, font: "inherit",
                       background: isSelected ? `rgba(${colors.ink},0.08)` : "transparent",
