@@ -1425,6 +1425,7 @@ button:active:not(:disabled) { transform: scale(0.97); }
   .tab-pill { transition: none !important; }
   .tab-bar-nav { transition: none !important; }
   .map-panel { transition: none !important; }
+  .map-time-bar { transition: none !important; }
   .warning-chevron { transition: none !important; }
   .home-fold-chevron { transition: none !important; }
   .home-sheet { transform: none; opacity: 0; transition: opacity 150ms ease; }
@@ -1545,7 +1546,9 @@ button:active:not(:disabled) { transform: scale(0.97); }
       inset 0 1px 0 var(--mqw-rim-hi) !important;
   }
   .map-sheet-handle { display: none; }
-  /* 時刻バーは右寄せタブバーと幅・右位置を揃えて連結する */
+  /* 時刻バーは右寄せタブバーと幅・右位置を揃えて連結する。
+     詳細パネル表示中はスタック全体（パネル／時刻バー／タブバー）の
+     幅をパネル幅に揃え、左端に段差を作らない。 */
   .map-time-bar {
     left: auto;
     transform: none;
@@ -1554,13 +1557,18 @@ button:active:not(:disabled) { transform: scale(0.97); }
     width: min(384px, 44vw);
     border-radius: 16px 16px 0 0;
     max-height: 34dvh;
+    transition: width 300ms var(--ease-drawer);
   }
-  /* 詳細パネル（時刻バーより狭い）が右側に乗る時は、時刻バーの
-     右上の角だけ角なしにして段差のある一体面に見せる */
-  .map-time-bar.has-panel { border-radius: 16px 0 0 0; }
+  .map-time-bar.has-panel {
+    width: min(300px, 36vw);
+    border-radius: 0;
+  }
   .map-attribution {
     bottom: calc(10px + env(safe-area-inset-bottom, 0px));
     max-width: calc(100% - min(384px, 44vw) - 36px);
+  }
+  .map-page.has-detail .map-attribution {
+    max-width: calc(100% - min(300px, 36vw) - 36px);
   }
 
   /* タブバー: 全タブ共通で画面右に寄せる。幅は地図の右パネルと同じに
@@ -1572,8 +1580,19 @@ button:active:not(:disabled) { transform: scale(0.97); }
     transform: none !important;
     width: min(384px, 44vw) !important;
     bottom: calc(8px + env(safe-area-inset-bottom, 0px)) !important;
+    /* 詳細パネルの出入りに合わせて幅も滑らかに変える（インラインの
+       border-radius 遷移を上書きするので !important が要る） */
+    transition: border-radius 300ms var(--ease-drawer), width 300ms var(--ease-drawer) !important;
   }
+  /* 詳細パネル表示中はタブバーもパネル幅まで縮める */
+  .tab-bar-nav.is-narrow { width: min(300px, 36vw) !important; }
   .tab-bar-nav .tab-nav-button { padding: 7px 4px !important; }
+  /* 300px幅では1タブ約69px。狭い横画面（36vw<300px）でも
+     「モデル比較」が潰れないよう、文字を画面幅に連動して少し落とす */
+  .tab-bar-nav.is-narrow .tab-nav-button {
+    padding: 7px 0 !important;
+    font-size: min(13px, 1.6vw) !important;
+  }
   .tab-bar-nav.is-attached {
     border-radius: 0 0 21px 21px !important;
     /* 上辺は縁の光の代わりに、パネルとナビ行の境界のヘアラインだけ */

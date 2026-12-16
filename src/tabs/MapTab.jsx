@@ -3241,8 +3241,10 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
   const hasTimeBar = timeRows.length > 0;
   // タブバーの連結形状は、時刻バーか詳細パネルが実際に表示されている
   // ときだけ。どちらも無い（レイヤー未選択など）時は通常のピルに戻す。
+  // 横画面では詳細パネル表示中、タブバーと時刻バーの幅もパネルに
+  // 合わせるため、詳細の有無も一緒に知らせる。
   useEffect(() => {
-    onAttachedChange?.(hasDetail || hasTimeBar);
+    onAttachedChange?.({ attached: hasDetail || hasTimeBar, detail: hasDetail });
   }, [hasDetail, hasTimeBar, onAttachedChange]);
 
   return (

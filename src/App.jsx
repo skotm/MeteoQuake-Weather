@@ -88,7 +88,7 @@ class TabErrorBoundary extends Component {
   }
 }
 
-function TabBar({ t, tab, setTab, tokens, tabs, attached = false }) {
+function TabBar({ t, tab, setTab, tokens, tabs, attached = false, narrow = false }) {
   const surface = useGlassSurface({ blur: 16 });
   const barRef = useRef(null);
   const dragRef = useRef(null);
@@ -142,7 +142,7 @@ function TabBar({ t, tab, setTab, tokens, tabs, attached = false }) {
 
   return (
     <nav
-      className={attached ? "tab-bar-nav is-attached" : "tab-bar-nav"}
+      className={`tab-bar-nav${attached ? " is-attached" : ""}${narrow ? " is-narrow" : ""}`}
       ref={barRef}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -239,7 +239,8 @@ export default function App() {
   const [mapVisited, setMapVisited] = useState(false);
   // 地図の時刻バー／詳細パネルが実際に表示されている時だけ、タブバーを
   // 連結形状にする。何も出ていない時は他タブと同じピル形状。
-  const [mapAttached, setMapAttached] = useState(false);
+  // 横画面で詳細パネルが出ている間は、タブバー幅もパネルに合わせる。
+  const [mapChrome, setMapChrome] = useState({ attached: false, detail: false });
   const [boundaryKey, setBoundaryKey] = useState(0);
   useEffect(() => {
     if (tab === "map") setMapVisited(true);
@@ -496,7 +497,7 @@ export default function App() {
                       settings={appSettings}
                       locationActions={locationActions}
                       visible={tab === "map"}
-                      onAttachedChange={setMapAttached}
+                      onAttachedChange={setMapChrome}
                     />
                   </div>
                 )}
@@ -524,7 +525,7 @@ export default function App() {
               </button>
             </div>
           )}
-          <TabBar t={t} tab={tab} setTab={setTab} tokens={tokens} tabs={orderedTabs} attached={tab === "map" && mapAttached} />
+          <TabBar t={t} tab={tab} setTab={setTab} tokens={tokens} tabs={orderedTabs} attached={tab === "map" && mapChrome.attached} narrow={tab === "map" && mapChrome.detail} />
         </div>
       </GlassOpaqueContext.Provider>
     </ThemeContext.Provider>
