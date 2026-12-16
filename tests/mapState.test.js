@@ -52,3 +52,11 @@ test("モデル場の新変数と粒子密度を保存・復元する", () => {
   const broken = normalizeMapState({ elements: { particleDensity: "huge" } });
   assert.equal(broken.elements.particleDensity, "medium");
 });
+
+test("面塗りの補間選択を保存・復元し既定はオフ", () => {
+  assert.equal(MAP_STATE_DEFAULTS.elements.modelInterp, "off");
+  const state = normalizeMapState({ elements: { modelInterp: "on" } });
+  assert.equal(state.elements.modelInterp, "on");
+  const broken = normalizeMapState({ elements: { modelInterp: "yes" } });
+  assert.equal(broken.elements.modelInterp, "off");
+});

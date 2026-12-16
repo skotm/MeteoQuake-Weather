@@ -32,9 +32,10 @@ import {
 import { RISK_ELEMENTS, RISK_LEGEND_LEVELS, fetchRiskTileUrl, riskLevelForPixel, riskTilePixel } from "../data/risk.js";
 import { normalizeMapMaxZoom, resolveMapColors } from "../ui/mapDisplay.js";
 import {
-  MODEL_FIELD_API_COST, MODEL_FIELD_IDS, MODEL_FIELD_VARS, PARTICLE_DENSITIES,
-  PARTICLE_DENSITY_IDS, contourFeatures, fetchModelField, fetchTapWeather,
-  fieldAtTime, modelFieldHasOutput, modelFieldValuesAtTime, modelFillFeatures,
+  MODEL_FIELD_API_COST, MODEL_FIELD_IDS, MODEL_FIELD_VARS, MODEL_FILL_BOUNDS,
+  PARTICLE_DENSITIES, PARTICLE_DENSITY_IDS, contourFeatures, fetchModelField,
+  fetchTapWeather, fieldAtTime, modelFieldHasOutput, modelFieldValuesAtTime,
+  modelFillFeatures, modelFillImageData,
   nearestTimeIndex, nextParticleBudget, particleCountForArea,
   particleSpawnBounds, randomParticlePoint, scaleBar, sampleWind,
   windArrowFeatures,
@@ -859,6 +860,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
   const [modelId, setModelId] = useState(restored.elements.modelId);
   const [particleMode, setParticleMode] = useState(restored.elements.particleMode);
   const [particleDensity, setParticleDensity] = useState(restored.elements.particleDensity);
+  const [modelInterp, setModelInterp] = useState(restored.elements.modelInterp);
   const [tapWeather, setTapWeather] = useState(null); // 任意地点の天気
   const [shareOpen, setShareOpen] = useState(false);
   const [shareExcludeMarker, setShareExcludeMarker] = useState(true);
@@ -949,7 +951,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
       },
       elements: {
         riskElement, himawariType, amedasElement, precipMode, wdistMode,
-        snowMode, modelVar, modelId, particleMode, particleDensity,
+        snowMode, modelVar, modelId, particleMode, particleDensity, modelInterp,
       },
       playSpeed,
       sheetHeight: sheetHeightRef.current,
@@ -968,7 +970,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
   }, [radarOn, riskOn, typhoonOn, amedasOn, himawariOn, warningOn, precipOn,
     wdistOn, globalOn, lightningOn, snowOn, modelOn, riskElement, himawariType,
     amedasElement, precipMode, wdistMode, snowMode, modelVar, modelId,
-    particleMode, particleDensity, playSpeed]);
+    particleMode, particleDensity, modelInterp, playSpeed]);
 
   // 観測点をタップしたら詳細パネル先頭で見せる。畳んだパネルのままだと
   // 主要数値が見えないため、縦画面では50%まで開いて先頭へスクロールする。
@@ -2184,10 +2186,11 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     if (!map) return undefined;
     const clear = () => {
       for (const id of ["model-label", "model-line-major", "model-line", "model-arrow",
-        "model-fill-line", "model-fill"]) {
+        "model-fill-line", "model-fill", "model-fill-img"]) {
         if (map.getLayer(id)) map.removeLayer(id);
       }
-      for (const id of ["model-field", "model-labels", "model-wind", "model-cells"]) {
+      for (const id of ["model-field", "model-labels", "model-wind", "model-cells",
+        "model-fill-image"]) {
         if (map.getSource(id)) map.removeSource(id);
       }
     };
@@ -2224,13 +2227,41 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
       }
       if (def.kind === "fill") {
         const values = modelFieldValuesAtTime(modelData, modelVar, modelIndex);
+        const beforeId = ["pref-line", "world-line", "place-label-pref"]
+          .find((id) => map.getLayer(id));
+        if (modelInterp === "on") {
+          // 補間表示: 双線形補間の画素列を画像ソースで重ねる。
+          // 自前生成のdata URLなので共有時のcanvas汚染もない。
+          const image = modelFillImageData(values, modelVar);
+          const canvas = document.createElement("canvas");
+          canvas.width = image.width;
+          canvas.height = image.height;
+          canvas.getContext("2d").putImageData(
+            new ImageData(image.data, image.width, image.height), 0, 0,
+          );
+          const { west, east, south, north } = MODEL_FILL_BOUNDS;
+          map.addSource("model-fill-image", {
+            type: "image",
+            url: canvas.toDataURL("image/png"),
+            coordinates: [[west, north], [east, north], [east, south], [west, south]],
+            // imageソースは attribution を受け付けない（出典は地図下の
+            // 出典文にモデル場として既に含まれる）。
+          });
+          map.addLayer({
+            id: "model-fill-img", type: "raster", source: "model-fill-image",
+            paint: {
+              "raster-opacity": 1,
+              "raster-fade-duration": 0,
+              "raster-resampling": "linear",
+            },
+          }, beforeId);
+          return;
+        }
         map.addSource("model-cells", {
           type: "geojson",
           data: { type: "FeatureCollection", features: modelFillFeatures(values, modelVar) },
           attribution: "Open-Meteo",
         });
-        const beforeId = ["pref-line", "world-line", "place-label-pref"]
-          .find((id) => map.getLayer(id));
         map.addLayer({
           id: "model-fill", type: "fill", source: "model-cells",
           paint: {
@@ -2287,7 +2318,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     let alive = true;
     applyToMap(map, apply, () => alive);
     return () => { alive = false; };
-  }, [modelOn, modelData, modelVar, modelIndex, mode, mapAttempt, settings.tempUnit]);
+  }, [modelOn, modelData, modelVar, modelIndex, modelInterp, mode, mapAttempt, settings.tempUnit]);
 
   // 風パーティクル。任意オン・画面範囲＋余白で発生・密度4段階・
   // フレーム時間が目標を超え続けたら自動で間引く。非表示/
@@ -2833,7 +2864,9 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
                 ))}
               </div>
             </div>
-            <div style={{ color: tokens.textSecondary, fontSize: 11 }}>{t.map.modelCellNote}</div>
+            <div style={{ color: tokens.textSecondary, fontSize: 11 }}>
+              {modelInterp === "on" ? t.map.modelInterpNote : t.map.modelCellNote}
+            </div>
           </>
         ) : def.kind === "contour" ? (
           <div style={{ color: tokens.textSecondary, fontSize: 11 }}>
@@ -3182,6 +3215,10 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
           ))}
         </div>
         <div className="map-layer-options">
+          {optionChip(
+            "interp", t.map.modelInterp, modelInterp === "on",
+            () => setModelInterp((prev) => (prev === "on" ? "off" : "on")),
+          )}
           {optionChip(
             "particles", t.map.modelParticles, particleMode === "on",
             () => setParticleMode((prev) => (prev === "on" ? "off" : "on")),

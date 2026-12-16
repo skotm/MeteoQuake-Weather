@@ -130,8 +130,9 @@ export async function fetchTapWeather(latitude, longitude, { signal } = {}) {
 // 粒子表示を追加消費なしにする。
 // 1時間キャッシュ（保持は直近2モデル分まで）し、失敗時は古い
 // キャッシュを stale として返す。
-// 面塗りは格子セルそのままで、補間で細部を作らない。色は
-// [下限値, 色, 不透明度] の段階で、凡例と共通に使う。
+// 面塗りの既定は格子セルそのままで、補間で細部を作らない。
+// 補間オン時は双線形補間の画像に切り替える（凡例注記で明示する）。
+// 色は [下限値, 色, 不透明度] の段階で、凡例と共通に使う。
 export const MODEL_FIELD_VARS = {
   isobar: { kind: "contour", hourly: ["pressure_msl"], unit: "hPa", step: 4, majorStep: 20 },
   height500: { kind: "contour", hourly: ["geopotential_height_500hPa"], unit: "m", step: 60, majorStep: 300 },
@@ -418,6 +419,115 @@ export function modelFillFeatures(values, varId) {
     }
   }
   return features;
+}
+
+// ---- 面塗りの補間表示 ----
+// 格子点値を双線形補間し、色も段階間を連続補間した画像を作る。
+// 画像の範囲は格子セルの外縁（格子点±0.5°）で、セル表示と重なる。
+// 行はメルカトルY等間隔に取り、imageソースの線形配置とずれない
+// ようにする（緯度等間隔だと北ほど位置がずれる）。
+export const MODEL_FILL_BOUNDS = {
+  west: GRID_LONS[0] - 0.5,
+  east: GRID_LONS[GRID_LONS.length - 1] + 0.5,
+  south: GRID_LATS[0] - 0.5,
+  north: GRID_LATS[GRID_LATS.length - 1] + 0.5,
+};
+
+// 格子値（地点順）の双線形補間。格子点の外側0.5°までは端の値を
+// そのまま伸ばし（セル表示と同じ範囲を塗る）、欠測の角は重みを
+// 除いて再配分する。全て欠測なら null。
+export function sampleFieldBilinear(values, latitude, longitude) {
+  const fx = Math.max(0, Math.min(GRID_LONS.length - 1, longitude - GRID_LONS[0]));
+  const fy = Math.max(0, Math.min(GRID_LATS.length - 1, latitude - GRID_LATS[0]));
+  const i = Math.min(GRID_LONS.length - 2, Math.floor(fx));
+  const j = Math.min(GRID_LATS.length - 2, Math.floor(fy));
+  const tx = fx - i;
+  const ty = fy - j;
+  const corners = [
+    [j, i, (1 - tx) * (1 - ty)],
+    [j, i + 1, tx * (1 - ty)],
+    [j + 1, i, (1 - tx) * ty],
+    [j + 1, i + 1, tx * ty],
+  ];
+  let sum = 0;
+  let weightSum = 0;
+  for (const [jj, ii, weight] of corners) {
+    const value = values?.[jj * GRID_LONS.length + ii];
+    if (value == null || !Number.isFinite(value) || weight === 0) continue;
+    sum += value * weight;
+    weightSum += weight;
+  }
+  return weightSum > 0 ? sum / weightSum : null;
+}
+
+function hexToRgb(hex) {
+  const n = Number.parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+// 補間表示の色。段階の色・不透明度を値で連続補間する。降水量と
+// CAPEは段階間隔が指数的なので対数軸で補間する。最初の段階未満は
+// 段階間隔1つ分で不透明度を0へ落とし、硬い縁を作らない。
+export function modelFillColorAt(varId, value) {
+  const def = MODEL_FIELD_VARS[varId];
+  if (!def?.stops || value == null || !Number.isFinite(value)) return null;
+  const logScale = varId === "precip" || varId === "cape";
+  if (logScale && value <= 0) return null;
+  const axis = (v) => (logScale ? Math.log10(v) : v);
+  const x = axis(value);
+  const stops = def.stops;
+  const first = stops[0];
+  if (x < axis(first[0])) {
+    const fadeWidth = axis(stops[1][0]) - axis(first[0]);
+    const factor = 1 - (axis(first[0]) - x) / fadeWidth;
+    if (factor <= 0) return null;
+    const [r, g, b] = hexToRgb(first[1]);
+    return [r, g, b, Math.round(255 * first[2] * factor)];
+  }
+  for (let k = 0; k < stops.length - 1; k += 1) {
+    const [v0, c0, o0] = stops[k];
+    const [v1, c1, o1] = stops[k + 1];
+    if (x > axis(v1)) continue;
+    const t = (x - axis(v0)) / (axis(v1) - axis(v0));
+    const rgb0 = hexToRgb(c0);
+    const rgb1 = hexToRgb(c1);
+    return [
+      Math.round(rgb0[0] + (rgb1[0] - rgb0[0]) * t),
+      Math.round(rgb0[1] + (rgb1[1] - rgb0[1]) * t),
+      Math.round(rgb0[2] + (rgb1[2] - rgb0[2]) * t),
+      Math.round(255 * (o0 + (o1 - o0) * t)),
+    ];
+  }
+  const last = stops[stops.length - 1];
+  const [r, g, b] = hexToRgb(last[1]);
+  return [r, g, b, Math.round(255 * last[2])];
+}
+
+const mercatorY = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+const latFromMercatorY = (y) => ((2 * Math.atan(Math.exp(y)) - Math.PI / 2) * 180) / Math.PI;
+
+// 補間面塗りのRGBA画素列（canvas不要の純関数）。既定は0.05°刻み
+// 相当で、地図側の線形拡大と合わせて滑らかに見せる。
+export function modelFillImageData(values, varId, width = 360, height = 300) {
+  const data = new Uint8ClampedArray(width * height * 4);
+  const { west, east, south, north } = MODEL_FILL_BOUNDS;
+  const yNorth = mercatorY(north);
+  const ySouth = mercatorY(south);
+  for (let row = 0; row < height; row += 1) {
+    const y = yNorth + ((row + 0.5) / height) * (ySouth - yNorth);
+    const lat = latFromMercatorY(y);
+    for (let col = 0; col < width; col += 1) {
+      const lon = west + ((col + 0.5) / width) * (east - west);
+      const color = modelFillColorAt(varId, sampleFieldBilinear(values, lat, lon));
+      if (!color) continue;
+      const offset = (row * width + col) * 4;
+      data[offset] = color[0];
+      data[offset + 1] = color[1];
+      data[offset + 2] = color[2];
+      data[offset + 3] = color[3];
+    }
+  }
+  return { width, height, data };
 }
 
 // 現在時刻に最も近いコマ。時刻バーの目盛り強調に使う。

@@ -97,9 +97,11 @@ test("風の成分と格子補間", () => {
 });
 
 import {
-  MODEL_FIELD_HOURLY, MODEL_FIELD_IDS, fetchModelField, modelFieldHasOutput,
-  modelFieldValuesAtTime, modelFillFeatures, modelFillStyle, nearestTimeIndex,
+  MODEL_FIELD_HOURLY, MODEL_FIELD_IDS, MODEL_FILL_BOUNDS, fetchModelField,
+  modelFieldHasOutput, modelFieldValuesAtTime, modelFillColorAt,
+  modelFillFeatures, modelFillImageData, modelFillStyle, nearestTimeIndex,
   nextParticleBudget, particleCountForArea, particleSpawnBounds,
+  sampleFieldBilinear,
 } from "../src/data/mapPlus.js";
 
 test("モデル場は10変数を束ねる（消費据え置きの上限）", () => {
@@ -123,6 +125,57 @@ test("面塗りの色段階と格子セル", () => {
   const ring = features[0].geometry.coordinates[0];
   assert.deepEqual(ring[0], [GRID_LONS[0] - 0.5, GRID_LATS[0] - 0.5]);
   assert.deepEqual(ring[2], [GRID_LONS[0] + 0.5, GRID_LATS[0] + 0.5]);
+});
+
+test("面塗りの双線形補間は格子点で一致し欠測を再配分する", () => {
+  const points = GRID_LATS.length * GRID_LONS.length;
+  const values = Array.from({ length: points }, (_, p) => p);
+  // 格子点ちょうどではその点の値
+  const at = (lat, lon) => values[(lat - GRID_LATS[0]) * GRID_LONS.length + (lon - GRID_LONS[0])];
+  assert.equal(sampleFieldBilinear(values, 35, 139), at(35, 139));
+  // 中点は4点の平均
+  const mid = (at(35, 139) + at(35, 140) + at(36, 139) + at(36, 140)) / 4;
+  assert.equal(sampleFieldBilinear(values, 35.5, 139.5), mid);
+  // 格子外0.5°までは端の値を伸ばす
+  assert.equal(sampleFieldBilinear(values, GRID_LATS[0] - 0.5, GRID_LONS[0] - 0.5), at(31, 129));
+  // 欠測の角は重みを除く
+  const holed = [...values];
+  holed[(35 - GRID_LATS[0]) * GRID_LONS.length + (139 - GRID_LONS[0])] = null;
+  const expected = (at(35, 140) + at(36, 139) + at(36, 140)) / 3;
+  assert.equal(sampleFieldBilinear(holed, 35.5, 139.5), expected);
+  assert.equal(sampleFieldBilinear(Array(points).fill(null), 35, 139), null);
+});
+
+test("補間表示の色は段階間を連続補間し下限未満で薄れる", () => {
+  // 段階ちょうどでは段階の色・不透明度
+  assert.deepEqual(modelFillColorAt("cloud", 10), [0x8b, 0x98, 0xa5, Math.round(255 * 0.145)]);
+  // 段階間は中間の不透明度
+  const mid = modelFillColorAt("cloud", 20);
+  assert.ok(mid[3] > modelFillColorAt("cloud", 10)[3]);
+  assert.ok(mid[3] < modelFillColorAt("cloud", 30)[3]);
+  // 最初の段階未満は薄れ、離れると消える
+  const faint = modelFillColorAt("cloud", 5);
+  assert.ok(faint && faint[3] < modelFillColorAt("cloud", 10)[3]);
+  assert.equal(modelFillColorAt("cloud", -15), null);
+  assert.equal(modelFillColorAt("precip", 0), null);
+  assert.equal(modelFillColorAt("cape", null), null);
+  assert.equal(modelFillColorAt("isobar", 1013), null); // 等値線変数は対象外
+  // 降水は対数軸: 1と10の中間（約3.16）で色が両段階の間になる
+  const precipMid = modelFillColorAt("precip", Math.sqrt(10));
+  assert.ok(precipMid && precipMid[3] > 0);
+});
+
+test("補間面塗り画像は格子セル外縁の範囲で画素を作る", () => {
+  assert.deepEqual(MODEL_FILL_BOUNDS, { west: 128.5, east: 146.5, south: 30.5, north: 45.5 });
+  const points = GRID_LATS.length * GRID_LONS.length;
+  const values = Array.from({ length: points }, () => 80);
+  const image = modelFillImageData(values, "cloud", 36, 30);
+  assert.equal(image.data.length, 36 * 30 * 4);
+  // 一様な場では全画素が同じ色で不透明度を持つ
+  assert.ok(image.data[3] > 0);
+  assert.equal(image.data[3], image.data[image.data.length - 1]);
+  const empty = modelFillImageData(Array(points).fill(0), "precip", 8, 8);
+  assert.ok(empty.data.every((v) => v === 0));
 });
 
 test("降水量は3時間積算、欠測はnull", () => {

@@ -20,6 +20,7 @@ const ELEMENT_VALUES = {
     "jma_gsm", "jma_msm", "icon_seamless", "ukmo_seamless"],
   particleMode: ["off", "on"],
   particleDensity: ["standard", "medium", "dense", "max"],
+  modelInterp: ["off", "on"],
 };
 
 export const MAP_STATE_DEFAULTS = {
@@ -39,6 +40,7 @@ export const MAP_STATE_DEFAULTS = {
     modelId: "ecmwf_ifs025",
     particleMode: "off",
     particleDensity: "medium",
+    modelInterp: "off", // 面塗りの補間。既定は格子セル（補間なし）
   },
   playSpeed: 1,
   sheetHeight: null,
