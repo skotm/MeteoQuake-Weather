@@ -60,7 +60,7 @@ export default function SettingsTab({ t, settings }) {
 
   if (!category) {
     return (
-      <section className="tab-page">
+      <section className="tab-page settings-page">
         <h1>{t.tabs.settings}</h1>
         <Glass className="panel" radius={20}>
           {categories.map((item) => (
@@ -95,7 +95,7 @@ export default function SettingsTab({ t, settings }) {
   const storedConsent = category === "terms" ? loadStoredConsent() : null;
 
   return (
-    <section className="tab-page">
+    <section className="tab-page settings-page">
       <div className="settings-header">
         <button
           type="button"

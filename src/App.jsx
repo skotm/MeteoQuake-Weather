@@ -142,6 +142,7 @@ function TabBar({ t, tab, setTab, tokens, tabs }) {
 
   return (
     <nav
+      className="tab-bar-nav"
       ref={barRef}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}

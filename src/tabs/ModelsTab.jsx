@@ -635,7 +635,7 @@ export default function ModelsTab({ t, settings, locationActions }) {
 
   if (!location) {
     return (
-      <section className="tab-page">
+      <section className="tab-page models-page">
         <h1>{t.tabs.models}</h1>
         <Glass className="panel" radius={20}>
           <p style={{ color: tokens.textSecondary }}>{t.models.noLocation}</p>
@@ -651,8 +651,37 @@ export default function ModelsTab({ t, settings, locationActions }) {
     );
   };
 
+  const legendRows = (
+      <div className="model-legend-rows">
+        {MODELS.map((model) => {
+          const on = selected.includes(model.id);
+          const series = chartData?.series.find((item) => item.id === model.id);
+          const value = series?.values[cursor];
+          return (
+            <button
+              key={model.id}
+              type="button"
+              className={on ? "model-legend-row is-on" : "model-legend-row"}
+              style={{ color: on ? tokens.text : tokens.textTertiary, borderColor: tokens.divider }}
+              onClick={() => toggle(model.id)}
+              aria-pressed={on}
+            >
+              <span className="model-dot" style={{ background: model.color }} />
+              <span className="model-legend-name">{model.label}</span>
+              <span className="model-legend-detail" style={{ color: tokens.textSecondary }}>
+                {model.org}・{locale === "ja" ? model.detailJa : model.detailEn}
+              </span>
+              <span className="model-legend-value">
+                {on && value != null ? `${value.toFixed(variableMeta.decimals)} ${unitLabel}` : "—"}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+  );
+
   return (
-    <section className="tab-page">
+    <section className="tab-page models-page">
       <h1>{t.tabs.models}</h1>
 
       <Glass className="panel models-panel" radius={20}>
@@ -694,6 +723,7 @@ export default function ModelsTab({ t, settings, locationActions }) {
           <p style={{ color: tokens.textSecondary }}>{t.models.unconfirmed}</p>
         ) : chartData ? (
           <>
+            <div className="models-chart-controls">
             <div className="models-cursor-time" style={{ color: tokens.textSecondary }}>
               {cursorTimeLabel}
               <span>{t.models.meanBand}</span>
@@ -717,6 +747,8 @@ export default function ModelsTab({ t, settings, locationActions }) {
                 </button>
               ))}
             </div>
+            </div>
+            <div className="models-chart-legend">
             <Chart
               times={chartData.times}
               series={chartData.series}
@@ -726,36 +758,13 @@ export default function ModelsTab({ t, settings, locationActions }) {
               variable={variable}
               rangeDays={rangeDays}
             />
+            {legendRows}
+            </div>
           </>
         ) : (
           <p style={{ color: tokens.textSecondary }}>{t.weather.loading}</p>
         )}
-        <div className="model-legend-rows">
-          {MODELS.map((model) => {
-            const on = selected.includes(model.id);
-            const series = chartData?.series.find((item) => item.id === model.id);
-            const value = series?.values[cursor];
-            return (
-              <button
-                key={model.id}
-                type="button"
-                className={on ? "model-legend-row is-on" : "model-legend-row"}
-                style={{ color: on ? tokens.text : tokens.textTertiary, borderColor: tokens.divider }}
-                onClick={() => toggle(model.id)}
-                aria-pressed={on}
-              >
-                <span className="model-dot" style={{ background: model.color }} />
-                <span className="model-legend-name">{model.label}</span>
-                <span className="model-legend-detail" style={{ color: tokens.textSecondary }}>
-                  {model.org}・{locale === "ja" ? model.detailJa : model.detailEn}
-                </span>
-                <span className="model-legend-value">
-                  {on && value != null ? `${value.toFixed(variableMeta.decimals)} ${unitLabel}` : "—"}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+        {!chartData && legendRows}
         {data && (
           <>
             <h2 className="models-table-title">{t.models.tableTitle}</h2>

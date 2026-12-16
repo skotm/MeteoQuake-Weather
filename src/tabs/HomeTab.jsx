@@ -1238,6 +1238,8 @@ export default function HomeTab({ t, settings, locationActions }) {
         </>
       ) : (
         <>
+        <div className="home-columns">
+          <div className="home-col">
           <div className="home-hero">
             <div className="home-hero-main">
               <WeatherIcon code={current.weatherCode} isDay={current.isDay} size={54} alt={weatherCodeLabel(current.weatherCode, locale)} />
@@ -1268,7 +1270,9 @@ export default function HomeTab({ t, settings, locationActions }) {
               </>
             )}
           </p>
+          </div>
 
+          <div className="home-col">
           <OfficialForecastCard t={t} locale={locale} location={location} settings={settings} />
 
           <HomeGlass settings={settings} className="home-card">
@@ -1334,6 +1338,8 @@ export default function HomeTab({ t, settings, locationActions }) {
           <TideCard t={t} locale={locale} location={location} settings={settings} />
 
           <RecordsCard t={t} locale={locale} location={location} settings={settings} />
+          </div>
+          </div>
 
           <p className="home-source">
             {t.weather.source} · {t.weather.fetchedAt} {fetched}

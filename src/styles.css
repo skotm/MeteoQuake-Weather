@@ -1079,3 +1079,132 @@ button:active:not(:disabled) { transform: scale(0.97); }
   .update-banner { animation-name: content-fade; }
   .warning-accordion-body { animation-name: content-fade; }
 }
+
+/* 列ラッパーは縦画面では素通し（既存の縦積みを変えない） */
+.home-columns, .home-col, .models-chart-legend { display: contents; }
+
+/* ── 横画面・広い画面の整理 ──
+   iPhone横（844×390等）とPC幅。縦画面の見た目は変えない。 */
+@media (orientation: landscape) and (min-width: 700px), (min-width: 1024px) {
+  .app-main {
+    width: min(1180px, 100%);
+    padding:
+      calc(14px + env(safe-area-inset-top, 0px))
+      calc(16px + env(safe-area-inset-right, 0px))
+      calc(92px + env(safe-area-inset-bottom, 0px))
+      calc(16px + env(safe-area-inset-left, 0px));
+  }
+  .tab-page h1 { font-size: 20px; margin: 0 0 10px; }
+
+  /* ホーム: 左=ヒーロー・一日の帯・結論文、右=公式予報・週間・詳細等。
+     地点名と警報帯は全幅のまま。 */
+  .home-page { gap: 12px; }
+  .home-place { font-size: 22px; padding-top: 2px; }
+  .home-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 14px;
+    align-items: start;
+  }
+  .home-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .home-hero { padding: 2px 0 0; }
+  .home-hero-temp { font-size: 52px; }
+  .home-hero-label { font-size: 17px; margin-top: 2px; }
+  .home-hero-sub { font-size: 14px; }
+  .home-conclusion { font-size: 14px; }
+  .home-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .home-first { width: min(560px, 100%); margin-inline: auto; }
+  /* 警報帯は safe-area の分も含めて画面端まで。文字は safe-area 内に */
+  .home-warning, .home-warning-plain {
+    margin-left: calc(-16px - env(safe-area-inset-left, 0px));
+    margin-right: calc(-16px - env(safe-area-inset-right, 0px));
+  }
+  .home-warning-band, .home-warning-plain, .home-warning-detail {
+    padding-left: calc(16px + env(safe-area-inset-left, 0px));
+    padding-right: calc(16px + env(safe-area-inset-right, 0px));
+  }
+  .home-sheet {
+    width: min(640px, calc(100% - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+    max-height: 92dvh;
+  }
+  .municipality-picker-list { max-height: 58dvh; }
+
+  /* モデル比較: グラフ左・凡例右、表は全幅。ヒーローは圧縮 */
+  .models-panel { margin-bottom: 12px; }
+  .models-hero .agreement strong { font-size: 40px; }
+  .model-variables { margin-top: 2px; }
+  .models-chart-legend {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    gap: 6px 18px;
+    align-items: start;
+  }
+  .models-chart-legend .model-chart { margin: 4px 0; }
+  .models-chart-legend .model-legend-rows { margin: 4px 0; }
+  .models-chart-legend .model-legend-row { padding: 7px 2px; }
+  .model-map-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+  /* 設定: 横に伸ばしすぎず中央寄せ */
+  .settings-page { max-width: 720px; margin-inline: auto; }
+
+  /* 地図: シートは右側パネルに。縦ドラッグの取っ手は出さない */
+  .map-panel {
+    left: auto;
+    transform: none;
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+    width: min(384px, 44vw);
+    max-height: calc(100dvh - 96px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+    border-radius: 16px;
+  }
+  .map-sheet-handle { display: none; }
+  .map-page .maplibregl-ctrl-top-right {
+    top: env(safe-area-inset-top, 0px);
+    right: calc(min(384px, 44vw) + 20px + env(safe-area-inset-right, 0px));
+  }
+  .map-page .maplibregl-ctrl-top-left {
+    top: env(safe-area-inset-top, 0px);
+    left: env(safe-area-inset-left, 0px);
+  }
+
+  /* タブバー: 下部中央ピルのまま少し圧縮。左右 safe-area を避ける */
+  .tab-bar-nav {
+    width: min(480px, calc(100% - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))) !important;
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  .tab-bar-nav .tab-nav-button { padding: 7px 4px !important; }
+  .update-banner { width: min(480px, calc(100% - 24px)); bottom: calc(72px + env(safe-area-inset-bottom)); }
+  .consent-gate-inner {
+    padding-left: calc(20px + env(safe-area-inset-left, 0px));
+    padding-right: calc(20px + env(safe-area-inset-right, 0px));
+  }
+}
+
+/* PC幅では右カラムが広いのでタイル3列に戻す */
+@media (min-width: 1024px) {
+  .home-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .home-warning, .home-warning-plain { width: 100vw; margin-inline: calc(50% - 50vw); }
+  .home-warning-band, .home-warning-plain, .home-warning-detail { padding-inline: max(16px, calc(50vw - 574px)); }
+}
+.models-chart-controls { display: contents; }
+@media (orientation: landscape) and (min-width: 700px), (min-width: 1024px) {
+  .models-chart-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .models-chart-controls .models-cursor-time { flex: 1; min-width: 260px; margin-top: 8px; }
+  .models-chart-controls .model-range { margin-top: 8px; }
+  .map-panel-head span { font-size: 12px; line-height: 1.35; }
+}
+/* 高さの低い横画面（スマホ横）では上部をさらに圧縮してグラフを早く見せる */
+@media (orientation: landscape) and (max-height: 500px) {
+  .app-main { padding-top: calc(8px + env(safe-area-inset-top, 0px)); }
+  .tab-page h1 { font-size: 17px; margin-bottom: 6px; }
+  .panel { padding: 12px 16px; }
+  .models-hero { margin-bottom: 2px; }
+  .models-hero .agreement strong { font-size: 32px; }
+  .models-page .weather-place { font-size: 17px; }
+}
