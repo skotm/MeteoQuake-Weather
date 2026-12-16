@@ -71,13 +71,22 @@ function HomeGlass({ settings, className = "", style, children }) {
   );
 }
 
-function Tile({ label, value, sub, settings }) {
+// 下半分のセクション。面を持たず、上辺のヘアラインで区切るだけ
+// （一日の帯と同じ作り。空の上に直接白文字を置く）。
+function HomeSection({ className = "", children }) {
+  return <section className={`home-section ${className}`}>{children}</section>;
+}
+
+// 詳細の1行。ラベル左・値右の表組み。
+function DetailRow({ label, value, sub }) {
   return (
-    <HomeGlass settings={settings} className="home-tile">
-      <span className="home-tile-label">{label}</span>
-      <strong className="home-tile-value">{value}</strong>
-      {sub ? <span className="home-tile-sub">{sub}</span> : null}
-    </HomeGlass>
+    <li className="home-detail-row">
+      <span className="home-detail-label">{label}</span>
+      <span className="home-detail-value">
+        <strong>{value}</strong>
+        {sub ? <span className="home-detail-sub">{sub}</span> : null}
+      </span>
+    </li>
   );
 }
 
@@ -190,7 +199,7 @@ function AmedasCard({ t, locale, location, settings }) {
     ? `${windDirName(value.windDirection, locale) ?? ""} ${fmt(convertWind(value.wind, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}`
     : "";
   return (
-    <HomeGlass settings={settings} className="home-card">
+    <HomeSection>
       <div className="home-card-label">{t.amedas.title}</div>
       {!value ? (
         <p className="home-note" style={{ margin: 0 }}>{failed ? t.amedas.unconfirmed : t.weather.loading}</p>
@@ -214,7 +223,7 @@ function AmedasCard({ t, locale, location, settings }) {
                 t={t}
                 locale={locale}
                 settings={settings}
-                colors={{ text: "#ffffff", ink: "255,255,255" }}
+                colors={{ text: "#ffffff", ink: "255,255,255", strongText: true }}
                 station={{ code: value.code, nameJa: value.nameJa, nameEn: value.nameEn }}
                 entry={value}
                 timeMs={parseAmedasLatestTime(value.time)}
@@ -234,7 +243,7 @@ function AmedasCard({ t, locale, location, settings }) {
           </div>
         </>
       )}
-    </HomeGlass>
+    </HomeSection>
   );
 }
 
@@ -283,7 +292,7 @@ function TideCard({ t, locale, location, settings }) {
   const xTicks = [24, 18, 12, 6, 0].map((hoursAgo) => value.windowEndMs - hoursAgo * 60 * 60 * 1000);
 
   return (
-    <HomeGlass settings={settings} className="home-card">
+    <HomeSection>
       <div className="home-card-label">
         {t.tide.title} · {value.station.name}（{t.amedas.distance(value.distanceKm.toFixed(1))}）
       </div>
@@ -356,7 +365,7 @@ function TideCard({ t, locale, location, settings }) {
           {failed ? ` · ${t.warnings.stale}` : ""}
         </span>
       </div>
-    </HomeGlass>
+    </HomeSection>
   );
 }
 
@@ -400,7 +409,7 @@ function OfficialForecastCard({ t, locale, location, settings }) {
     return idx >= 0 ? WIND_DIR_NAMES_EN[idx] : direction;
   };
   return (
-    <HomeGlass settings={settings} className="home-card">
+    <HomeSection>
       <div className="home-card-label">
         {t.official.title}
         {areaName ? ` · ${areaName}` : ""}
@@ -476,12 +485,6 @@ function OfficialForecastCard({ t, locale, location, settings }) {
               );
             })}
           </div>
-          <p className="home-official-note">
-            {t.official.popNote}
-            {value.timeSeries.pointNameJa
-              ? ` · ${t.official.tempStation(locale === "ja" ? value.timeSeries.pointNameJa : value.timeSeries.pointNameEn ?? value.timeSeries.pointNameJa)}`
-              : ""}
-          </p>
         </>
       ) : (
         <p className="home-note" style={{ textAlign: "left" }}>{t.official.timeSeriesUnconfirmed}</p>
@@ -490,11 +493,16 @@ function OfficialForecastCard({ t, locale, location, settings }) {
         <span>
           {t.official.source}
           {value.publishingOffice && reportTime ? ` · ${t.official.reported(value.publishingOffice, reportTime)}` : ""}
-          {value.tempStationName && locale === "ja" ? ` · ${t.official.tempStation(value.tempStationName)}` : ""}
+          {` · ${t.official.popNote}`}
+          {value.timeSeries?.pointNameJa
+            ? ` · ${t.official.tempStation(locale === "ja" ? value.timeSeries.pointNameJa : value.timeSeries.pointNameEn ?? value.timeSeries.pointNameJa)}`
+            : value.tempStationName && locale === "ja"
+              ? ` · ${t.official.tempStation(value.tempStationName)}`
+              : ""}
           {failed || value.stale ? ` · ${t.warnings.stale}` : ""}
         </span>
       </div>
-    </HomeGlass>
+    </HomeSection>
   );
 }
 
@@ -512,7 +520,7 @@ function RecordsCard({ t, locale, location, settings }) {
     { label: t.records.precip24h, entry: value.precip24h, text: fmt(value.precip24h.value, " mm", 1) },
   ] : [];
   return (
-    <HomeGlass settings={settings} className="home-card">
+    <HomeSection>
       <div className="home-card-label">{t.records.title}</div>
       {!value ? (
         <p className="home-note" style={{ margin: 0 }}>{failed ? t.records.unconfirmed : t.weather.loading}</p>
@@ -548,7 +556,7 @@ function RecordsCard({ t, locale, location, settings }) {
           </div>
         </>
       )}
-    </HomeGlass>
+    </HomeSection>
   );
 }
 
@@ -987,7 +995,12 @@ function LocationSheet({ t, settings, locationActions, onClose }) {
                     requestClose();
                   }}
                 >
-                  <span className="location-name">{placeName(location)}</span>
+                  <span className="location-name">
+                    {location.id === selectedId && (
+                      <span className="location-check" aria-hidden="true">✓ </span>
+                    )}
+                    {placeName(location)}
+                  </span>
                   <span className="location-sub" style={{ color: tokens.textSecondary }}>
                     {[location.admin1, location.country].filter(Boolean).join(" / ")}
                   </span>
@@ -1274,11 +1287,15 @@ export default function HomeTab({ t, settings, locationActions }) {
               <WeatherIcon code={current.weatherCode} isDay={current.isDay} size={54} alt={weatherCodeLabel(current.weatherCode, locale)} />
               <div className="home-hero-temp">{fmt(convertTemp(current.temperature, settings.tempUnit), "°")}</div>
             </div>
-            <div className="home-hero-label">{weatherCodeLabel(current.weatherCode, locale)}</div>
             <div className="home-hero-sub">
-              {t.weather.high} {fmt(convertTemp(today?.tempMax, settings.tempUnit), "°")} · {t.weather.low}{" "}
-              {fmt(convertTemp(today?.tempMin, settings.tempUnit), "°")} · {t.weather.feelsLike}{" "}
-              {fmt(convertTemp(current.apparentTemperature, settings.tempUnit), "°")}
+              <span className="home-hero-sub-a">
+                {weatherCodeLabel(current.weatherCode, locale)} · {t.weather.high} {fmt(convertTemp(today?.tempMax, settings.tempUnit), "°")}
+              </span>
+              <span className="home-hero-sub-sep">{" · "}</span>
+              <span className="home-hero-sub-b">
+                {t.weather.low} {fmt(convertTemp(today?.tempMin, settings.tempUnit), "°")} · {t.weather.feelsLike}{" "}
+                {fmt(convertTemp(current.apparentTemperature, settings.tempUnit), "°")}
+              </span>
             </div>
           </div>
 
@@ -1295,7 +1312,7 @@ export default function HomeTab({ t, settings, locationActions }) {
             {advice.length > 0 && (
               <>
                 <br />
-                {t.tiles.advice}: {advice.join(locale === "ja" ? "、" : "; ")}
+                {advice.join(locale === "ja" ? "、" : "; ")}
               </>
             )}
           </p>
@@ -1304,7 +1321,7 @@ export default function HomeTab({ t, settings, locationActions }) {
           <div className="home-col">
           <OfficialForecastCard t={t} locale={locale} location={location} settings={settings} />
 
-          <HomeGlass settings={settings} className="home-card">
+          <HomeSection>
             <div className="home-card-label">{t.weather.daily}</div>
             <ul className="home-daily">
               {weather.daily.map((day) => (
@@ -1326,41 +1343,39 @@ export default function HomeTab({ t, settings, locationActions }) {
                 </li>
               ))}
             </ul>
-          </HomeGlass>
+          </HomeSection>
 
-          <div className="home-tiles">
-            <Tile
-              settings={settings}
-              label={t.weather.wind}
-              value={fmt(convertWind(current.windSpeed, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}
-            />
-            <Tile settings={settings} label={t.weather.humidity} value={fmt(current.humidity, "%")} />
-            <Tile settings={settings} label={t.weather.pressure} value={fmt(current.pressure, " hPa")} />
-            <Tile settings={settings} label={t.tiles.uv} value={fmt(weather.hourly[0]?.uvIndex, "", 1)} />
-            <Tile
-              settings={settings}
-              label={t.tiles.visibility}
-              value={weather.hourly[0]?.visibility == null ? "—" : `${(weather.hourly[0].visibility / 1000).toFixed(1)} km`}
-            />
-            <Tile
-              settings={settings}
-              label={t.tiles.aqi}
-              value={air?.usAqi == null ? "—" : `${Math.round(air.usAqi)}`}
-              sub={air?.usAqi == null ? "" : `${aqiLabel(air.usAqi, locale)}${air.pm25 == null ? "" : ` · PM2.5 ${air.pm25.toFixed(1)}`}`}
-            />
-            <Tile settings={settings} label={t.tiles.drying} value={dryingLabel(drying, locale)} sub={drying == null ? "" : `${drying} / 100`} />
-            <Tile
-              settings={settings}
-              label={t.tiles.moon}
-              value={locale === "ja" ? moon.nameJa : `${Math.round(moon.illumination * 100)}%`}
-              sub={`${t.tiles.moonAge} ${moon.age.toFixed(1)}`}
-            />
-            <Tile
-              settings={settings}
-              label={t.tiles.sun}
-              value={today ? `${today.sunrise?.slice(11, 16) ?? "—"} / ${today.sunset?.slice(11, 16) ?? "—"}` : "—"}
-            />
-          </div>
+          <HomeSection>
+            <div className="home-card-label">{t.tiles.title}</div>
+            <ul className="home-details">
+              <DetailRow
+                label={t.weather.wind}
+                value={fmt(convertWind(current.windSpeed, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}
+              />
+              <DetailRow label={t.weather.humidity} value={fmt(current.humidity, "%")} />
+              <DetailRow label={t.weather.pressure} value={fmt(current.pressure, " hPa")} />
+              <DetailRow label={t.tiles.uv} value={fmt(weather.hourly[0]?.uvIndex, "", 1)} />
+              <DetailRow
+                label={t.tiles.visibility}
+                value={weather.hourly[0]?.visibility == null ? "—" : `${(weather.hourly[0].visibility / 1000).toFixed(1)} km`}
+              />
+              <DetailRow
+                label={t.tiles.aqi}
+                value={air?.usAqi == null ? "—" : `${Math.round(air.usAqi)}`}
+                sub={air?.usAqi == null ? "" : `${aqiLabel(air.usAqi, locale)}${air.pm25 == null ? "" : ` · PM2.5 ${air.pm25.toFixed(1)}`}`}
+              />
+              <DetailRow label={t.tiles.drying} value={dryingLabel(drying, locale)} />
+              <DetailRow
+                label={t.tiles.moon}
+                value={locale === "ja" ? moon.nameJa : `${Math.round(moon.illumination * 100)}%`}
+                sub={`${t.tiles.moonAge} ${moon.age.toFixed(1)}`}
+              />
+              <DetailRow
+                label={t.tiles.sun}
+                value={today ? `${today.sunrise?.slice(11, 16) ?? "—"} / ${today.sunset?.slice(11, 16) ?? "—"}` : "—"}
+              />
+            </ul>
+          </HomeSection>
 
           <AmedasCard t={t} locale={locale} location={location} settings={settings} />
 
