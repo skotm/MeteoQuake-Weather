@@ -1103,6 +1103,17 @@ function FirstLocationPanel({ t, settings, locationActions }) {
 export default function HomeTab({ t, settings, locationActions }) {
   const { locations, selectedId, rename } = locationActions;
   const [sheetOpen, setSheetOpen] = useState(false);
+  // 横画面2カラム用: 左カラムの実測高さをCSS変数に渡し、stickyの貼り付き位置を決める
+  const leftColRef = useRef(null);
+  useEffect(() => {
+    const el = leftColRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const apply = () => el.style.setProperty("--home-left-h", `${el.offsetHeight}px`);
+    apply();
+    const observer = new ResizeObserver(apply);
+    observer.observe(el);
+    return () => observer.disconnect();
+  });
   const location = locations.find((item) => item.id === selectedId) ?? locations[0] ?? null;
   const locale = settings.locale;
 
@@ -1239,7 +1250,7 @@ export default function HomeTab({ t, settings, locationActions }) {
       ) : (
         <>
         <div className="home-columns">
-          <div className="home-col">
+          <div className="home-col home-col-left" ref={leftColRef}>
           <div className="home-hero">
             <div className="home-hero-main">
               <WeatherIcon code={current.weatherCode} isDay={current.isDay} size={54} alt={weatherCodeLabel(current.weatherCode, locale)} />

@@ -1107,6 +1107,19 @@ button:active:not(:disabled) { transform: scale(0.97); }
     align-items: start;
   }
   .home-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  /* 左カラムは右よりずっと短いので sticky で残す。画面高より高い場合は
+     下端がタブバーの上に来る位置まで通常スクロールしてから貼り付く
+     （--home-left-h は実測高さ。未設定時は上端12pxで貼り付く） */
+  .home-col-left {
+    position: sticky;
+    top: min(12px, calc(100dvh - var(--home-left-h, 0px) - 84px));
+  }
+  /* 公式予報の週間: 日付と信頼度を1行に収める */
+  .home-official-weekly li {
+    grid-template-columns: minmax(118px, 1fr) 26px 38px auto 58px;
+    gap: 6px;
+  }
+  .home-official-weekly-date, .home-official-reliability { white-space: nowrap; }
   .home-hero { padding: 2px 0 0; }
   .home-hero-temp { font-size: 52px; }
   .home-hero-label { font-size: 17px; margin-top: 2px; }
@@ -1180,6 +1193,28 @@ button:active:not(:disabled) { transform: scale(0.97); }
   }
 }
 
+/* スマホ横では右カラムを少し広くし、公式予報の3日分は列組みだと
+   風・波の文が縦に折れるので1日1行の行組みにする */
+@media (orientation: landscape) and (min-width: 700px) and (max-width: 1023px) {
+  .home-columns { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); }
+  .home-official-short { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .home-official-day {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px 10px;
+    padding: 8px 0;
+  }
+  .home-official-day + .home-official-day {
+    border-left: 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.14);
+    padding-left: 0;
+  }
+  .home-official-date { flex: 0 0 92px; white-space: nowrap; }
+  .home-official-weather { flex: 1 1 110px; min-width: 0; }
+  .home-official-pops, .home-official-sub { flex: 1 1 100%; padding-left: 102px; }
+}
+
 /* PC幅では右カラムが広いのでタイル3列に戻す */
 @media (min-width: 1024px) {
   .home-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -1207,4 +1242,23 @@ button:active:not(:disabled) { transform: scale(0.97); }
   .models-hero { margin-bottom: 2px; }
   .models-hero .agreement strong { font-size: 32px; }
   .models-page .weather-place { font-size: 17px; }
+  /* ホーム左カラムは sticky で残るので、ヒーローを横並びにして
+     帯と合わせて画面高（タブバー上まで）にほぼ収まる高さにする */
+  .home-col { gap: 10px; }
+  .home-hero {
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: center;
+    align-items: center;
+    column-gap: 16px;
+    text-align: left;
+  }
+  .home-hero-main { grid-row: 1 / 3; }
+  .home-hero-temp { font-size: 44px; }
+  .home-hero-label { margin-top: 0; align-self: end; }
+  .home-hero-sub { margin-top: 0; align-self: start; }
+  /* 帯のアイコン行は省く（SVGを縮めるとアイコン位置とずれるため） */
+  .home-band-icons { display: none; }
+  .home-band-readout { font-size: 13px; gap: 2px 8px; }
+  .home-conclusion { font-size: 13.5px; line-height: 1.55; }
 }
