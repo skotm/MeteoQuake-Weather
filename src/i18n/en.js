@@ -328,6 +328,7 @@ export default {
     shareSave: "Save / share image",
     shareGif: "Save / share GIF",
     shareGifProgress: (done, total) => `Creating GIF ${done}/${total}`,
+    shareGifReady: (mb) => `GIF ready (${mb} MB). Tap to share`,
     shareFailed: "Could not create the image (unconfirmed)",
     shareNote: "Legend, time and sources are added below the image",
     prevFrame: "Previous frame",

@@ -900,8 +900,11 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
   const [tapWeather, setTapWeather] = useState(null); // 任意地点の天気
   const [shareOpen, setShareOpen] = useState(false);
   const [shareExcludeMarker, setShareExcludeMarker] = useState(true);
-  const [shareState, setShareState] = useState("idle"); // idle|working|failed
+  const [shareState, setShareState] = useState("idle"); // idle|working|ready|failed
   const [shareProgress, setShareProgress] = useState(null); // GIF作成中の { done, total }
+  const [shareError, setShareError] = useState(null); // 失敗時のエラー名（診断用）
+  const [readyGifMb, setReadyGifMb] = useState(null); // 作成済みGIFのサイズ表示用
+  const readyGifRef = useRef(null); // 作成済みGIF Blob（タップで共有する）
   const [scale, setScale] = useState(null);
   const particleCanvasRef = useRef(null);
   const [modelData, setModelData] = useState(null);
@@ -2814,8 +2817,15 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
   const shareOrDownload = async (blob, filename, type) => {
     const file = new File([blob], filename, { type });
     if (navigator.canShare?.({ files: [file] })) {
-      await navigator.share({ files: [file], title: "MeteoQuake-Weather" });
-    } else {
+      try {
+        await navigator.share({ files: [file], title: "MeteoQuake-Weather" });
+        return;
+      } catch (error) {
+        // 共有シートを閉じただけならそのまま。権限切れ等はダウンロードへ落とす。
+        if (error?.name === "AbortError") throw error;
+      }
+    }
+    {
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
       anchor.href = url;
@@ -2867,7 +2877,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     } catch (error) {
       // 共有シートを閉じただけ（AbortError）は失敗にしない
       if (error?.name === "AbortError") setShareState("idle");
-      else setShareState("failed");
+      else { setShareError(error?.name ?? "Error"); setShareState("failed"); }
     } finally {
       if (markerEl) markerEl.style.visibility = prevVisibility ?? "";
     }
@@ -2880,6 +2890,9 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
   const shareMapGif = async (legendLines) => {
     const map = mapRef.current;
     if (!map || shareState === "working" || !radarOn || frames.length < 2) return;
+    readyGifRef.current = null;
+    setReadyGifMb(null);
+    setShareError(null);
     setShareState("working");
     setRadarPlaying(false);
     const markerEl = markerRef.current?.getElement();
@@ -2945,17 +2958,36 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
         await new Promise((resolve) => { setTimeout(resolve, 0); });
       }
       const blob = new Blob([encoder.finish()], { type: "image/gif" });
-      await shareOrDownload(blob, "meteoquake-weather-radar.gif", "image/gif");
-      setShareState("idle");
-      setShareOpen(false);
+      // 符号化に数秒かかるため、最初のタップの操作権限は切れている。
+      // iOSでは共有シートは新しいタップからしか開けないので、ここでは
+      // 保持だけして、もう一度タップしてもらう。
+      readyGifRef.current = blob;
+      setReadyGifMb((blob.size / 1024 / 1024).toFixed(1));
+      setShareState("ready");
     } catch (error) {
-      // 共有シートを閉じただけ（AbortError）は失敗にしない
-      if (error?.name === "AbortError") setShareState("idle");
-      else setShareState("failed");
+      setShareError(error?.name ?? "Error");
+      setShareState("failed");
     } finally {
       setShareProgress(null);
       setFrameIndex(originalIndex);
       if (markerEl) markerEl.style.visibility = prevVisibility ?? "";
+    }
+  };
+
+  // 作成済みGIFを、タップ直後の操作権限が生きている間に共有する。
+  const shareReadyGif = async () => {
+    const blob = readyGifRef.current;
+    if (!blob) return;
+    try {
+      await shareOrDownload(blob, "meteoquake-weather-radar.gif", "image/gif");
+      readyGifRef.current = null;
+      setReadyGifMb(null);
+      setShareState("idle");
+      setShareOpen(false);
+    } catch (error) {
+      // 共有シートを閉じただけなら、もう一度タップできる状態に戻す。
+      if (error?.name === "AbortError") setShareState("ready");
+      else { setShareError(error?.name ?? "Error"); setShareState("failed"); }
     }
   };
 
@@ -3884,16 +3916,20 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
             <button
               type="button"
               className="map-retry-button"
-              disabled={shareState === "working" || !radarOn || frames.length < 2}
+              disabled={shareState === "working" || (shareState !== "ready" && (!radarOn || frames.length < 2))}
               style={{ color: tokens.text, borderColor: tokens.cardBorder }}
-              onClick={() => shareMapGif(shareLegendLines)}
+              onClick={() => (shareState === "ready" ? shareReadyGif() : shareMapGif(shareLegendLines))}
             >
               {shareProgress
                 ? t.map.shareGifProgress(shareProgress.done, shareProgress.total)
-                : t.map.shareGif}
+                : shareState === "ready"
+                  ? t.map.shareGifReady(readyGifMb ?? "?")
+                  : t.map.shareGif}
             </button>
             {shareState === "failed" && (
-              <span role="alert" style={{ color: tokens.textSecondary }}>{t.map.shareFailed}</span>
+              <span role="alert" style={{ color: tokens.textSecondary }}>
+                {t.map.shareFailed}{shareError ? `（${shareError}）` : ""}
+              </span>
             )}
           </div>
         )}

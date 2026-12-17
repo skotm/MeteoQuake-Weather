@@ -322,6 +322,7 @@ export default {
     shareSave: "画像を保存・共有",
     shareGif: "GIFを保存・共有",
     shareGifProgress: (done, total) => `GIF作成中 ${done}/${total}`,
+    shareGifReady: (mb) => `GIF完成（${mb}MB）。タップして共有`,
     shareFailed: "画像を作成できませんでした（未確認）",
     shareNote: "凡例・時刻・出典を画像の下に付けます",
     prevFrame: "前のコマ",
