@@ -25,8 +25,9 @@ import {
 import { settings as storedSettings } from "../state/settings.js";
 import {
   PRECIP_MODE_IDS, PRECIP_MODES, TEMP_LEGEND_BOUNDS, TEMP_LEGEND_COLORS,
-  LIGHTNING_LEVEL_COLORS, WEATHER_CATEGORIES, WDIST_MODE_IDS, fetchLightning,
-  fetchPrecipFrames, fetchSnowFrames, fetchWdistFrames,
+  LIGHTNING_LEVEL_COLORS, SST_ANOM_LEGEND_STOPS, SST_LEGEND_STOPS,
+  SUIKEI_MODE_IDS, WEATHER_CATEGORIES, WDIST_MODE_IDS, fetchLightning,
+  fetchPrecipFrames, fetchSnowFrames, fetchSuikeiFrames, fetchWdistFrames,
   nearestFrameIndex, validtimeMs,
 } from "../data/distForecast.js";
 import { RISK_ELEMENTS, RISK_LEGEND_LEVELS, fetchRiskTileUrl, riskLevelForPixel, riskTilePixel } from "../data/risk.js";
@@ -155,11 +156,11 @@ function addFixedZoomRaster(map, id, url, levels, opacity = 0.75) {
     const source = `${id}-${level.z}`;
     map.addSource(source, {
       type: "raster",
-      tiles: [url.replace("{z}", String(level.z))],
+      tiles: [url.replace("{z}", String(level.urlZ ?? level.z))],
       tileSize: level.tileSize,
       minzoom: 0,
       maxzoom: level.z,
-      bounds: RADAR_BOUNDS,
+      bounds: level.bounds ?? RADAR_BOUNDS,
       attribution: "気象庁",
     });
     map.addLayer({
@@ -176,6 +177,14 @@ const LIGHTNING_LEVELS = [
   { z: 4, minzoom: 0, maxzoom: 5, tileSize: 128 },
   { z: 6, minzoom: 5, maxzoom: 7, tileSize: 128 },
   { z: 8, minzoom: 7, maxzoom: 22, tileSize: 128 },
+];
+// 推計気象分布。URLのzは偶数（4/6/8/10）、x/yは1つ下のズーム座標で
+// 画像は512px（実測）。ソース側はタイルズーム3/5/7/9に固定する。
+const SUIKEI_LEVELS = [
+  { z: 3, urlZ: 4, minzoom: 0, maxzoom: 5, tileSize: 256 },
+  { z: 5, urlZ: 6, minzoom: 5, maxzoom: 7, tileSize: 256 },
+  { z: 7, urlZ: 8, minzoom: 7, maxzoom: 9, tileSize: 256 },
+  { z: 9, urlZ: 10, minzoom: 9, maxzoom: 22, tileSize: 256 },
 ];
 const SNOW_LEVELS = [
   { z: 4, minzoom: 0, maxzoom: 5, tileSize: 128 },
@@ -903,6 +912,13 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     active, retryNonce: retryNonce.snow ?? 0,
   });
   const [snowPlaying, setSnowPlaying] = useState(false);
+  const [suikeiOn, setSuikeiOn] = useState(restored.layers.suikei);
+  const [suikeiMode, setSuikeiMode] = useState(restored.elements.suikeiMode);
+  const suikei = useDistFrames({
+    on: suikeiOn, modeId: suikeiMode, fetcher: fetchSuikeiFrames,
+    refreshMs: 30 * 60 * 1000, active, retryNonce: retryNonce.suikei ?? 0,
+  });
+  const [suikeiPlaying, setSuikeiPlaying] = useState(false);
   const [lightningFrames, setLightningFrames] = useState([]);
   const [lightningIndex, setLightningIndex] = useState(0);
   const [lightningState, setLightningState] = useState("idle");
@@ -973,12 +989,12 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
         radar: radarOn, risk: riskOn, typhoon: typhoonOn, amedas: amedasOn,
         himawari: himawariOn, warning: warningOn, precip: precipOn,
         wdist: wdistOn, global: globalOn,
-        lightning: lightningOn, snow: snowOn, model: modelOn, ecmwf: ecmwfOn,
+        lightning: lightningOn, snow: snowOn, model: modelOn, ecmwf: ecmwfOn, suikei: suikeiOn,
       },
       elements: {
         riskElement, himawariType, amedasElement, precipMode, wdistMode,
         snowMode, modelVar, modelId, particleMode, particleDensity, modelInterp,
-        ecmwfVar, ecmwfKind, ecmwfGenesisModel,
+        ecmwfVar, ecmwfKind, ecmwfGenesisModel, suikeiMode,
       },
       playSpeed,
       sheetHeight: sheetHeightRef.current,
@@ -995,10 +1011,10 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
   useEffect(() => {
     persistRef.current();
   }, [radarOn, riskOn, typhoonOn, amedasOn, himawariOn, warningOn, precipOn,
-    wdistOn, globalOn, lightningOn, snowOn, modelOn, ecmwfOn, riskElement, himawariType,
+    wdistOn, globalOn, lightningOn, snowOn, modelOn, ecmwfOn, suikeiOn, riskElement, himawariType,
     amedasElement, precipMode, wdistMode, snowMode, modelVar, modelId,
     particleMode, particleDensity, modelInterp, ecmwfVar, ecmwfKind,
-    ecmwfGenesisModel, playSpeed]);
+    ecmwfGenesisModel, suikeiMode, playSpeed]);
 
   // 観測点をタップしたら詳細パネル先頭で見せる。畳んだパネルのままだと
   // 主要数値が見えないため、縦画面では50%まで開いて先頭へスクロールする。
@@ -1036,6 +1052,10 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
   useFramePlayback({
     playing: snowPlaying, setPlaying: setSnowPlaying,
     active: visible && snowOn, length: snow.frames.length, setIndex: snow.setIndex, speed: playSpeed,
+  });
+  useFramePlayback({
+    playing: suikeiPlaying, setPlaying: setSuikeiPlaying,
+    active: visible && suikeiOn, length: suikei.frames.length, setIndex: suikei.setIndex, speed: playSpeed,
   });
   useFramePlayback({
     playing: modelPlaying, setPlaying: setModelPlaying,
@@ -1121,6 +1141,14 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     setRadarPlaying(false); setPrecipPlaying(false); setWdistPlaying(false); setEcmwfPlaying(false); setModelPlaying(false);
     if (snow.index >= snow.frames.length - 1) snow.setIndex(0);
     setSnowPlaying(true);
+  };
+  const toggleSuikeiPlay = () => {
+    if (suikeiPlaying) { setSuikeiPlaying(false); return; }
+    setRadarPlaying(false); setPrecipPlaying(false); setWdistPlaying(false);
+    setEcmwfPlaying(false); setModelPlaying(false); setSnowPlaying(false);
+    setLightningPlaying(false);
+    if (suikei.index >= suikei.frames.length - 1) suikei.setIndex(0);
+    setSuikeiPlaying(true);
   };
   const toggleModelPlay = () => {
     if (modelPlaying) {
@@ -2656,6 +2684,67 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     return () => { alive = false; };
   }, [snowOn, snow.frames, snow.index, mapAttempt]);
 
+  // 推計気象分布＋海面水温。海（海面水温）を先に敷き、陸の推計分布を
+  // 重ねる。気温の数値ラベルは z10 のベクタータイル（grid）から出す。
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return undefined;
+    const frame = suikeiOn ? suikei.frames[suikei.index] : null;
+    const apply = () => {
+      removeFixedZoomRaster(map, "suikei", SUIKEI_LEVELS);
+      for (const band of ["a", "b", "c"]) {
+        if (map.getLayer(`suikei-label-${band}`)) map.removeLayer(`suikei-label-${band}`);
+      }
+      if (map.getSource("suikei-label")) map.removeSource("suikei-label");
+      removeLayerAndSource(map, "sst", "sst");
+      if (!frame) return;
+      const sstUrl = suikeiMode === "sstAnom" ? frame.url : frame.sstUrl;
+      if (sstUrl) {
+        map.addSource("sst", {
+          type: "raster", tiles: [sstUrl], tileSize: 256,
+          minzoom: 3, maxzoom: 7, attribution: "気象庁",
+        });
+        map.addLayer({
+          id: "sst", type: "raster", source: "sst",
+          paint: { "raster-opacity": 0.9, "raster-fade-duration": 0 },
+        });
+      }
+      if (suikeiMode === "sstAnom") return;
+      addFixedZoomRaster(map, "suikei", frame.url, SUIKEI_LEVELS, 0.85);
+      if (frame.labelUrl) {
+        map.addSource("suikei-label", {
+          type: "vector", tiles: [frame.labelUrl],
+          minzoom: 10, maxzoom: 10, attribution: "気象庁",
+        });
+        // vzoom は表示ズーム帯（"[10,11,12]" 等）。フィルタ内の zoom は
+        // タイルズーム基準で評価されるため、帯ごとにレイヤーを分ける。
+        const labelBands = [
+          { band: "a", minzoom: 8, maxzoom: 10.5, filter: ["in", "10", ["get", "vzoom"]] },
+          { band: "b", minzoom: 10.5, maxzoom: 11.5, filter: ["in", "11", ["get", "vzoom"]] },
+          { band: "c", minzoom: 11.5, maxzoom: 22, filter: true },
+        ];
+        for (const { band, minzoom, maxzoom, filter } of labelBands) {
+          map.addLayer({
+            id: `suikei-label-${band}`, type: "symbol", source: "suikei-label",
+            "source-layer": "grid", minzoom, maxzoom, filter,
+            layout: {
+              "icon-image": ["concat", LABEL_IMAGE_PREFIX,
+                ["to-string", ["round", ["get", "temp"]]], "|",
+                ["step", ["get", "temp"], "#111111",
+                  -20, "#ffffff", 0, "#111111", 30, "#ffffff"]],
+              // 間引きは vzoom 側で済んでいるため衝突判定では落とさない
+              "icon-allow-overlap": true,
+              "icon-ignore-placement": true,
+            },
+          });
+        }
+      }
+    };
+    let alive = true;
+    applyToMap(map, apply, () => alive);
+    return () => { alive = false; };
+  }, [suikeiOn, suikeiMode, suikei.frames, suikei.index, mapAttempt]);
+
   // 全球レーダー（RainViewer）
   useEffect(() => {
     const map = mapRef.current;
@@ -2822,6 +2911,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     );
   }
   if (snowOn) addStatus("snow", t.map.snow, snow.state, snow.stale, snow.fetchedAt);
+  if (suikeiOn) addStatus("suikei", t.map.suikei, suikei.state, suikei.stale, suikei.fetchedAt);
   if (lightningOn) addStatus("lightning", t.map.lightning, lightningState, false, null);
 
   const hudItems = [];
@@ -2962,6 +3052,35 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
           <span style={{ color: tokens.textSecondary }}>{t.map.snowUnit}</span>
         </div>
         <div style={{ color: tokens.textSecondary, fontSize: 11 }}>{t.map.snowNote}</div>
+      </div>,
+    );
+  }
+  if (suikeiOn && suikei.state !== "failed") {
+    const suikeiFrame = suikei.frames[suikei.index] ?? null;
+    hudItems.push(
+      <div key="suikei" className="map-hud-legend">
+        <div className="map-hud-legend-head">
+          <strong>{t.map.suikei}（{t.map.suikeiModes[suikeiMode]}）</strong>
+          <span style={{ color: tokens.textSecondary }}>℃</span>
+        </div>
+        {suikeiMode === "tempSst" && (
+          <>
+            <div style={{ color: tokens.textSecondary, fontSize: 11 }}>{t.map.suikeiLand}</div>
+            <TempLegendBar />
+            <div style={{ color: tokens.textSecondary, fontSize: 11 }}>{t.map.suikeiSea}</div>
+            <GradientLegendBar stops={SST_LEGEND_STOPS} unit="℃" />
+            {suikeiFrame?.sstValidtime && (
+              <div style={{ color: tokens.textSecondary, fontSize: 11 }}>
+                {t.map.suikeiSstNote(frameDateTimeLabel({ validtime: suikeiFrame.sstValidtime }, settings.locale))}
+              </div>
+            )}
+          </>
+        )}
+        {suikeiMode === "weather" && <WeatherCategoryLegend t={t} />}
+        {suikeiMode === "sstAnom" && (
+          <GradientLegendBar stops={SST_ANOM_LEGEND_STOPS} unit="℃" />
+        )}
+        <div style={{ color: tokens.textSecondary, fontSize: 11 }}>{t.map.suikeiNote}</div>
       </div>,
     );
   }
@@ -3237,6 +3356,31 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
       </div>,
     );
   }
+  if (suikeiOn) {
+    const suikeiFrame = suikei.frames[suikei.index] ?? null;
+    timeRows.push(
+      <div key="suikei" className="map-time-row">
+        <div className="map-time-head" style={{ color: tokens.text }}>
+          <strong>{t.map.suikei}（{t.map.suikeiModes[suikeiMode]}）</strong>
+          <span style={{ color: tokens.textSecondary }}>
+            {suikei.state === "failed"
+              ? t.map.layerUnconfirmed
+              : suikeiFrame
+                ? frameDateTimeLabel(suikeiFrame, settings.locale)
+                : t.weather.loading}
+          </span>
+        </div>
+        {suikei.frames.length > 1 && (
+          <FrameSlider
+            t={t} length={suikei.frames.length} index={suikei.index} onChange={suikei.setIndex}
+            playing={suikeiPlaying} onTogglePlay={toggleSuikeiPlay}
+            speed={playSpeed} onCycleSpeed={cyclePlaySpeed}
+            nowIndex={nearestFrameIndex(suikei.frames)} ariaLabel={t.map.suikei}
+          />
+        )}
+      </div>,
+    );
+  }
   if (lightningOn) {
     timeRows.push(
       <div key="lightning" className="map-time-row">
@@ -3373,12 +3517,18 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     { key: "global", label: t.map.globalRadar, on: globalOn, setOn: setGlobalOn },
     { key: "lightning", label: t.map.lightning, on: lightningOn, setOn: setLightningOn },
     { key: "snow", label: t.map.snow, on: snowOn, setOn: setSnowOn, hasOptions: true },
+    { key: "suikei", label: t.map.suikei, on: suikeiOn, setOn: setSuikeiOn, hasOptions: true },
     { key: "model", label: t.map.modelField, on: modelOn, setOn: setModelOn, hasOptions: true },
     { key: "ecmwf", label: t.map.ecmwf, on: ecmwfOn, setOn: setEcmwfOn, hasOptions: true },
   ];
   const toggleLayer = (def) => {
     const next = !def.on;
     if (def.key === "global" && next) setRadarOn(false);
+    // 推計気温と気温分布予報は同じ場の二重描画になるため片方に寄せる。
+    if (def.key === "suikei" && next && suikeiMode === "tempSst"
+      && wdistMode === "temperature") setWdistOn(false);
+    if (def.key === "wdist" && next && wdistMode === "temperature"
+      && suikeiMode === "tempSst") setSuikeiOn(false);
     // 同じ場の二重描画になる組み合わせはモデル場側を消す。
     if (def.key === "ecmwf" && next && modelOn
       && ECMWF_MODEL_DUPLICATES[ecmwfVar] === modelVar) setModelOn(false);
@@ -3450,6 +3600,14 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     layerOptions = Object.keys(t.map.snowModes).map((modeId) => optionChip(
       modeId, t.map.snowModes[modeId], snowMode === modeId,
       () => setSnowMode(modeId),
+    ));
+  } else if (expandedDef?.key === "suikei") {
+    layerOptions = SUIKEI_MODE_IDS.map((modeId) => optionChip(
+      modeId, t.map.suikeiModes[modeId], suikeiMode === modeId,
+      () => {
+        setSuikeiMode(modeId);
+        if (modeId === "tempSst" && wdistMode === "temperature") setWdistOn(false);
+      },
     ));
   } else if (expandedDef?.key === "model") {
     const modelLabel = MODELS.find((item) => item.id === modelId)?.label ?? modelId;

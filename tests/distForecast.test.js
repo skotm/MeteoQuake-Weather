@@ -90,3 +90,45 @@ test("落雷点は liden を含む最新エントリを選ぶ", () => {
   assert.equal(entry.validtime, "20261216114000");
   assert.equal(pickLidenEntry([]), null);
 });
+
+import {
+  SST_ANOM_LEGEND_STOPS, SST_LEGEND_STOPS, SUIKEI_MODES,
+  attachSstFrames, parseSstFrames, parseSuikeiFrames,
+} from "../src/data/distForecast.js";
+
+test("推計分布コマは要素ごとに拾い、気温だけ数値ラベルURLを持つ", () => {
+  const times = [
+    { basetime: "20261217020000", validtime: "20261217020000", elements: ["temp", "wthr", "suns1h"] },
+    { basetime: "20261217010000", validtime: "20261217010000", elements: ["temp", "wthr", "suns1h"] },
+  ];
+  const temp = parseSuikeiFrames(times, "tempSst");
+  assert.deepEqual(temp.map((f) => f.validtime), ["20261217010000", "20261217020000"]);
+  assert.match(temp[0].url, /suikeikishou\/20261217010000\/none\/20261217010000\/surf\/temp\/\{z\}\/\{x\}\/\{y\}\.png$/);
+  assert.match(temp[0].labelUrl, /surf\/temp_pbfs\/\{z\}\/\{x\}\/\{y\}\.pbf$/);
+  const weather = parseSuikeiFrames(times, "weather");
+  assert.match(weather[0].url, /surf\/wthr\//);
+  assert.equal(weather[0].labelUrl, undefined);
+  assert.deepEqual(parseSuikeiFrames(times, "sstAnom"), []);
+  assert.equal(SUIKEI_MODES.tempSst.sst, "sst");
+});
+
+test("海面水温は同時刻以前で最新の日単位コマを対応付ける", () => {
+  const sst = parseSstFrames([
+    { basetime: "20261216000000", validtime: "20261216000000" },
+    { basetime: "20261215000000", validtime: "20261215000000" },
+  ]);
+  assert.match(sst[0].url, /sst_anl\/20261215000000\/none\/20261215000000\/surf\/sst\//);
+  const attached = attachSstFrames([
+    { validtime: "20261214120000" },
+    { validtime: "20261216120000" },
+    { validtime: "20261217020000" },
+  ], sst);
+  assert.equal(attached[0].sstUrl, undefined);
+  assert.equal(attached[1].sstValidtime, "20261216000000");
+  assert.equal(attached[2].sstValidtime, "20261216000000");
+  assert.deepEqual(parseSstFrames(null), []);
+  // 凡例は単調増加
+  for (const stops of [SST_LEGEND_STOPS, SST_ANOM_LEGEND_STOPS]) {
+    assert.deepEqual(stops.map(([v]) => v), [...stops.map(([v]) => v)].sort((a, b) => a - b));
+  }
+});

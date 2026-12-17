@@ -4,7 +4,7 @@
 export const MAP_LAYER_IDS = [
   "radar", "risk", "typhoon", "amedas", "himawari",
   "warning", "precip", "wdist", "global",
-  "lightning", "snow", "model", "ecmwf",
+  "lightning", "snow", "model", "ecmwf", "suikei",
 ];
 
 const ELEMENT_VALUES = {
@@ -24,13 +24,14 @@ const ELEMENT_VALUES = {
   ecmwfVar: ["msl", "z500", "t850", "ws850", "genesis", "pm25"],
   ecmwfKind: ["hres", "mean", "spread"],
   ecmwfGenesisModel: ["ifs", "aifs"],
+  suikeiMode: ["tempSst", "weather", "sunshine", "sstAnom"],
 };
 
 export const MAP_STATE_DEFAULTS = {
   layers: {
     radar: true, risk: false, typhoon: false, amedas: false, himawari: false,
     warning: false, precip: false, wdist: false, global: false,
-    lightning: false, snow: false, model: false, ecmwf: false,
+    lightning: false, snow: false, model: false, ecmwf: false, suikei: false,
   },
   elements: {
     riskElement: "land",
@@ -47,6 +48,7 @@ export const MAP_STATE_DEFAULTS = {
     ecmwfVar: "msl",
     ecmwfKind: "hres",
     ecmwfGenesisModel: "ifs",
+    suikeiMode: "tempSst",
   },
   playSpeed: 1,
   sheetHeight: null,

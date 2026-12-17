@@ -8,6 +8,10 @@
 const RASRF_BASE = "https://www.jma.go.jp/bosai/jmatile/data/rasrf";
 const WDIST_BASE = "https://www.jma.go.jp/bosai/jmatile/data/wdist";
 const SNOW_BASE = "https://www.jma.go.jp/bosai/jmatile/data/snow";
+const SUIKEI_BASE = "https://www.jma.go.jp/bosai/jmatile/data/suikeikishou";
+// 海面水温実況（海洋）。bosai ではなく data.jma.go.jp 側のタイルで、
+// 毎日11時頃に前日分が掲載され、直近5日分だけ保持される。
+const SST_BASE = "https://www.data.jma.go.jp/kaikyou/data/kaikyou/tile/sst_anl";
 
 // 降水量予報。配色は雨雲レーダーと共通のパレットで、区分の下限だけが
 // 積算時間ごとに違う（気象庁の凡例の値）。表示名は i18n 側で持つ。
@@ -171,4 +175,106 @@ export async function fetchLightning() {
     } catch { /* 落雷点だけ取れなくても活動度は出す */ }
   }
   return { frames, strikes };
+}
+
+// 推計気象分布（1kmメッシュ、1時間ごと、過去48コマ）と海面水温。
+// 天気分布予報（5km・3時間ごとの予報）とは別製品で、こちらは
+// アメダス・衛星・レーダー等からの推計（実況側）。
+// ラスタタイルは偶数ズーム（4/6/8/10）だけ実在し、URLの {z} は偶数、
+// {x}/{y} はその1つ下のズームの座標で、画像は512px（実測）。
+// 気温の数値ラベルは temp_pbfs のベクタータイル（z10のみ実在、
+// grid レイヤーの点に temp と表示ズーム帯 vzoom が入る）。
+export const SUIKEI_MODES = {
+  tempSst: { element: "temp", sst: "sst" },
+  weather: { element: "wthr" },
+  sunshine: { element: "suns1h" },
+  sstAnom: { sst: "sstanom" },
+};
+export const SUIKEI_MODE_IDS = Object.keys(SUIKEI_MODES);
+
+// 海面水温の凡例色（℃）。気象庁の凡例グラデーションの各区分境界色。
+export const SST_LEGEND_STOPS = [
+  [0, "#6d0c7f"], [5, "#1170f0"], [10, "#59d8ff"], [15, "#86ff80"],
+  [20, "#fdd456"], [25, "#eb6c03"], [30, "#63100c"],
+];
+// 海面水温平年差の凡例色（℃）。気象庁の凡例グラデーションの境界色
+// （青=平年より低い、赤=平年より高い）。
+export const SST_ANOM_LEGEND_STOPS = [
+  [-4, "#3333ff"], [-3, "#6666ff"], [-2, "#9999ff"], [-1, "#ccccff"],
+  [0, "#ffffff"], [1, "#ffcccc"], [2, "#ff9999"], [3, "#ff6666"],
+  [4, "#ff3333"],
+];
+
+function sstFrameUrl(entry, element) {
+  return `${SST_BASE}/${entry.basetime}/none/${entry.validtime}/surf/${element}/{z}/{x}/{y}.png`;
+}
+
+// 海面水温のコマ一覧（日単位、時系列昇順）。時刻一覧に elements は無い。
+export function parseSstFrames(times, element = "sst") {
+  if (!Array.isArray(times)) return [];
+  return times
+    .filter((item) => item?.basetime && item?.validtime)
+    .sort((a, b) => String(a.validtime).localeCompare(String(b.validtime)))
+    .map((item) => ({
+      basetime: item.basetime,
+      validtime: item.validtime,
+      url: sstFrameUrl(item, element),
+    }));
+}
+
+// 推計分布のコマに、同時刻以前で最新の海面水温コマを対応付ける。
+// 海面水温は日単位で前日分までしか無いため、未来分は使わない。
+// 対応する海面水温が無い（保持期間より古い）コマは sstUrl なし。
+export function attachSstFrames(suikeiFrames, sstFrames) {
+  return suikeiFrames.map((frame) => {
+    let chosen = null;
+    for (const sst of sstFrames) {
+      if (sst.validtime <= frame.validtime) chosen = sst;
+      else break;
+    }
+    return chosen
+      ? { ...frame, sstUrl: chosen.url, sstValidtime: chosen.validtime }
+      : frame;
+  });
+}
+
+export function parseSuikeiFrames(times, modeId) {
+  const mode = SUIKEI_MODES[modeId] ?? SUIKEI_MODES.tempSst;
+  if (!mode.element || !Array.isArray(times)) return [];
+  return times
+    .filter((item) => item?.basetime && item?.validtime
+      && Array.isArray(item.elements) && item.elements.includes(mode.element))
+    .sort((a, b) => String(a.validtime).localeCompare(String(b.validtime)))
+    .map((item) => ({
+      basetime: item.basetime,
+      validtime: item.validtime,
+      url: `${SUIKEI_BASE}/${item.basetime}/none/${item.validtime}/surf/${mode.element}/{z}/{x}/{y}.png`,
+      ...(mode.element === "temp"
+        ? {
+          labelUrl: `${SUIKEI_BASE}/${item.basetime}/none/${item.validtime}/surf/temp_pbfs/{z}/{x}/{y}.pbf`,
+        }
+        : {}),
+    }));
+}
+
+export async function fetchSuikeiFrames(modeId) {
+  const mode = SUIKEI_MODES[modeId] ?? SUIKEI_MODES.tempSst;
+  if (!mode.element) {
+    // 海面水温平年差だけの表示は日単位のコマをそのまま使う。
+    const response = await fetch(`${SST_BASE}/targetTimes.json`);
+    if (!response.ok) throw new Error(`sst ${response.status}`);
+    return parseSstFrames(await response.json(), mode.sst);
+  }
+  const response = await fetch(`${SUIKEI_BASE}/targetTimes.json`);
+  if (!response.ok) throw new Error(`suikei ${response.status}`);
+  const frames = parseSuikeiFrames(await response.json(), modeId);
+  if (!mode.sst) return frames;
+  // 海面水温が取れなくても陸の推計気温は出す（海は未確認として空ける）。
+  try {
+    const sstResponse = await fetch(`${SST_BASE}/targetTimes.json`);
+    if (!sstResponse.ok) return frames;
+    return attachSstFrames(frames, parseSstFrames(await sstResponse.json(), mode.sst));
+  } catch {
+    return frames;
+  }
 }
