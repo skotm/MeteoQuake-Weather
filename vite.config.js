@@ -13,7 +13,8 @@ export default defineConfig({
       injectRegister: false,
       workbox: {
         // 地図チャンクと市区町村辞書は必要になるまで落とさない（軽量化前提）。
-        globIgnores: ["**/MapTab-*.js", "**/MapTab-*.css", "**/municipalities.json"],
+        // GIF書き出し用のgifencも書き出し時まで落とさない。
+        globIgnores: ["**/MapTab-*.js", "**/MapTab-*.css", "**/municipalities.json", "**/gifenc-*.js"],
         maximumFileSizeToCacheInBytes: 1024 * 1024,
         cleanupOutdatedCaches: true,
       },

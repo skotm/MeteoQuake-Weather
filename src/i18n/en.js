@@ -326,6 +326,8 @@ export default {
     share: "Share map",
     shareExcludeMarker: "Exclude location marker",
     shareSave: "Save / share image",
+    shareGif: "Save / share GIF",
+    shareGifProgress: (done, total) => `Creating GIF ${done}/${total}`,
     shareFailed: "Could not create the image (unconfirmed)",
     shareNote: "Legend, time and sources are added below the image",
     prevFrame: "Previous frame",

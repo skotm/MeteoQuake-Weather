@@ -33,6 +33,12 @@ CC BY 4.0 表記のため、出典表示をアプリ内フッターと設定の�
 ライセンス文を `public/weather-icons/LICENSE.txt` に同梱する。
 夜アイコンの月のグラデーション色のみ、暗背景で沈まないよう明るく調整した。
 
+## ライブラリ
+
+雨雲レーダーのGIF書き出しに gifenc（MIT）を使う。書き出し時だけ
+動的importし、初期バンドルには含めない。ライセンス文は
+`public/licenses/gifenc-LICENSE.txt` に同梱する。
+
 ## 商用化ゲート
 
 広告・課金・有料配布を始める前に、Open-Meteo の有料プラン移行、RainViewer の条件再交渉または除去、

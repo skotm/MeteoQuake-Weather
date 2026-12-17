@@ -52,6 +52,7 @@ import { MODELS } from "../data/models.js";
 import { weatherCodeLabel } from "../data/weatherCodes.js";
 import { WeatherIcon } from "../ui/weatherIcon.jsx";
 import { focusMapBounds, focusMapPoint } from "../ui/mapFocus.js";
+import { createGifEncoder, gifOutputSize } from "../ui/gifExport.js";
 
 // 代替配色のタイル変換用プロトコル。標準配色では使わない（元のURLを
 // そのまま地図へ渡す）。取得したタイルの色だけを置き換えるので、
@@ -900,6 +901,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
   const [shareOpen, setShareOpen] = useState(false);
   const [shareExcludeMarker, setShareExcludeMarker] = useState(true);
   const [shareState, setShareState] = useState("idle"); // idle|working|failed
+  const [shareProgress, setShareProgress] = useState(null); // GIF作成中の { done, total }
   const [scale, setScale] = useState(null);
   const particleCanvasRef = useRef(null);
   const [modelData, setModelData] = useState(null);
@@ -2797,6 +2799,32 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     });
   };
 
+  // 共有画像・GIF共通のフッター（タイトル＋凡例・出典行）。
+  const drawShareFooter = (ctx, mapHeight, legendLines, title) => {
+    ctx.fillStyle = mode === "dark" ? "#e8eef4" : "#1c2733";
+    ctx.font = "600 15px system-ui, sans-serif";
+    ctx.fillText(title, 14, mapHeight + 24);
+    ctx.font = "13px system-ui, sans-serif";
+    legendLines.forEach((line, i) => {
+      ctx.fillText(line, 14, mapHeight + 48 + i * 20);
+    });
+  };
+
+  // 共有シートが使えれば共有、使えなければダウンロードに落とす。
+  const shareOrDownload = async (blob, filename, type) => {
+    const file = new File([blob], filename, { type });
+    if (navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file], title: "MeteoQuake-Weather" });
+    } else {
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = filename;
+      anchor.click();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    }
+  };
+
   // 地図画像の共有・保存。canvas を描画直後に取り（preserveDrawingBuffer
   // は常時有効化しない）、凡例・時刻・出典を下部に合成する。外部タイルの
   // CORS で汚染された場合は失敗として「未確認」を出す。
@@ -2822,16 +2850,10 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
             ctx.fillStyle = mode === "dark" ? "#141a21" : "#ffffff";
             ctx.fillRect(0, 0, out.width, out.height);
             ctx.drawImage(source, 0, 0);
-            ctx.fillStyle = mode === "dark" ? "#e8eef4" : "#1c2733";
-            ctx.font = "600 15px system-ui, sans-serif";
-            ctx.fillText(
+            drawShareFooter(
+              ctx, source.height, legendLines,
               `MeteoQuake-Weather ${new Date().toLocaleString(settings.locale === "ja" ? "ja-JP" : "en-GB")}`,
-              14, source.height + 24,
             );
-            ctx.font = "13px system-ui, sans-serif";
-            legendLines.forEach((line, i) => {
-              ctx.fillText(line, 14, source.height + 48 + i * 20);
-            });
             out.toBlob((value) => (value ? resolve(value) : reject(new Error("toBlob"))), "image/png");
           } catch (error) {
             reject(error);
@@ -2839,17 +2861,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
         });
         map.triggerRepaint();
       });
-      const file = new File([blob], "meteoquake-weather-map.png", { type: "image/png" });
-      if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file], title: "MeteoQuake-Weather" });
-      } else {
-        const url = URL.createObjectURL(blob);
-        const anchor = document.createElement("a");
-        anchor.href = url;
-        anchor.download = "meteoquake-weather-map.png";
-        anchor.click();
-        setTimeout(() => URL.revokeObjectURL(url), 4000);
-      }
+      await shareOrDownload(blob, "meteoquake-weather-map.png", "image/png");
       setShareState("idle");
       setShareOpen(false);
     } catch (error) {
@@ -2857,6 +2869,92 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
       if (error?.name === "AbortError") setShareState("idle");
       else setShareState("failed");
     } finally {
+      if (markerEl) markerEl.style.visibility = prevVisibility ?? "";
+    }
+  };
+
+  // 雨雲レーダー全コマのGIF共有・保存。コマを順に表示してcanvasを取り、
+  // gifenc（遅延読み込み）で1コマずつ符号化する。タイル待ちはコマごとに
+  // 上限を設け、間に合わなくてもそのまま撮る（固まらせない代わりに、
+  // 低速回線では一部のコマで雨雲が欠けることがある）。
+  const shareMapGif = async (legendLines) => {
+    const map = mapRef.current;
+    if (!map || shareState === "working" || !radarOn || frames.length < 2) return;
+    setShareState("working");
+    setRadarPlaying(false);
+    const markerEl = markerRef.current?.getElement();
+    const prevVisibility = markerEl?.style.visibility;
+    const originalIndex = frameIndex;
+    const locale = settings.locale === "ja" ? "ja-JP" : "en-GB";
+    // Reactのeffectでレンダラーへ反映されるのを待ってからタイル完了を見る。
+    const waitTiles = async () => {
+      await new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(resolve));
+      });
+      const deadline = Date.now() + 2500;
+      while (Date.now() < deadline) {
+        if (map.areTilesLoaded?.() ?? map.loaded?.()) return;
+        await new Promise((resolve) => { setTimeout(resolve, 80); });
+      }
+    };
+    // 描画直後のcanvasを最大幅まで縮小し、フッターを合成して返す。
+    const captureFrame = (title) => new Promise((resolve, reject) => {
+      let done = false;
+      const capture = () => {
+        if (done) return;
+        done = true;
+        try {
+          const source = map.getCanvas();
+          const size = gifOutputSize(source.width, source.height, legendLines.length);
+          const out = document.createElement("canvas");
+          out.width = size.width;
+          out.height = size.height;
+          const ctx = out.getContext("2d");
+          ctx.fillStyle = mode === "dark" ? "#141a21" : "#ffffff";
+          ctx.fillRect(0, 0, out.width, out.height);
+          ctx.drawImage(source, 0, 0, size.width, size.mapHeight);
+          drawShareFooter(ctx, size.mapHeight, legendLines, title);
+          resolve(ctx.getImageData(0, 0, size.width, size.height));
+        } catch (error) {
+          reject(error);
+        }
+      };
+      map.once("render", capture);
+      // renderが来なくても固まらせず、そのまま撮る。
+      setTimeout(capture, 1500);
+      map.triggerRepaint();
+    });
+    try {
+      if (shareExcludeMarker && markerEl) markerEl.style.visibility = "hidden";
+      const encoder = await createGifEncoder();
+      const delayMs = playIntervalMs(playSpeed);
+      for (let i = 0; i < frames.length; i += 1) {
+        setShareProgress({ done: i, total: frames.length });
+        setFrameIndex(i);
+        await waitTiles();
+        const frame = frames[i];
+        const validMs = validtimeMs(frame.validtime);
+        const dateLabel = validMs != null
+          ? new Date(validMs).toLocaleDateString(locale)
+          : new Date().toLocaleDateString(locale);
+        const title = `MeteoQuake-Weather ${dateLabel} ${frameTimeLabel(frame, settings.locale)}`
+          + ` · ${frame.kind === "forecast" ? t.map.forecast : t.map.observed}`;
+        encoder.addFrame(await captureFrame(title), delayMs);
+        setShareProgress({ done: i + 1, total: frames.length });
+        // 進捗表示を描かせるため、コマごとにUIへ譲る。
+        await new Promise((resolve) => { setTimeout(resolve, 0); });
+      }
+      const blob = new Blob([encoder.finish()], { type: "image/gif" });
+      await shareOrDownload(blob, "meteoquake-weather-radar.gif", "image/gif");
+      setShareState("idle");
+      setShareOpen(false);
+    } catch (error) {
+      // 共有シートを閉じただけ（AbortError）は失敗にしない
+      if (error?.name === "AbortError") setShareState("idle");
+      else setShareState("failed");
+    } finally {
+      setShareProgress(null);
+      setFrameIndex(originalIndex);
       if (markerEl) markerEl.style.visibility = prevVisibility ?? "";
     }
   };
@@ -3708,6 +3806,18 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     onAttachedChange?.({ attached: hasDetail || hasTimeBar, detail: hasDetail });
   }, [hasDetail, hasTimeBar, onAttachedChange]);
 
+  // 共有画像・GIFのフッターに入れる凡例・出典行。
+  const shareLegendLines = [
+    layerDefs.filter((def) => def.on).map((def) => def.label).join(" / ") || t.map.off,
+    [
+      t.map.attribution,
+      globalOn ? "RainViewer" : null,
+      ecmwfOn && ecmwfVar === "pm25"
+        ? t.map.ecmwfCamsCredit(new Date().getFullYear())
+        : null,
+    ].filter(Boolean).join(" / "),
+  ];
+
   return (
     <section
       className={`map-page${hasDetail ? " has-detail" : ""}`}
@@ -3767,18 +3877,20 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
               className="map-retry-button"
               disabled={shareState === "working"}
               style={{ color: tokens.text, borderColor: tokens.cardBorder }}
-              onClick={() => shareMapImage([
-                layerDefs.filter((def) => def.on).map((def) => def.label).join(" / ") || t.map.off,
-                [
-                  t.map.attribution,
-                  globalOn ? "RainViewer" : null,
-                  ecmwfOn && ecmwfVar === "pm25"
-                    ? t.map.ecmwfCamsCredit(new Date().getFullYear())
-                    : null,
-                ].filter(Boolean).join(" / "),
-              ])}
+              onClick={() => shareMapImage(shareLegendLines)}
             >
-              {shareState === "working" ? t.weather.loading : t.map.shareSave}
+              {shareState === "working" && !shareProgress ? t.weather.loading : t.map.shareSave}
+            </button>
+            <button
+              type="button"
+              className="map-retry-button"
+              disabled={shareState === "working" || !radarOn || frames.length < 2}
+              style={{ color: tokens.text, borderColor: tokens.cardBorder }}
+              onClick={() => shareMapGif(shareLegendLines)}
+            >
+              {shareProgress
+                ? t.map.shareGifProgress(shareProgress.done, shareProgress.total)
+                : t.map.shareGif}
             </button>
             {shareState === "failed" && (
               <span role="alert" style={{ color: tokens.textSecondary }}>{t.map.shareFailed}</span>
