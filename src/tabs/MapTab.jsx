@@ -2802,6 +2802,30 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     });
   };
 
+  // フッター行を画像幅に収まるよう折り返す（出典文は長く、そのままだと
+  // 右端で切れる）。日本語は空白が少ないため文字単位で詰める。
+  const wrapFooterLines = (lines, maxWidth) => {
+    const measure = document.createElement("canvas").getContext("2d");
+    measure.font = "13px system-ui, sans-serif";
+    const wrapped = [];
+    for (const line of lines) {
+      let rest = line;
+      while (measure.measureText(rest).width > maxWidth && rest.length > 1) {
+        let cut = rest.length - 1;
+        while (cut > 1 && measure.measureText(rest.slice(0, cut)).width > maxWidth) cut -= 1;
+        // 区切りの近くで折れるならそちらを優先する。
+        const breakAt = Math.max(
+          rest.lastIndexOf(" / ", cut), rest.lastIndexOf("・", cut), rest.lastIndexOf(" ", cut),
+        );
+        if (breakAt > cut * 0.6) cut = breakAt + 1;
+        wrapped.push(rest.slice(0, cut).trimEnd());
+        rest = rest.slice(cut).trimStart();
+      }
+      wrapped.push(rest);
+    }
+    return wrapped;
+  };
+
   // 共有画像・GIF共通のフッター（タイトル＋凡例・出典行）。
   const drawShareFooter = (ctx, mapHeight, legendLines, title) => {
     ctx.fillStyle = mode === "dark" ? "#e8eef4" : "#1c2733";
@@ -2852,7 +2876,8 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
           clearTimeout(timer);
           try {
             const source = map.getCanvas();
-            const footerH = 34 + legendLines.length * 20;
+            const wrappedLines = wrapFooterLines(legendLines, source.width - 28);
+            const footerH = 34 + wrappedLines.length * 20;
             const out = document.createElement("canvas");
             out.width = source.width;
             out.height = source.height + footerH;
@@ -2861,7 +2886,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
             ctx.fillRect(0, 0, out.width, out.height);
             ctx.drawImage(source, 0, 0);
             drawShareFooter(
-              ctx, source.height, legendLines,
+              ctx, source.height, wrappedLines,
               `MeteoQuake-Weather ${new Date().toLocaleString(settings.locale === "ja" ? "ja-JP" : "en-GB")}`,
             );
             out.toBlob((value) => (value ? resolve(value) : reject(new Error("toBlob"))), "image/png");
@@ -2900,13 +2925,23 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     const originalIndex = frameIndex;
     const locale = settings.locale === "ja" ? "ja-JP" : "en-GB";
     // Reactのeffectでレンダラーへ反映されるのを待ってからタイル完了を見る。
-    const waitTiles = async () => {
+    // areTilesLoadedだけでは新規ソースのタイル要求前にも真になるため、
+    // レーダー用ソース自体の読み込み完了も確認する（1コマ目で雨雲が
+    // 写らない問題への対策）。先読みが効く2コマ目以降は短めでよい。
+    const waitTiles = async (timeoutMs) => {
       await new Promise((resolve) => {
         requestAnimationFrame(() => requestAnimationFrame(resolve));
       });
-      const deadline = Date.now() + 2500;
+      const deadline = Date.now() + timeoutMs;
+      let loadedStreak = 0;
       while (Date.now() < deadline) {
-        if (map.areTilesLoaded?.() ?? map.loaded?.()) return;
+        const radarSources = Object.keys(map.getStyle()?.sources ?? {})
+          .filter((id) => id.startsWith("radar-"));
+        const loaded = radarSources.length > 0
+          && radarSources.every((id) => map.isSourceLoaded?.(id))
+          && (map.areTilesLoaded?.() ?? true);
+        loadedStreak = loaded ? loadedStreak + 1 : 0;
+        if (loadedStreak >= 2) return;
         await new Promise((resolve) => { setTimeout(resolve, 80); });
       }
     };
@@ -2918,7 +2953,9 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
         done = true;
         try {
           const source = map.getCanvas();
-          const size = gifOutputSize(source.width, source.height, legendLines.length);
+          const probe = gifOutputSize(source.width, source.height, 0);
+          const wrappedLines = wrapFooterLines(legendLines, probe.width - 28);
+          const size = gifOutputSize(source.width, source.height, wrappedLines.length);
           const out = document.createElement("canvas");
           out.width = size.width;
           out.height = size.height;
@@ -2926,7 +2963,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
           ctx.fillStyle = mode === "dark" ? "#141a21" : "#ffffff";
           ctx.fillRect(0, 0, out.width, out.height);
           ctx.drawImage(source, 0, 0, size.width, size.mapHeight);
-          drawShareFooter(ctx, size.mapHeight, legendLines, title);
+          drawShareFooter(ctx, size.mapHeight, wrappedLines, title);
           resolve(ctx.getImageData(0, 0, size.width, size.height));
         } catch (error) {
           reject(error);
@@ -2944,7 +2981,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
       for (let i = 0; i < frames.length; i += 1) {
         setShareProgress({ done: i, total: frames.length });
         setFrameIndex(i);
-        await waitTiles();
+        await waitTiles(i === 0 ? 8000 : 2500);
         const frame = frames[i];
         const validMs = validtimeMs(frame.validtime);
         const dateLabel = validMs != null
