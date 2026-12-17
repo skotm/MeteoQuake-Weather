@@ -431,9 +431,86 @@ export async function fetchModelRunTimes({ signal } = {}) {
   return value;
 }
 
-// ── アンサンブル（IFS ENS 51メンバー、気温・降水） ──
-// 消費目安: 2変数×51メンバー×15日で約10.9回分。開いた時だけ取得。
-export const ENSEMBLE_API_COST = apiCost(2 * 51, 1, 15);
+// ── アンサンブル（複数モデル、気温・降水・天気種類） ──
+// Open-Meteo Ensemble API でメンバー別の weather_code / cloud_cover /
+// snowfall が取れることを実測済み（2026-12-17）。気象庁GEPSは
+// Ensemble API に無く（jma_geps は400、jma_gsm は1メンバー）、
+// 代替として下記4モデルを使う。cape は AIFS ENS / ICON-EPS で
+// 全欠測のため、その2モデルでは取得しない（雷の目安は weather_code のみ）。
+// 消費目安: 変数×メンバー×日数の重み付け。IFS ENS は6変数×51×15日で
+// 約32.8回分。開いた時だけ取得し、モデル切替ごとに1回取得する。
+export const ENSEMBLE_MODELS = [
+  { id: "ecmwf_ifs025", label: "IFS ENS", org: "ECMWF", members: 51, days: 15, cape: true, metaSlug: "ecmwf_ifs025_ensemble" },
+  { id: "ecmwf_aifs025", label: "AIFS ENS", org: "ECMWF", members: 51, days: 15, cape: false, ai: true, metaSlug: "ecmwf_aifs025_ensemble" },
+  { id: "ncep_gefs025", label: "GEFS", org: "NOAA", members: 31, days: 10, cape: true, metaSlug: "ncep_gefs025" },
+  { id: "icon_seamless", label: "ICON-EPS", org: "DWD", members: 40, days: 8, cape: false, metaSlug: "dwd_icon_eps" },
+];
+
+export function ensembleVariables(model) {
+  const vars = ["temperature_2m", "precipitation", "weather_code", "cloud_cover", "snowfall"];
+  if (model.cape) vars.push("cape");
+  return vars;
+}
+
+export function ensembleApiCost(model) {
+  return apiCost(ensembleVariables(model).length * model.members, 1, model.days);
+}
+
+export const ENSEMBLE_API_COST = ensembleApiCost(ENSEMBLE_MODELS[0]);
+
+// 天気種類（独自目安）。メンバーごとに雲量・降水・降雪・気温から判定する。
+export const ENSEMBLE_WEATHER_TYPES = [
+  { id: "clear", ja: "晴れ", en: "Clear", color: "#f59e0b" },
+  { id: "partly", ja: "雲晴", en: "Sun & cloud", color: "#fcd34d" },
+  { id: "sunDark", ja: "晴黒雲", en: "Sun & dark cloud", color: "#b8a888" },
+  { id: "cloudy", ja: "くもり", en: "Cloudy", color: "#9ca3af" },
+  { id: "darkCloud", ja: "黒雲", en: "Thick cloud", color: "#4b5563" },
+  { id: "rain", ja: "雨", en: "Rain", color: "#2563eb" },
+  { id: "sleet", ja: "雨雪", en: "Rain/snow", color: "#818cf8" },
+  { id: "snow", ja: "雪", en: "Snow", color: "#bae6fd" },
+];
+
+export function classifyEnsembleWeather({ code, cloud, precip, snowfall, temp, cape }) {
+  const thunder =
+    (code != null && code >= 95) ||
+    (cape != null && cape >= 1500 && precip != null && precip > 0.5);
+  const precipitating =
+    (precip != null && precip > 0.1) || (code != null && code >= 51);
+  if (precipitating) {
+    if (code != null && [56, 57, 66, 67].includes(code)) return { type: "sleet", thunder };
+    const snowing =
+      (snowfall != null && snowfall > 0.05) ||
+      (code != null && [71, 73, 75, 77, 85, 86].includes(code));
+    if (snowing) {
+      if (temp == null || temp <= 0.5) return { type: "snow", thunder };
+      if (temp <= 2.5) return { type: "sleet", thunder };
+      return { type: "rain", thunder };
+    }
+    return { type: "rain", thunder };
+  }
+  if (cloud != null && Number.isFinite(cloud)) {
+    if (cloud < 20) return { type: "clear", thunder };
+    if (cloud < 50) return { type: "partly", thunder };
+    if (cloud < 75) return { type: "sunDark", thunder };
+    if (cloud < 92) return { type: "cloudy", thunder };
+    return { type: "darkCloud", thunder };
+  }
+  if (code === 0) return { type: "clear", thunder };
+  if (code === 1) return { type: "partly", thunder };
+  if (code === 2) return { type: "sunDark", thunder };
+  return { type: "cloudy", thunder };
+}
+
+// 一致度帯（独自目安）: 最多の天気種類が占める割合で A〜E。
+// 公式の信頼度ではない。
+export function ensembleAgreementGrade(maxShare) {
+  if (maxShare == null) return null;
+  if (maxShare >= 80) return "A";
+  if (maxShare >= 65) return "B";
+  if (maxShare >= 50) return "C";
+  if (maxShare >= 35) return "D";
+  return "E";
+}
 
 export function percentile(sorted, q) {
   if (sorted.length === 0) return null;
@@ -460,6 +537,53 @@ export function normalizeEnsemble(data) {
   const p90 = [];
   const precipProb = [];
   const precipMean = [];
+  // 天気種類の割合（%）。メンバーは temperature_2m のキー接尾辞で揃える。
+  const suffixes = tempKeys.map((key) => key.slice("temperature_2m".length));
+  const memberValue = (variable, suffix, i) => {
+    const value = data.hourly?.[`${variable}${suffix}`]?.[i];
+    return value != null && Number.isFinite(value) ? value : null;
+  };
+  const weatherShares = Object.fromEntries(
+    ENSEMBLE_WEATHER_TYPES.map((type) => [type.id, []]),
+  );
+  const thunderShare = [];
+  const agreement = [];
+  for (let i = 0; i < times.length; i += 1) {
+    const counts = Object.fromEntries(ENSEMBLE_WEATHER_TYPES.map((type) => [type.id, 0]));
+    let valid = 0;
+    let thunderCount = 0;
+    for (const suffix of suffixes) {
+      const temp = memberValue("temperature_2m", suffix, i);
+      const code = memberValue("weather_code", suffix, i);
+      const cloud = memberValue("cloud_cover", suffix, i);
+      if (temp == null && code == null && cloud == null) continue;
+      const result = classifyEnsembleWeather({
+        code,
+        cloud,
+        precip: memberValue("precipitation", suffix, i),
+        snowfall: memberValue("snowfall", suffix, i),
+        temp,
+        cape: memberValue("cape", suffix, i),
+      });
+      counts[result.type] += 1;
+      if (result.thunder) thunderCount += 1;
+      valid += 1;
+    }
+    if (valid === 0) {
+      for (const type of ENSEMBLE_WEATHER_TYPES) weatherShares[type.id].push(null);
+      thunderShare.push(null);
+      agreement.push(null);
+    } else {
+      let maxShare = 0;
+      for (const type of ENSEMBLE_WEATHER_TYPES) {
+        const share = (counts[type.id] / valid) * 100;
+        weatherShares[type.id].push(share);
+        if (share > maxShare) maxShare = share;
+      }
+      thunderShare.push((thunderCount / valid) * 100);
+      agreement.push(maxShare);
+    }
+  }
   for (let i = 0; i < times.length; i += 1) {
     const temps = at(tempKeys, i).sort((a, b) => a - b);
     if (temps.length === 0) {
@@ -478,13 +602,17 @@ export function normalizeEnsemble(data) {
       precipMean.push(precips.reduce((sum, v) => sum + v, 0) / precips.length);
     }
   }
-  return { times, mean, p10, p90, precipProb, precipMean, members: tempKeys.length };
+  return {
+    times, mean, p10, p90, precipProb, precipMean,
+    members: tempKeys.length, weatherShares, thunderShare, agreement,
+  };
 }
 
 const ensembleCache = new Map();
 
-export async function fetchEnsemble(location, { signal } = {}) {
-  const key = `${location.latitude.toFixed(3)},${location.longitude.toFixed(3)}`;
+export async function fetchEnsemble(location, modelId = ENSEMBLE_MODELS[0].id, { signal } = {}) {
+  const model = ENSEMBLE_MODELS.find((entry) => entry.id === modelId) ?? ENSEMBLE_MODELS[0];
+  const key = `${location.latitude.toFixed(3)},${location.longitude.toFixed(3)}:${model.id}`;
   const cached = ensembleCache.get(key);
   if (cached && Date.now() - cached.fetchedAt < MODELS_TTL_MS) {
     return { ...cached.value, stale: false };
@@ -492,16 +620,25 @@ export async function fetchEnsemble(location, { signal } = {}) {
   const url = new URL("https://ensemble-api.open-meteo.com/v1/ensemble");
   url.searchParams.set("latitude", location.latitude);
   url.searchParams.set("longitude", location.longitude);
-  url.searchParams.set("hourly", "temperature_2m,precipitation");
-  url.searchParams.set("models", "ecmwf_ifs025");
+  url.searchParams.set("hourly", ensembleVariables(model).join(","));
+  url.searchParams.set("models", model.id);
   url.searchParams.set("timezone", "auto");
-  url.searchParams.set("forecast_days", "15");
+  url.searchParams.set("forecast_days", String(model.days));
   try {
-    const response = await fetch(url, { signal });
+    const [response, initTime] = await Promise.all([
+      fetch(url, { signal }),
+      // 初期時刻はメタデータ（消費カウント外）。失敗しても本体は表示する。
+      fetch(`https://api.open-meteo.com/data/${model.metaSlug}/static/meta.json`, { signal })
+        .then((meta) => (meta.ok ? meta.json() : null))
+        .then((meta) => (Number.isFinite(meta?.last_run_initialisation_time)
+          ? meta.last_run_initialisation_time
+          : null))
+        .catch(() => null),
+    ]);
     if (!response.ok) throw new Error(`ensemble ${response.status}`);
     const data = await response.json();
     const fetchedAt = Date.now();
-    const value = { ...normalizeEnsemble(data), fetchedAt };
+    const value = { ...normalizeEnsemble(data), fetchedAt, modelId: model.id, initTime };
     ensembleCache.set(key, { fetchedAt, value });
     return { ...value, stale: false };
   } catch (error) {

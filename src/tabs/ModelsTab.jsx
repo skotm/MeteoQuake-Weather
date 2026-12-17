@@ -27,7 +27,10 @@ import {
   GRID_LONS,
   GRID_API_COST,
   MODELS_API_COST,
-  ENSEMBLE_API_COST,
+  ENSEMBLE_MODELS,
+  ENSEMBLE_WEATHER_TYPES,
+  ensembleApiCost,
+  ensembleAgreementGrade,
   PREVIOUS_RUN_API_COST,
   PROFILE_API_COST,
   PROFILE_MODEL_IDS,
@@ -962,30 +965,60 @@ function MapComparison({ t, locale, runTimes }) {
 }
 
 
-// ── アンサンブル（IFS ENS） ──
-function EnsembleSection({ t, location, rangeDays, settings }) {
+// ── アンサンブル（天気種類の割合・気温・降水確率） ──
+const ENSEMBLE_MODEL_KEY = "mqw.models.ensembleModel";
+const AGREEMENT_COLORS = { A: "#22c55e", B: "#84cc16", C: "#eab308", D: "#f97316", E: "#ef4444" };
+
+function loadEnsembleModel() {
+  try {
+    const value = localStorage.getItem(ENSEMBLE_MODEL_KEY);
+    if (ENSEMBLE_MODELS.some((model) => model.id === value)) return value;
+  } catch {
+    // 既定値へ
+  }
+  return ENSEMBLE_MODELS[0].id;
+}
+
+function EnsembleSection({ t, locale, location, rangeDays, settings }) {
   const { tokens } = useContext(ThemeContext);
   const [open, setOpen] = useState(false);
+  const [modelId, setModelId] = useState(loadEnsembleModel);
   const [ens, setEns] = useState(null);
   const [failed, setFailed] = useState(false);
+  const [cursor, setCursor] = useState(null);
+  const model = ENSEMBLE_MODELS.find((entry) => entry.id === modelId) ?? ENSEMBLE_MODELS[0];
 
   useEffect(() => {
     setEns(null);
     setFailed(false);
-  }, [location]);
+    setCursor(null);
+  }, [location, modelId]);
 
   useEffect(() => {
     if (!open || ens || !location) return undefined;
     let alive = true;
-    fetchEnsemble(location)
+    fetchEnsemble(location, modelId)
       .then((value) => { if (alive) { setEns(value); setFailed(false); } })
       .catch(() => { if (alive) setFailed(true); });
     return () => { alive = false; };
-  }, [open, ens, location]);
+  }, [open, ens, location, modelId]);
+
+  const pickModel = (id) => {
+    setModelId(id);
+    try { localStorage.setItem(ENSEMBLE_MODEL_KEY, id); } catch { /* 保存不可でも表示は続ける */ }
+  };
+
+  // 有効データの範囲内だけ描く（モデルごとに予報期間が違う）。
+  const validHours = useMemo(() => {
+    if (!ens) return 0;
+    let last = 0;
+    ens.agreement.forEach((value, i) => { if (value != null) last = i + 1; });
+    return Math.min(rangeDays * 24 + 1, last, ens.times.length);
+  }, [ens, rangeDays]);
 
   const chart = (seriesList, { minFixed = null, maxFixed = null, unit = "" } = {}) => {
-    if (!ens) return null;
-    const hours = Math.min(rangeDays * 24 + 1, ens.times.length);
+    if (!ens || validHours === 0) return null;
+    const hours = validHours;
     const width = 720;
     const height = 220;
     const pad = { left: 50, right: 12, top: 12, bottom: 28 };
@@ -1031,7 +1064,107 @@ function EnsembleSection({ t, location, rangeDays, settings }) {
     );
   };
 
+  const weatherChart = () => {
+    if (!ens || validHours === 0) return null;
+    const hours = validHours;
+    const width = 720;
+    const height = 300;
+    const pad = { left: 50, right: 12, top: 16, bottom: 52 };
+    const plotH = height - pad.top - pad.bottom;
+    const x = (i) => pad.left + (i / Math.max(1, hours - 1)) * (width - pad.left - pad.right);
+    const y = (v) => pad.top + (1 - v / 100) * plotH;
+    // 種類ごとの累積（下から晴れ→雪）。
+    const cumulative = [];
+    let running = new Array(hours).fill(0);
+    for (const type of ENSEMBLE_WEATHER_TYPES) {
+      const lower = running.slice();
+      running = running.map((v, i) => v + (ens.weatherShares[type.id][i] ?? 0));
+      cumulative.push({ type, lower, upper: running.slice() });
+    }
+    const area = ({ lower, upper }) => {
+      const top = upper.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+      const bottom = lower.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).reverse().join(" ");
+      return `${top} ${bottom}`;
+    };
+    const xStep = rangeDays <= 3 ? 12 : rangeDays <= 7 ? 24 : 48;
+    const bandY = height - pad.bottom + 8;
+    // 一致度帯は同じ等級の連続区間をまとめる。
+    const segments = [];
+    for (let i = 0; i < hours; i += 1) {
+      const grade = ensembleAgreementGrade(ens.agreement[i]);
+      const last = segments[segments.length - 1];
+      if (last && last.grade === grade) last.end = i;
+      else segments.push({ grade, start: i, end: i });
+    }
+    const pick = (event) => {
+      const rect = event.currentTarget.getBoundingClientRect();
+      const ratio = ((event.clientX - rect.left) / rect.width) * width;
+      const index = Math.round(((ratio - pad.left) / (width - pad.left - pad.right)) * (hours - 1));
+      setCursor(Math.max(0, Math.min(hours - 1, index)));
+    };
+    return (
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        className="model-chart"
+        role="img"
+        style={{ touchAction: "pan-y", cursor: "pointer" }}
+        onPointerDown={pick}
+        onPointerMove={(event) => { if (event.buttons > 0) pick(event); }}
+      >
+        {[0, 25, 50, 75, 100].map((tick) => (
+          <g key={tick}>
+            <line x1={pad.left} x2={width - pad.right} y1={y(tick)} y2={y(tick)} stroke={tokens.divider} />
+            <text x={pad.left - 7} y={y(tick) + 4.5} textAnchor="end" fontSize="13" fill={tokens.textSecondary}>
+              {tick}
+            </text>
+          </g>
+        ))}
+        {cumulative.map((item) => (
+          <polygon key={item.type.id} points={area(item)} fill={item.type.color} opacity="0.92" />
+        ))}
+        {ens.thunderShare.slice(0, hours).map((share, i) => (
+          share != null && share >= 10 ? (
+            <text key={i} x={x(i)} y={pad.top - 3} textAnchor="middle" fontSize="11" fill="#facc15">▲</text>
+          ) : null
+        ))}
+        {cursor != null && cursor < hours && (
+          <line x1={x(cursor)} x2={x(cursor)} y1={pad.top} y2={bandY + 16} stroke={tokens.text} strokeWidth="1.5" />
+        )}
+        {segments.map((segment) => {
+          if (!segment.grade) return null;
+          const x1 = x(segment.start);
+          const x2 = x(Math.min(hours - 1, segment.end + 1));
+          return (
+            <g key={`${segment.start}-${segment.grade}`}>
+              <rect x={x1} y={bandY} width={Math.max(1, x2 - x1)} height="16" fill={AGREEMENT_COLORS[segment.grade]} opacity="0.85" />
+              {x2 - x1 > 16 && (
+                <text x={(x1 + x2) / 2} y={bandY + 12.5} textAnchor="middle" fontSize="11" fontWeight="700" fill="#111827">
+                  {segment.grade}
+                </text>
+              )}
+            </g>
+          );
+        })}
+        {Array.from({ length: Math.floor((hours - 1) / xStep) + 1 }, (_, k) => k * xStep).map((i) => (
+          <text key={i} x={x(i)} y={height - 6} textAnchor={i === 0 ? "start" : "middle"} fontSize="13" fill={tokens.textSecondary}>
+            {formatTime(ens.times[i]).slice(0, 5)}
+          </text>
+        ))}
+      </svg>
+    );
+  };
+
   const conv = (arr) => arr.map((v) => (v == null ? null : convertTemp(v, settings.tempUnit)));
+  const cursorIndex = cursor != null && cursor < validHours ? cursor : null;
+  const breakdown = cursorIndex != null && ens
+    ? ENSEMBLE_WEATHER_TYPES
+      .map((type) => ({ type, share: ens.weatherShares[type.id][cursorIndex] ?? 0 }))
+      .filter((item) => item.share >= 0.5)
+      .sort((a, b) => b.share - a.share)
+    : [];
+  const initLabel = ens?.initTime != null
+    ? t.models.initTime(`${new Date(ens.initTime * 1000).toISOString().slice(5, 16).replace("T", " ").replace("-", "/")} UTC`)
+    : t.models.ensembleInitUnknown;
   return (
     <Glass className="panel models-panel" radius={20}>
       <div className="models-map-head">
@@ -1040,13 +1173,63 @@ function EnsembleSection({ t, location, rangeDays, settings }) {
           {open ? t.home.showLess : t.models.mapOpen}
         </button>
       </div>
+      {open && (
+        <div className="segmented" role="group" aria-label={t.models.ensembleTitle} style={{ borderColor: tokens.divider, flexWrap: "wrap" }}>
+          {ENSEMBLE_MODELS.map((entry) => (
+            <button
+              key={entry.id}
+              type="button"
+              className={entry.id === modelId ? "is-active" : ""}
+              aria-pressed={entry.id === modelId}
+              onClick={() => pickModel(entry.id)}
+              style={{ color: tokens.text }}
+            >
+              {entry.label}
+            </button>
+          ))}
+        </div>
+      )}
       <p className="weather-foot" style={{ color: tokens.textTertiary }}>
-        {t.models.ensembleNote.replace("{cost}", ENSEMBLE_API_COST.toFixed(0))}
+        {t.models.ensembleNote
+          .replace("{model}", model.label)
+          .replace("{org}", model.org)
+          .replace("{members}", String(ens?.members ?? model.members))
+          .replace("{cost}", ensembleApiCost(model).toFixed(0))}
+        {open && ens ? ` ${initLabel}` : ""}
       </p>
       {open && failed && !ens && <p style={{ color: tokens.textSecondary }}>{t.models.unconfirmed}</p>}
       {open && !ens && !failed && <p style={{ color: tokens.textSecondary }}>{t.weather.loading}</p>}
       {open && ens && (
         <>
+          <p className="weather-foot" style={{ color: tokens.textSecondary }}>
+            {t.models.ensembleWeather} · {ens.members} {t.models.ensembleMembersUnit}
+          </p>
+          {weatherChart()}
+          <div className="precip-legend" aria-label={t.models.ensembleWeather}>
+            {ENSEMBLE_WEATHER_TYPES.map((type) => (
+              <span key={type.id} className="precip-legend-item">
+                <span className="precip-legend-swatch" style={{ background: type.color }} />
+                {type[locale] ?? type.ja}
+              </span>
+            ))}
+            <span className="precip-legend-item">
+              <span style={{ color: "#facc15" }}>▲</span>{t.models.ensembleThunder}
+            </span>
+          </div>
+          {cursorIndex != null && (
+            <p className="weather-foot" style={{ color: tokens.textSecondary }}>
+              {formatTime(ens.times[cursorIndex])}
+              {" · "}
+              {breakdown.map((item) => `${item.type[locale] ?? item.type.ja} ${item.share.toFixed(0)}%`).join(" / ")}
+              {ens.thunderShare[cursorIndex] >= 0.5
+                ? ` / ▲${t.models.ensembleThunder} ${ens.thunderShare[cursorIndex].toFixed(0)}%`
+                : ""}
+              {" · "}{t.models.ensembleAgreement} {ensembleAgreementGrade(ens.agreement[cursorIndex]) ?? "—"}
+              {` (${ens.agreement[cursorIndex]?.toFixed(0) ?? "—"}%)`}
+            </p>
+          )}
+          <p className="weather-foot" style={{ color: tokens.textTertiary }}>{t.models.ensembleWeatherNote}</p>
+          <p className="weather-foot" style={{ color: tokens.textTertiary }}>{t.models.ensembleAgreementNote}</p>
           <p className="weather-foot" style={{ color: tokens.textSecondary }}>
             {t.models.ensembleTemp} ({tempUnitLabel(settings.tempUnit)}) · {ens.members}
           </p>
@@ -1712,7 +1895,7 @@ export default function ModelsTab({ t, settings, locationActions }) {
         </p>
       </Glass>
 
-      <EnsembleSection t={t} location={location} rangeDays={rangeDays} settings={settings} />
+      <EnsembleSection t={t} locale={locale} location={location} rangeDays={rangeDays} settings={settings} />
       <MeteogramSection t={t} location={location} />
       <ProfileSection t={t} location={location} cursor={cursor} dataTimes={data?.times} settings={settings} />
       <MapComparison t={t} locale={locale} runTimes={runTimes} />

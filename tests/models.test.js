@@ -18,6 +18,11 @@ import {
   MODELS_FORECAST_DAYS,
   MODELS_API_COST,
   ENSEMBLE_API_COST,
+  ENSEMBLE_MODELS,
+  ENSEMBLE_WEATHER_TYPES,
+  ensembleApiCost,
+  classifyEnsembleWeather,
+  ensembleAgreementGrade,
   PROFILE_API_COST,
   normalizeEnsemble,
   percentile,
@@ -139,7 +144,7 @@ test("追加変数と消費目安", () => {
     assert.ok(ids.includes(id), id);
   }
   assert.ok(Math.abs(MODELS_API_COST - 11.9) < 0.1);
-  assert.ok(Math.abs(ENSEMBLE_API_COST - 10.9) < 0.1);
+  assert.ok(Math.abs(ENSEMBLE_API_COST - 32.8) < 0.1);
   assert.ok(Math.abs(PROFILE_API_COST - 11.2) < 0.1);
   // 一致度は追加変数でも計算できる
   const score = agreementScore([{ values: [100] }, { values: [2000] }], "cape");
@@ -255,4 +260,60 @@ test("格子点スナップショットと時系列", () => {
   assert.equal(snapshot.temp850Range, 4);
   assert.deepEqual(gridPointSeries(models[0], "precip", 0, 3), [null, null, 6]);
   assert.deepEqual(gridPointSeries(models[1], "temp850", 0, 3), [-2, null, 0]);
+});
+
+test("アンサンブル天気種類の判定（独自目安）", () => {
+  assert.equal(classifyEnsembleWeather({ code: 0, cloud: 5, precip: 0, snowfall: 0, temp: 10 }).type, "clear");
+  assert.equal(classifyEnsembleWeather({ code: 2, cloud: 35, precip: 0, snowfall: 0, temp: 10 }).type, "partly");
+  assert.equal(classifyEnsembleWeather({ code: 2, cloud: 65, precip: 0, snowfall: 0, temp: 10 }).type, "sunDark");
+  assert.equal(classifyEnsembleWeather({ code: 3, cloud: 85, precip: 0, snowfall: 0, temp: 10 }).type, "cloudy");
+  assert.equal(classifyEnsembleWeather({ code: 3, cloud: 98, precip: 0, snowfall: 0, temp: 10 }).type, "darkCloud");
+  assert.equal(classifyEnsembleWeather({ code: 61, cloud: 100, precip: 1, snowfall: 0, temp: 10 }).type, "rain");
+  assert.equal(classifyEnsembleWeather({ code: 71, cloud: 100, precip: 0.5, snowfall: 0.4, temp: 0 }).type, "snow");
+  assert.equal(classifyEnsembleWeather({ code: 71, cloud: 100, precip: 0.5, snowfall: 0.4, temp: 1.5 }).type, "sleet");
+  assert.equal(classifyEnsembleWeather({ code: 66, cloud: 100, precip: 0.5, snowfall: 0, temp: 1 }).type, "sleet");
+  assert.equal(classifyEnsembleWeather({ code: 95, cloud: 100, precip: 2, snowfall: 0, temp: 25 }).thunder, true);
+  assert.equal(classifyEnsembleWeather({ code: 61, cloud: 100, precip: 2, snowfall: 0, temp: 25, cape: 2000 }).thunder, true);
+  assert.equal(classifyEnsembleWeather({ code: 61, cloud: 100, precip: 0.2, snowfall: 0, temp: 25, cape: 2000 }).thunder, false);
+  assert.equal(ENSEMBLE_WEATHER_TYPES.length, 8);
+  assert.equal(ensembleAgreementGrade(85), "A");
+  assert.equal(ensembleAgreementGrade(50), "C");
+  assert.equal(ensembleAgreementGrade(20), "E");
+  assert.equal(ensembleAgreementGrade(null), null);
+});
+
+test("アンサンブル天気種類の割合集計とモデル別消費", () => {
+  const hourly = { time: ["2026-12-16T00:00", "2026-12-16T01:00"] };
+  // メンバー0=晴れ、1=雨、2=雪、3=欠測
+  hourly.temperature_2m = [10, null];
+  hourly.precipitation = [0, null];
+  hourly.weather_code = [0, null];
+  hourly.cloud_cover = [0, null];
+  hourly.snowfall = [0, null];
+  const members = [
+    { temp: 10, precip: 1, code: 61, cloud: 100, snow: 0 },
+    { temp: 0, precip: 0.5, code: 71, cloud: 100, snow: 0.4 },
+    { temp: null, precip: null, code: null, cloud: null, snow: null },
+  ];
+  members.forEach((m, i) => {
+    const suffix = `_member${String(i + 1).padStart(2, "0")}`;
+    hourly[`temperature_2m${suffix}`] = [m.temp, null];
+    hourly[`precipitation${suffix}`] = [m.precip, null];
+    hourly[`weather_code${suffix}`] = [m.code, null];
+    hourly[`cloud_cover${suffix}`] = [m.cloud, null];
+    hourly[`snowfall${suffix}`] = [m.snow, null];
+  });
+  const ens = normalizeEnsemble({ hourly });
+  assert.ok(Math.abs(ens.weatherShares.clear[0] - 100 / 3) < 0.01);
+  assert.ok(Math.abs(ens.weatherShares.rain[0] - 100 / 3) < 0.01);
+  assert.ok(Math.abs(ens.weatherShares.snow[0] - 100 / 3) < 0.01);
+  assert.equal(ens.weatherShares.clear[1], null);
+  assert.equal(ens.agreement[1], null);
+  // モデル別消費: IFS ENS 6変数、AIFS ENS は cape なしで5変数
+  const ifs = ENSEMBLE_MODELS.find((m) => m.id === "ecmwf_ifs025");
+  const aifs = ENSEMBLE_MODELS.find((m) => m.id === "ecmwf_aifs025");
+  const gefs = ENSEMBLE_MODELS.find((m) => m.id === "ncep_gefs025");
+  assert.ok(Math.abs(ensembleApiCost(ifs) - 32.8) < 0.1);
+  assert.ok(Math.abs(ensembleApiCost(aifs) - 27.3) < 0.1);
+  assert.ok(Math.abs(ensembleApiCost(gefs) - 18.6) < 0.1);
 });
