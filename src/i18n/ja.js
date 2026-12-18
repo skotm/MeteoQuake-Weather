@@ -190,6 +190,8 @@ export default {
     recordUpdated: "極値更新",
   },
   information: {
+    back: "戻る",
+    local: "この地点",
     title: "気象解説情報",
     loading: "気象解説情報を確認中…",
     unconfirmed: "気象解説情報を取得できませんでした（未確認）",

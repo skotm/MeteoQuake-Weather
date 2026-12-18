@@ -196,6 +196,8 @@ export default {
     recordUpdated: "Record updated",
   },
   information: {
+    back: "Back",
+    local: "For this place",
     title: "JMA weather commentary",
     loading: "Checking weather commentary…",
     unconfirmed: "Could not fetch weather commentary (unconfirmed)",
