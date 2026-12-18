@@ -745,12 +745,13 @@ button:active:not(:disabled) { transform: scale(0.97); }
    safe-area込みで画面最上部に貼り付く。背景は空グラデーションを画面高で
    敷くので、固定前も固定後も空と継ぎ目なく、下の文字は透けない */
 .home-sticky-head {
+  --home-head-gap: 14px;
   position: sticky;
   top: 0;
   z-index: 6;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--home-head-gap);
   margin: calc(-1 * var(--main-pad-top)) -16px 0;
   padding: var(--main-pad-top) 16px 0;
 }
@@ -768,7 +769,7 @@ button:active:not(:disabled) { transform: scale(0.97); }
   z-index: -1;
 }
 /* 警報が出ない地点（海外等）は地点名＋ヘアラインで締める */
-.home-sticky-head:not(:has(.home-warning, .home-warning-plain)) {
+.home-sticky-head:not(:has(.home-warning, .home-warning-plain, .home-info-jump)) {
   padding-bottom: 10px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.35);
 }
@@ -820,6 +821,58 @@ button:active:not(:disabled) { transform: scale(0.97); }
   font-size: 13px;
   color: rgba(255, 255, 255, 0.92);
 }
+/* 警報帯の直下の気象解説情報ジャンプボタン。面・ピル・バッジは使わず、
+   小さい文字と下辺ヘアラインだけ。帯に密着させるためヘッダーの
+   gap分だけ引き上げる（警報帯の色とは喧嘩しない白文字） */
+.home-info-jump {
+  appearance: none;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.35);
+  background: transparent;
+  color: rgba(255, 255, 255, 0.95);
+  font: inherit;
+  margin: calc(-1 * var(--home-head-gap, 14px)) -16px 0;
+  padding: 8px 16px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.25);
+}
+.home-info-jump:active { opacity: 0.75; }
+.home-info-jump-label {
+  flex: none;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.85);
+  white-space: nowrap;
+}
+.home-info-jump-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.home-info-jump.is-tornado .home-info-jump-title { font-weight: 700; }
+.home-info-jump-meta {
+  flex: none;
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.85);
+  white-space: nowrap;
+}
+.home-info-jump-chevron {
+  flex: none;
+  font-size: 15px;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.85);
+}
+/* ジャンプ先が固定ヘッダー（実測高さ）に隠れないようにする */
+.home-info-section { scroll-margin-top: calc(var(--home-head-h, 96px) + 10px); }
 /* 警報・注意報の時系列推移（バナー展開部） */
 .warning-timeline { flex-basis: 100%; padding-top: 6px; }
 .warning-timeline-head {
@@ -980,6 +1033,78 @@ button:active:not(:disabled) { transform: scale(0.97); }
 }
 .home-fold-chevron.is-open { transform: rotate(90deg); }
 .home-fold-body { padding-bottom: 10px; }
+/* 気象解説情報。面・ピルは使わず、行のヘアラインとシェブロンだけ */
+.home-info-list { list-style: none; margin: 0; padding: 0; }
+.home-info-item { border-top: 1px solid rgba(255, 255, 255, 0.18); }
+.home-info-item:first-child { border-top: 0; }
+.home-info-head {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 10px 0;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+.home-info-title { font-size: 14.5px; font-weight: 600; min-width: 0; }
+.home-info-meta {
+  flex: none;
+  margin-left: auto;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.88);
+  white-space: nowrap;
+}
+.home-info-body { padding: 2px 0 12px; }
+.home-info-headline {
+  margin: 0 0 10px;
+  font-size: 14.5px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+}
+.home-info-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.8;
+  color: rgba(255, 255, 255, 0.96);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.home-info-foot {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.85);
+}
+.home-info-all-toggle {
+  appearance: none;
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 12px 0 4px;
+  text-align: left;
+  cursor: pointer;
+}
+.home-info-group { margin-top: 10px; }
+.home-info-group-label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.92);
+  margin-bottom: 2px;
+}
 .home-official-area {
   font-size: 12px;
   font-weight: 700;
@@ -1562,11 +1687,11 @@ button:active:not(:disabled) { transform: scale(0.97); }
   .home-conclusion { font-size: 14px; }
   .home-first { width: min(560px, 100%); margin-inline: auto; }
   /* 警報帯は safe-area の分も含めて画面端まで。文字は safe-area 内に */
-  .home-warning, .home-warning-plain {
+  .home-warning, .home-warning-plain, .home-info-jump {
     margin-left: calc(-16px - env(safe-area-inset-left, 0px));
     margin-right: calc(-16px - env(safe-area-inset-right, 0px));
   }
-  .home-warning-band, .home-warning-plain, .home-warning-detail {
+  .home-warning-band, .home-warning-plain, .home-warning-detail, .home-info-jump {
     padding-left: calc(16px + env(safe-area-inset-left, 0px));
     padding-right: calc(16px + env(safe-area-inset-right, 0px));
   }
@@ -1712,8 +1837,8 @@ button:active:not(:disabled) { transform: scale(0.97); }
 }
 
 @media (min-width: 1024px) {
-  .home-warning, .home-warning-plain { width: 100vw; margin-inline: calc(50% - 50vw); }
-  .home-warning-band, .home-warning-plain, .home-warning-detail { padding-inline: max(16px, calc(50vw - 574px)); }
+  .home-warning, .home-warning-plain, .home-info-jump { width: 100vw; margin-inline: calc(50% - 50vw); }
+  .home-warning-band, .home-warning-plain, .home-warning-detail, .home-info-jump { padding-inline: max(16px, calc(50vw - 574px)); }
 }
 .models-chart-controls { display: contents; }
 @media (orientation: landscape) and (min-width: 700px), (min-width: 1024px) {
@@ -1730,7 +1855,7 @@ button:active:not(:disabled) { transform: scale(0.97); }
 /* 高さの低い横画面（スマホ横）では上部をさらに圧縮してグラフを早く見せる */
 @media (orientation: landscape) and (max-height: 500px) {
   :root { --main-pad-top: calc(8px + env(safe-area-inset-top, 0px)); }
-  .home-sticky-head { gap: 8px; }
+  .home-sticky-head { --home-head-gap: 8px; }
   .home-date { font-size: 12px; margin-bottom: -6px; }
   .home-warning-detail { max-height: 40dvh; }
   .tab-page h1 { font-size: 17px; margin-bottom: 6px; }

@@ -21,6 +21,9 @@ import { clothingAdvice, dryingIndex, dryingLabel, moonPhase, rainCountdown } fr
 import { bandSkyColor, skyGradient, skyScene, sunPhase } from "../data/sky.js";
 import { SkyCanvas } from "../ui/skyCanvas.jsx";
 import { fetchTide, jstDateStr, jstDayLabel, jstTimeLabel } from "../data/tide.js";
+import {
+  fetchInformationBody, fetchInformationList, informationForLocation,
+} from "../data/information.js";
 
 function fmt(value, unit = "", digits = 0) {
   return value == null || !Number.isFinite(value) ? "—" : `${value.toFixed(digits)}${unit}`;
@@ -73,8 +76,8 @@ function HomeGlass({ settings, className = "", style, children }) {
 
 // 下半分のセクション。面を持たず、上辺のヘアラインで区切るだけ
 // （一日の帯と同じ作り。空の上に直接白文字を置く）。
-function HomeSection({ className = "", children }) {
-  return <section className={`home-section ${className}`}>{children}</section>;
+function HomeSection({ className = "", id, children }) {
+  return <section className={`home-section ${className}`} id={id}>{children}</section>;
 }
 
 const HOME_FOLD_KEY = "mqw.homeFold";
@@ -91,25 +94,42 @@ function loadHomeFold() {
 // 折りたたみセクション。閉じている間は見出し＋要点1行だけ出し、
 // タップで展開する。展開状態は保存し、既定は閉。面・ピルは使わず
 // ヘアラインとシェブロンだけ（HomeSectionの上辺が区切り）。
-function FoldSection({ foldKey, title, summary, children }) {
+function FoldSection({ foldKey, title, summary, children, id, className = "", forceOpenKey = 0, keepMounted = false }) {
   const [open, setOpen] = useState(() => loadHomeFold()[foldKey] === true);
-  const toggle = () => {
-    const next = !open;
-    setOpen(next);
+  const persist = (next) => {
     try {
       localStorage.setItem(HOME_FOLD_KEY, JSON.stringify({ ...loadHomeFold(), [foldKey]: next }));
     } catch {
       // 保存できなくても開閉自体は効かせる
     }
   };
+  // 外部からのジャンプ指示（forceOpenKeyの変化）で開く。
+  // 初回マウント時の値は適用済みとして扱い、勝手に開かない。
+  const appliedForceRef = useRef(forceOpenKey);
+  useEffect(() => {
+    if (forceOpenKey === appliedForceRef.current) return;
+    appliedForceRef.current = forceOpenKey;
+    setOpen(true);
+    persist(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [forceOpenKey]);
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    persist(next);
+  };
   return (
-    <HomeSection className="home-fold">
+    <HomeSection className={`home-fold ${className}`} id={id}>
       <button type="button" className="home-fold-head" aria-expanded={open} onClick={toggle}>
         <span className="home-fold-title">{title}</span>
         {!open && summary ? <span className="home-fold-summary">{summary}</span> : null}
         <span className={`home-fold-chevron${open ? " is-open" : ""}`} aria-hidden="true">›</span>
       </button>
-      {open && <div className="home-fold-body">{children}</div>}
+      {/* keepMounted時は閉じていても子を保持する（ジャンプ指示を子が受け取るため。
+          本文取得は子の開状態で制御されるので、保持しても取得は走らない） */}
+      {(open || keepMounted) && (
+        <div className="home-fold-body" hidden={!open}>{children}</div>
+      )}
     </HomeSection>
   );
 }
@@ -288,6 +308,183 @@ function AmedasCard({ t, locale, location, settings }) {
 
 
 // 沿岸地点だけに出す潮位カード。最寄り検潮所が遠い地点では出さない。
+// 気象解説情報の1件。見出し行をタップしたときだけ本文を取得して展開する。
+function InformationItem({ t, item, forceOpenKey = 0 }) {
+  const [open, setOpen] = useState(false);
+  const [state, setState] = useState({ data: null, failed: false });
+  // 警報帯下のボタンからのジャンプで本文まで開く（初回マウントでは開かない）。
+  const appliedForceRef = useRef(forceOpenKey);
+  useEffect(() => {
+    if (forceOpenKey === appliedForceRef.current) return;
+    appliedForceRef.current = forceOpenKey;
+    setOpen(true);
+  }, [forceOpenKey]);
+  useEffect(() => {
+    if (!open || state.data) return undefined;
+    let alive = true;
+    fetchInformationBody(item.jsonName)
+      .then((data) => { if (alive) setState({ data, failed: false }); })
+      .catch(() => { if (alive) setState((prev) => ({ data: prev.data, failed: true })); });
+    return () => { alive = false; };
+  }, [open, item.jsonName, state.data]);
+  const issued = `${item.reportDatetime.slice(5, 10).replace("-", "/")} ${item.reportDatetime.slice(11, 16)}`;
+  const meta = [
+    item.kind === "tornado" ? t.information.tornado : null,
+    item.serial ? t.information.serial(item.serial) : null,
+    issued,
+    item.validDatetime
+      ? t.information.validUntil(item.validDatetime.slice(11, 16))
+      : null,
+  ].filter(Boolean).join(" · ");
+  return (
+    <li className="home-info-item">
+      <button
+        type="button"
+        className="home-info-head"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <span className="home-info-title">{item.headTitle}</span>
+        <span className="home-info-meta">{meta}</span>
+        <span className={`home-fold-chevron${open ? " is-open" : ""}`} aria-hidden="true">›</span>
+      </button>
+      {open && (
+        <div className="home-info-body">
+          {!state.data ? (
+            <p className="home-note" style={{ margin: 0, textAlign: "left" }}>
+              {state.failed ? t.information.bodyUnconfirmed : t.information.bodyLoading}
+            </p>
+          ) : (
+            <>
+              {state.data.headlineText && (
+                <p className="home-info-headline">{state.data.headlineText}</p>
+              )}
+              {state.data.commentText && (
+                <p className="home-info-text">{state.data.commentText}</p>
+              )}
+              <p className="home-info-foot">
+                {[...new Set([state.data.publishingOffice, t.information.source,
+                  state.data.stale ? t.information.stale : null].filter(Boolean))].join(" · ")}
+              </p>
+            </>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
+// 警報帯の直下に置く、気象解説情報への小さなジャンプボタン。
+// 該当する解説情報があるときだけ出す（該当なし・海外・取得失敗では出さない）。
+// localは竜巻優先で並んでいるため、先頭がそのまま要点になる。
+function InformationJumpButton({ t, local, onJump }) {
+  if (!local || local.length === 0) return null;
+  const first = local[0];
+  const label = first.kind === "tornado" ? t.information.tornado : t.information.title;
+  const serial = first.serial ? ` ${t.information.serial(first.serial)}` : "";
+  const valid = first.kind === "tornado" && first.validDatetime
+    ? ` · ${t.information.validUntil(first.validDatetime.slice(11, 16))}`
+    : "";
+  return (
+    <button
+      type="button"
+      className={`home-info-jump${first.kind === "tornado" ? " is-tornado" : ""}`}
+      onClick={onJump}
+    >
+      <span className="home-info-jump-label">{label}</span>
+      <span className="home-info-jump-title">{first.headTitle}{serial}{valid}</span>
+      {local.length > 1 && (
+        <span className="home-info-jump-meta">{t.information.others(local.length - 1)}</span>
+      )}
+      <span className="home-info-jump-chevron" aria-hidden="true">›</span>
+    </button>
+  );
+}
+
+// 気象解説情報（府県・地方・潮位・竜巻注意情報）。
+// 地点に該当するものを先に出し、各地の一覧も開ける。海外地点では出さない。
+// 一覧の取得状態は警報帯下のボタンと共有するためHomeTab側で持つ。
+function InformationSection({ t, location, infoState, jumpKey = 0 }) {
+  const japan = location && isJapanLocation(location);
+  const { value, failed } = infoState;
+  const [showAll, setShowAll] = useState(false);
+  if (!japan) return null;
+  const items = value?.items ?? null;
+  const { local } = items ? informationForLocation(items, location) : { local: [] };
+  const summary = !items
+    ? failed ? t.home.unconfirmedShort : t.weather.loading
+    : local.length === 0
+      ? t.information.none
+      : local[0].kind === "tornado"
+        ? `${t.information.tornado} · ${local[0].headTitle}`
+        : local[0].headTitle;
+  const groups = items
+    ? [
+        ["tornado", t.information.tornado],
+        ["center", t.information.center],
+        ["office", t.information.office],
+        ["tide", t.information.tide],
+      ].map(([kind, label]) => ({ kind, label, rows: items.filter((item) => item.kind === kind) }))
+        .filter((group) => group.rows.length > 0)
+    : [];
+  return (
+    <FoldSection
+      foldKey="information"
+      title={t.information.title}
+      summary={summary}
+      id="home-information"
+      className="home-info-section"
+      forceOpenKey={jumpKey}
+      keepMounted
+    >
+      {!items ? (
+        <p className="home-note" style={{ margin: 0, textAlign: "left" }}>
+          {failed ? t.information.unconfirmed : t.information.loading}
+        </p>
+      ) : (
+        <>
+          {local.length === 0 ? (
+            <p className="home-note" style={{ margin: 0, textAlign: "left" }}>{t.information.none}</p>
+          ) : (
+            <ul className="home-info-list">
+              {local.map((item, index) => (
+                <InformationItem
+                  key={item.jsonName}
+                  t={t}
+                  item={item}
+                  forceOpenKey={index === 0 ? jumpKey : 0}
+                />
+              ))}
+            </ul>
+          )}
+          <button
+            type="button"
+            className="home-info-all-toggle"
+            aria-expanded={showAll}
+            onClick={() => setShowAll(!showAll)}
+          >
+            <span>{t.information.nationwide}（{items.length}）</span>
+            <span className={`home-fold-chevron${showAll ? " is-open" : ""}`} aria-hidden="true">›</span>
+          </button>
+          {showAll && groups.map((group) => (
+            <div key={group.kind} className="home-info-group">
+              <div className="home-info-group-label">{group.label}</div>
+              <ul className="home-info-list">
+                {group.rows.map((item) => (
+                  <InformationItem key={item.jsonName} t={t} item={item} />
+                ))}
+              </ul>
+            </div>
+          ))}
+          {(value.stale || failed) && (
+            <p className="home-info-foot">{t.information.stale}</p>
+          )}
+        </>
+      )}
+    </FoldSection>
+  );
+}
+
 function TideCard({ t, locale, location, settings }) {
   const japan = location && isJapanLocation(location);
   const { value, failed } = usePolled(
@@ -1371,6 +1568,31 @@ export default function HomeTab({ t, settings, locationActions }) {
   const location = locations.find((item) => item.id === selectedId) ?? locations[0] ?? null;
   const locale = settings.locale;
 
+  // 気象解説情報の一覧は、警報帯下のジャンプボタンと下部セクションで共有する。
+  const japanLocation = location && isJapanLocation(location);
+  const infoState = usePolled(
+    () => (japanLocation ? fetchInformationList() : Promise.resolve(null)),
+    [location?.id],
+    10 * 60 * 1000,
+  );
+  const infoLocal = japanLocation && infoState.value?.items
+    ? informationForLocation(infoState.value.items, location).local
+    : [];
+  const [infoJumpKey, setInfoJumpKey] = useState(0);
+  const jumpToInformation = () => {
+    setInfoJumpKey((key) => key + 1);
+    // 折りたたみが開いてから、固定ヘッダーに隠れない位置へスクロールする
+    // （scroll-margin-topはCSS側で --home-head-h 実測値から引く）。
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        document.getElementById("home-information")?.scrollIntoView({
+          behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+          block: "start",
+        });
+      });
+    });
+  };
+
   const [weather, setWeather] = useState(null);
   const [failed, setFailed] = useState(false);
   const { value: air } = usePolled(
@@ -1495,6 +1717,7 @@ export default function HomeTab({ t, settings, locationActions }) {
           location={location}
           onCityResolved={(id, city) => rename(id, { cityCode: city.code, cityNameJa: city.nameJa })}
         />
+        <InformationJumpButton t={t} local={infoLocal} onJump={jumpToInformation} />
       </div>
 
       {!location ? (
@@ -1511,6 +1734,7 @@ export default function HomeTab({ t, settings, locationActions }) {
             weather={null}
             weatherFailed={failed}
           />
+          <InformationSection t={t} location={location} infoState={infoState} jumpKey={infoJumpKey} />
         </>
       ) : (
         <>
@@ -1561,6 +1785,8 @@ export default function HomeTab({ t, settings, locationActions }) {
             weather={weather}
             weatherFailed={failed}
           />
+
+          <InformationSection t={t} location={location} infoState={infoState} jumpKey={infoJumpKey} />
 
           <FoldSection
             foldKey="details"
