@@ -854,16 +854,89 @@ export function forecastFetchOfficeCode(officeCode) {
   return FORECAST_OFFICE_REDIRECTS[officeCode] ?? officeCode;
 }
 
-// 気象庁天気コード（100番台=晴 200=曇 300=雨 400=雪）→ 天気記号用の
-// WMO コード。細かい「時々・後」は公式の天気文で示すため記号は粗くてよい。
+// 気象庁天気コード → 天気文。コードは先頭の数字が「始まりの天気」
+// （1=晴 2=曇 3=雨 4=雪）で、遷移（時々・後・一時雨か雪など）は
+// 下2桁で決まる。週間予報はこのコードしか無いため、文言と記号の
+// 両方をコードから引く。
+const JMA_WEATHER_LABELS = {
+  100: "晴", 101: "晴時々曇", 102: "晴一時雨", 103: "晴時々雨",
+  104: "晴一時雪", 105: "晴時々雪", 106: "晴一時雨か雪", 107: "晴時々雨か雪",
+  108: "晴一時雨か雷雨", 110: "晴後時々曇", 111: "晴後曇", 112: "晴後一時雨",
+  113: "晴後時々雨", 114: "晴後雨", 115: "晴後一時雪", 116: "晴後時々雪",
+  117: "晴後雪", 118: "晴後雨か雪", 119: "晴後雨か雷雨", 120: "晴朝夕一時雨",
+  121: "晴朝の内一時雨", 122: "晴夕方一時雨", 123: "晴山沿い雷雨",
+  124: "晴山沿い雪", 125: "晴午後は雷雨", 126: "晴昼頃から雨",
+  127: "晴夕方から雨", 128: "晴夜は雨", 130: "朝の内霧後晴",
+  131: "晴明け方霧", 132: "晴朝夕曇", 140: "晴時々雨で雷を伴う",
+  160: "晴一時雪か雨", 170: "晴時々雪か雨", 181: "晴後雪か雨",
+  200: "曇", 201: "曇時々晴", 202: "曇一時雨", 203: "曇時々雨",
+  204: "曇一時雪", 205: "曇時々雪", 206: "曇一時雨か雪", 207: "曇時々雨か雪",
+  208: "曇一時雨か雷雨", 209: "霧", 210: "曇後時々晴", 211: "曇後晴",
+  212: "曇後一時雨", 213: "曇後時々雨", 214: "曇後雨", 215: "曇後一時雪",
+  216: "曇後時々雪", 217: "曇後雪", 218: "曇後雨か雪", 219: "曇後雨か雷雨",
+  220: "曇朝夕一時雨", 221: "曇朝の内一時雨", 222: "曇夕方一時雨",
+  223: "曇日中時々晴", 224: "曇昼頃から雨", 225: "曇夕方から雨",
+  226: "曇夜は雨", 228: "曇昼頃から雪", 229: "曇夕方から雪",
+  230: "曇夜は雪", 231: "曇海上海岸は霧か霧雨", 240: "曇時々雨で雷を伴う",
+  250: "曇時々雪で雷を伴う", 260: "曇一時雪か雨", 270: "曇時々雪か雨",
+  281: "曇後雪か雨",
+  300: "雨", 301: "雨時々晴", 302: "雨時々止む", 303: "雨時々雪",
+  304: "雨か雪", 306: "大雨", 308: "雨で暴風を伴う", 309: "雨一時雪",
+  311: "雨後晴", 313: "雨後曇", 314: "雨後時々雪", 315: "雨後雪",
+  316: "雨か雪後晴", 317: "雨か雪後曇", 320: "朝の内雨後晴",
+  321: "朝の内雨後曇", 322: "雨朝晩一時雪", 323: "雨昼頃から晴",
+  324: "雨夕方から晴", 325: "雨夜は晴", 326: "雨夕方から雪",
+  327: "雨夜は雪", 328: "雨一時強く降る", 329: "雨一時みぞれ",
+  340: "雪か雨", 350: "雨で雷を伴う", 361: "雪か雨後晴", 371: "雪か雨後曇",
+  400: "雪", 401: "雪時々晴", 402: "雪時々止む", 403: "雪時々雨",
+  405: "大雪", 406: "風雪強い", 407: "暴風雪", 409: "雪一時雨",
+  411: "雪後晴", 413: "雪後曇", 414: "雪後雨", 420: "朝の内雪後晴",
+  421: "朝の内雪後曇", 422: "雪昼頃から雨", 423: "雪夕方から雨",
+  425: "雪一時強く降る", 426: "雪後みぞれ", 427: "雪一時みぞれ",
+  450: "雪で雷を伴う",
+};
+
+export function jmaWeatherLabel(code) {
+  return JMA_WEATHER_LABELS[String(code ?? "")] ?? null;
+}
+
+// 気象庁天気コード → 天気記号用の WMO コード。先頭の数字だけで決めると
+// 「曇後雨か雪」（218）や「曇時々晴」（201）まで全部くもりになるため、
+// 遷移先の天気（雨・雪・晴れ間）で記号を選ぶ。雨か雪・雪か雨は
+// みぞれ記号（66）、雷を伴うものは雷雨記号にする。
+const JMA_ICON_THUNDER = new Set(["140", "240", "250", "350", "450"]);
+const JMA_ICON_SLEET = new Set([
+  "106", "107", "118", "160", "170", "181", "206", "207", "218",
+  "260", "270", "281", "303", "304", "309", "314", "315", "316", "317",
+  "322", "326", "327", "329", "340", "361", "371", "403", "409", "426", "427",
+]);
+const JMA_ICON_SNOW = new Set([
+  "104", "105", "115", "116", "117", "204", "205", "215", "216", "217",
+  "228", "229", "230",
+]);
+const JMA_ICON_RAIN = new Set([
+  "102", "103", "108", "112", "113", "114", "119", "120", "121", "122",
+  "125", "126", "127", "128", "202", "203", "208", "212", "213", "214",
+  "219", "220", "221", "222", "224", "225", "226", "414", "422", "423",
+]);
+const JMA_ICON_PARTLY = new Set([
+  "101", "110", "111", "132", "201", "210", "211", "223",
+  "301", "311", "320", "323", "324", "325", "401", "411", "420",
+]);
+
 export function jmaWeatherIconCode(code) {
   const c = String(code ?? "");
   if (c === "209" || c === "231") return 45; // 霧
-  if (c === "350" || c === "140" || c === "240" || c === "450") return 95; // 雷を伴う
+  if (JMA_ICON_THUNDER.has(c)) return 95;
+  if (JMA_ICON_SLEET.has(c)) return 66;
+  if (JMA_ICON_SNOW.has(c)) return 71;
+  if (JMA_ICON_RAIN.has(c)) return 61;
+  if (JMA_ICON_PARTLY.has(c)) return 2;
+  if (c === "306" || c === "308") return 65;
+  if (c === "405" || c === "407") return 75;
   if (c.startsWith("1")) return c === "100" ? 0 : 1;
-  if (c.startsWith("2")) return 3;
-  if (c.startsWith("3")) return c === "306" || c === "308" ? 65 : 61;
-  if (c.startsWith("4")) return c === "405" || c === "407" ? 75 : 71;
+  if (c.startsWith("3")) return 61;
+  if (c.startsWith("4")) return 71;
   return 3;
 }
 
@@ -900,11 +973,21 @@ function pickArea(series, code) {
 }
 
 // 府県予報 JSON（[0]=短期 [1]=週間）を表示用に整える。
-// 短期の気温は timeDefines の時刻で意味が決まる（00時=その日の最低、
-// 09時=その日の最高）。明後日など短期に無い日の気温は週間で補う。
+// 短期の気温は timeDefines の時刻で意味が決まる（00時=朝の最低、
+// 09時=日中の最高）。ただし発表日当日の00時は既に過ぎた時刻で、
+// 05時・11時発表では公式表示でも当日の最低は「-」になる。JSON には
+// 当日00時の値として最高と同じ値が入っているため、最低として読むと
+// 最低=最高になってしまう。最低は発表日より後の日の00時だけを採る。
+// 週間予報は前日17時発表で、初日（05時・11時発表では当日、17時発表
+// では明日）の降水確率・信頼度・気温が空。気象庁の週間表示と同じく、
+// 短期予報がカバーする日（今日・明日・明後日）は天気・気温を短期の
+// 新しい発表で上書きし、それ以降は週間の値をそのまま使う。週間気温の
+// 観測点は県代表1地点のみのことが多く、短期の区域対応観測点の方が
+// 地点に合う（上書きした日は tempFromShort で分かるようにする）。
 export function normalizeForecast(json, class10Code, amedasCode) {
   if (!Array.isArray(json) || json.length === 0) return null;
   const [shortTerm, weekly] = json;
+  const reportDate = (shortTerm?.reportDatetime ?? "").slice(0, 10);
 
   const weeklyWeather = pickArea(weekly?.timeSeries?.[0], class10Code);
   const weeklyTemp = pickArea(weekly?.timeSeries?.[1], amedasCode);
@@ -912,6 +995,7 @@ export function normalizeForecast(json, class10Code, amedasCode) {
     date: dateTime.slice(0, 10),
     dateTime,
     weatherCode: weeklyWeather?.weatherCodes?.[i] || null,
+    weather: jmaWeatherLabel(weeklyWeather?.weatherCodes?.[i]),
     pop: numOrNull(weeklyWeather?.pops?.[i]),
     reliability: weeklyWeather?.reliabilities?.[i] || null,
     tempMin: numOrNull(weeklyTemp?.tempsMin?.[i]),
@@ -935,26 +1019,14 @@ export function normalizeForecast(json, class10Code, amedasCode) {
     if (value == null) return;
     const date = dateTime.slice(0, 10);
     const entry = shortTemps.get(date) ?? {};
-    if (dateTime.slice(11, 13) === "00") entry.tempMin = value;
-    else entry.tempMax = value;
-    shortTemps.set(date, entry);
+    if (dateTime.slice(11, 13) === "00") {
+      // 発表日当日の00時は過ぎた時刻のダミー値（最高の複製）なので捨てる
+      if (reportDate && date > reportDate) entry.tempMin = value;
+    } else if (!reportDate || date >= reportDate) {
+      entry.tempMax = value;
+    }
+    if (entry.tempMin != null || entry.tempMax != null) shortTemps.set(date, entry);
   });
-
-  // 週間予報の初日（明日）は仕様で降水確率・信頼度・気温が空。
-  // 気温だけは同じ気象庁の短期予報に明日の値があるので補完する
-  // （補完した日は tempFromShort で分かるようにする）。
-  for (const day of weeklyDays) {
-    const temps = shortTemps.get(day.date);
-    if (!temps) continue;
-    if (day.tempMin == null && temps.tempMin != null) {
-      day.tempMin = temps.tempMin;
-      day.tempFromShort = true;
-    }
-    if (day.tempMax == null && temps.tempMax != null) {
-      day.tempMax = temps.tempMax;
-      day.tempFromShort = true;
-    }
-  }
 
   const weatherSeries = shortTerm?.timeSeries?.[0];
   const weatherArea = pickArea(weatherSeries, class10Code);
@@ -971,10 +1043,33 @@ export function normalizeForecast(json, class10Code, amedasCode) {
       wind: (weatherArea?.winds?.[i] ?? "").replace(/　/g, " ").trim() || null,
       wave: (weatherArea?.waves?.[i] ?? "").replace(/　/g, " ").trim() || null,
       pops: pops6h.filter((slot) => slot.dateTime.slice(0, 10) === date),
-      tempMin: temps.tempMin ?? weeklyDay?.tempMin ?? null,
+      // 当日の最低は短期に無いのが仕様。週間の古い値で埋めず「—」にする
+      tempMin: temps.tempMin ?? (date === reportDate ? null : weeklyDay?.tempMin ?? null),
       tempMax: temps.tempMax ?? weeklyDay?.tempMax ?? null,
     };
   });
+
+  // 週間表示のうち短期がカバーする日は、天気・気温を短期発表で上書きする
+  // （週間は前日17時発表のため、今日・明日の天気や気温が古いまま残る）。
+  const shortByDate = new Map(shortDays.map((day) => [day.date, day]));
+  for (const day of weeklyDays) {
+    const short = shortByDate.get(day.date);
+    if (!short) continue;
+    if (short.weatherCode) {
+      day.weatherCode = short.weatherCode;
+      day.weather = short.weather ?? jmaWeatherLabel(short.weatherCode);
+    }
+    if (day.pop == null) {
+      const pops = short.pops.map((slot) => slot.pop).filter((pop) => pop != null);
+      if (pops.length) day.pop = Math.max(...pops);
+    }
+    const temps = shortTemps.get(day.date);
+    if (temps?.tempMin != null || temps?.tempMax != null || day.date === reportDate) {
+      day.tempMin = temps?.tempMin ?? null;
+      day.tempMax = temps?.tempMax ?? day.tempMax;
+      day.tempFromShort = true;
+    }
+  }
 
   return {
     publishingOffice: shortTerm?.publishingOffice ?? weekly?.publishingOffice ?? null,

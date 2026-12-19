@@ -859,7 +859,7 @@ function WeeklySection({ t, locale, settings, japan, official, officialFailed, w
                     ? t.official.tempFromShort
                     : null,
                 iconCode: jmaWeatherIconCode(day.weatherCode),
-                iconAlt: "",
+                iconAlt: locale === "ja" ? day.weather ?? "" : weatherCodeLabel(jmaWeatherIconCode(day.weatherCode), locale),
                 pop: day.pop,
                 tempMin: day.tempMin,
                 tempMax: day.tempMax,

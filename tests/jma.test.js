@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   forecastAreaFromCityCode, forecastFetchOfficeCode, groupWarningKinds, jmaWeatherIconCode,
+  jmaWeatherLabel,
   matchCityCode, nearestStation, normalizeForecast, normalizeTimeSeries, normalizeWarnings,
   normalizeWarningTimeline, officeForLocation, parseExtremeCsv, prefectureForCityCode,
   timeSeriesWeatherIconCode, timelineLevel,
@@ -220,7 +221,8 @@ test("normalizeForecast reads short, weekly, pops and temps by date", () => {
   assert.equal(result.shortDays[2].tempMin, 6);
   assert.equal(result.shortDays[2].tempMax, 14);
   assert.equal(result.weeklyDays[2].reliability, "B");
-  assert.equal(result.weeklyDays[0].pop, null);
+  // 週間初日の降水確率は空。短期の6時間降水確率の最大で補う
+  assert.equal(result.weeklyDays[0].pop, 20);
   // 週間初日（明日）の気温は仕様で空。短期予報の明日の気温で補完する
   assert.equal(result.weeklyDays[0].tempMin, 5);
   assert.equal(result.weeklyDays[0].tempMax, 10);
@@ -228,6 +230,111 @@ test("normalizeForecast reads short, weekly, pops and temps by date", () => {
   assert.equal(result.weeklyDays[1].tempFromShort, undefined);
   assert.equal(normalizeForecast(null, "130010", "44132"), null);
   assert.equal(normalizeForecast([], "130010", "44132"), null);
+});
+
+test("normalizeForecast at 05:00 issue does not duplicate today's max as min", () => {
+  // 05時発表の実データ形: 短期気温は [今日09時=最高, 今日00時=最高の複製,
+  // 明日00時=最低, 明日09時=最高]。週間は前日17時発表で初日=今日、
+  // 気温観測点は県代表1地点のみ（区域対応観測点とは別地点）。
+  const json = [
+    {
+      publishingOffice: "気象台", reportDatetime: "2026-12-19T05:00:00+09:00",
+      timeSeries: [
+        {
+          timeDefines: ["2026-12-19T05:00:00+09:00", "2026-12-20T00:00:00+09:00"],
+          areas: [{ area: { name: "南部", code: "110010" }, weatherCodes: ["200", "218"],
+            weathers: ["くもり", "くもり　昼前　から　雨か雪"], winds: ["北の風", "北の風"], waves: [] }],
+        },
+        {
+          timeDefines: ["2026-12-19T06:00:00+09:00", "2026-12-19T12:00:00+09:00",
+            "2026-12-20T00:00:00+09:00", "2026-12-20T06:00:00+09:00"],
+          areas: [{ area: { name: "南部", code: "110010" }, pops: ["10", "10", "20", "60"] }],
+        },
+        {
+          timeDefines: ["2026-12-19T09:00:00+09:00", "2026-12-19T00:00:00+09:00",
+            "2026-12-20T00:00:00+09:00", "2026-12-20T09:00:00+09:00"],
+          areas: [
+            { area: { name: "代表地点", code: "43056" }, temps: ["13", "13", "7", "8"] },
+            { area: { name: "区域地点", code: "43241" }, temps: ["14", "14", "6", "7"] },
+          ],
+        },
+      ],
+    },
+    {
+      publishingOffice: "気象台", reportDatetime: "2026-12-18T17:00:00+09:00",
+      timeSeries: [
+        {
+          timeDefines: ["2026-12-19T00:00:00+09:00", "2026-12-20T00:00:00+09:00", "2026-12-21T00:00:00+09:00"],
+          areas: [{ area: { name: "県全域", code: "110000" }, weatherCodes: ["201", "218", "260"],
+            pops: ["", "70", "60"], reliabilities: ["", "", "C"] }],
+        },
+        {
+          timeDefines: ["2026-12-19T00:00:00+09:00", "2026-12-20T00:00:00+09:00", "2026-12-21T00:00:00+09:00"],
+          areas: [{ area: { name: "代表地点", code: "43056" },
+            tempsMin: ["", "3", "1"], tempsMax: ["", "9", "8"] }],
+        },
+      ],
+    },
+  ];
+  const result = normalizeForecast(json, "110010", "43241");
+  // 今日: 天気は短期の200、最低は無し（14を複製しない）、最高14、降水確率は短期の最大
+  assert.equal(result.weeklyDays[0].weatherCode, "200");
+  assert.equal(result.weeklyDays[0].tempMin, null);
+  assert.equal(result.weeklyDays[0].tempMax, 14);
+  assert.equal(result.weeklyDays[0].pop, 10);
+  assert.equal(result.shortDays[0].tempMin, null);
+  assert.equal(result.shortDays[0].tempMax, 14);
+  // 明日: 週間の代表地点気温（3/9）でなく短期の区域地点気温（6/7）
+  assert.equal(result.weeklyDays[1].weatherCode, "218");
+  assert.equal(result.weeklyDays[1].weather, "くもり 昼前 から 雨か雪");
+  assert.equal(result.weeklyDays[1].tempMin, 6);
+  assert.equal(result.weeklyDays[1].tempMax, 7);
+  assert.equal(result.weeklyDays[1].pop, 70);
+  // 明後日以降は週間のまま（天気文はコードから引く）
+  assert.equal(result.weeklyDays[2].weatherCode, "260");
+  assert.equal(result.weeklyDays[2].weather, "曇一時雪か雨");
+  assert.equal(result.weeklyDays[2].tempMin, 1);
+  assert.equal(result.weeklyDays[2].tempMax, 8);
+});
+
+test("normalizeForecast at 11:00 issue keeps today's max only", () => {
+  const json = [
+    {
+      publishingOffice: "気象台", reportDatetime: "2026-12-19T11:00:00+09:00",
+      timeSeries: [
+        {
+          timeDefines: ["2026-12-19T11:00:00+09:00", "2026-12-20T00:00:00+09:00"],
+          areas: [{ area: { name: "南部", code: "110010" }, weatherCodes: ["200", "218"],
+            weathers: ["くもり", "くもり　雨か雪"], winds: [], waves: [] }],
+        },
+        { timeDefines: [], areas: [] },
+        {
+          timeDefines: ["2026-12-19T00:00:00+09:00", "2026-12-19T09:00:00+09:00",
+            "2026-12-20T00:00:00+09:00", "2026-12-20T09:00:00+09:00"],
+          areas: [{ area: { name: "区域地点", code: "43241" }, temps: ["14", "14", "6", "7"] }],
+        },
+      ],
+    },
+    {
+      publishingOffice: "気象台", reportDatetime: "2026-12-18T17:00:00+09:00",
+      timeSeries: [
+        {
+          timeDefines: ["2026-12-19T00:00:00+09:00", "2026-12-20T00:00:00+09:00"],
+          areas: [{ area: { name: "県全域", code: "110000" }, weatherCodes: ["201", "218"],
+            pops: ["", "70"], reliabilities: ["", ""] }],
+        },
+        {
+          timeDefines: ["2026-12-19T00:00:00+09:00", "2026-12-20T00:00:00+09:00"],
+          areas: [{ area: { name: "代表地点", code: "43056" }, tempsMin: ["", "3"], tempsMax: ["", "9"] }],
+        },
+      ],
+    },
+  ];
+  const result = normalizeForecast(json, "110010", "43241");
+  assert.equal(result.weeklyDays[0].tempMin, null);
+  assert.equal(result.weeklyDays[0].tempMax, 14);
+  assert.equal(result.weeklyDays[1].tempMin, 6);
+  assert.equal(result.weeklyDays[1].tempMax, 7);
 });
 
 test("normalizeForecast does not substitute another area when code mismatches", () => {
@@ -302,10 +409,21 @@ test("forecast office redirects and weather icon codes", () => {
   assert.equal(forecastFetchOfficeCode("460040"), "460100");
   assert.equal(forecastFetchOfficeCode("130000"), "130000");
   assert.equal(jmaWeatherIconCode("100"), 0);
-  assert.equal(jmaWeatherIconCode("203"), 3);
+  assert.equal(jmaWeatherIconCode("200"), 3);
+  // 遷移コードは先頭の数字でなく遷移先の天気で記号を選ぶ
+  assert.equal(jmaWeatherIconCode("201"), 2); // 曇時々晴
+  assert.equal(jmaWeatherIconCode("203"), 61); // 曇時々雨
+  assert.equal(jmaWeatherIconCode("218"), 66); // 曇後雨か雪
+  assert.equal(jmaWeatherIconCode("260"), 66); // 曇一時雪か雨
+  assert.equal(jmaWeatherIconCode("202"), 61); // 曇一時雨
+  assert.equal(jmaWeatherIconCode("215"), 71); // 曇後一時雪
+  assert.equal(jmaWeatherIconCode("101"), 2); // 晴時々曇
+  assert.equal(jmaWeatherIconCode("112"), 61); // 晴後一時雨
   assert.equal(jmaWeatherIconCode("306"), 65);
   assert.equal(jmaWeatherIconCode("407"), 75);
   assert.equal(jmaWeatherIconCode("209"), 45);
+  assert.equal(jmaWeatherLabel("218"), "曇後雨か雪");
+  assert.equal(jmaWeatherLabel("999"), null);
   assert.equal(timeSeriesWeatherIconCode("雨"), 61);
   assert.equal(timeSeriesWeatherIconCode("雪"), 71);
   assert.equal(timeSeriesWeatherIconCode("くもり"), 3);
