@@ -130,92 +130,9 @@ button:active:not(:disabled) { transform: scale(0.97); }
   font-weight: 600;
 }
 
-/* 市区町村ピッカー。シートと初回登録パネルで共用するため色は currentColor 基準 */
-.municipality-picker { margin-bottom: 14px; }
-.municipality-picker-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 10px;
-}
-.municipality-picker-back {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font-size: 16px;
-  font-weight: 600;
-  padding: 4px 6px;
-  cursor: pointer;
-}
-.municipality-picker-title { font-size: 15px; font-weight: 700; }
-.municipality-picker-note { font-size: 13px; opacity: 0.75; }
-.municipality-picker-retry {
-  appearance: none;
-  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
-  border-radius: 999px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  padding: 7px 16px;
-  cursor: pointer;
-}
-.municipality-picker-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  max-height: 46dvh;
-  overflow-y: auto;
-}
-.municipality-picker-list li + li {
-  border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent);
-}
-.municipality-picker-item {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  width: 100%;
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  text-align: left;
-  padding: 11px 4px;
-  cursor: pointer;
-}
-.municipality-picker-item:disabled { opacity: 0.4; cursor: default; }
-.municipality-picker-sub { font-size: 12px; opacity: 0.6; }
-.municipality-picker-grid {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 8px;
-}
-.municipality-picker-chip {
-  appearance: none;
-  border: 0;
-  border-radius: 8px;
-  background: color-mix(in srgb, currentColor 8%, transparent);
-  color: inherit;
-  font: inherit;
-  font-size: 17px;
-  font-weight: 600;
-  padding: 14px 0;
-  text-align: center;
-  cursor: pointer;
-}
-.municipality-picker-chip:disabled { opacity: 0.3; cursor: default; }
-.choose-municipality-button { width: 100%; margin-bottom: 10px; cursor: pointer; }
 .location-current-button {
   width: 100%; margin-top: 4px; cursor: pointer;
   background: transparent; border: 1px solid;
-}
-.choose-municipality-button:disabled { opacity: 0.4; cursor: default; }
-.home-first-municipality {
-  appearance: none; border: 0; width: 100%; padding: 15px 16px; border-radius: 16px;
-  background: #fff; color: #123; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer;
 }
 
 .setting-row {
@@ -1486,8 +1403,6 @@ button:active:not(:disabled) { transform: scale(0.97); }
   font-weight: 700;
   cursor: pointer;
 }
-.home-first-or { display: flex; align-items: center; gap: 12px; margin: 16px 0 12px; color: rgba(255,255,255,0.85); font-size: 12px; }
-.home-first-or::before, .home-first-or::after { content: ""; flex: 1; height: 1px; background: rgba(255,255,255,0.35); }
 .home-first-input { color: #fff; border-color: rgba(255,255,255,0.45); background: rgba(255,255,255,0.14); }
 .home-first-input::placeholder { color: rgba(255,255,255,0.75); }
 .home-first-status { color: rgba(255,255,255,0.9); }
@@ -1767,7 +1682,6 @@ button:active:not(:disabled) { transform: scale(0.97); }
     width: min(640px, calc(100% - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
     max-height: 92dvh;
   }
-  .municipality-picker-list { max-height: 58dvh; }
 
   /* モデル比較: グラフ左・凡例右、表は全幅。ヒーローは圧縮 */
   .models-panel { margin-bottom: 12px; }

@@ -2,7 +2,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ThemeContext } from "../ui/theme.js";
 import { useGlassSurface } from "../ui/glass.jsx";
-import { MAX_LOCATIONS, reverseGeocode, roundCoordinate, searchPlaces } from "../state/locations.js";
+import { MAX_LOCATIONS, isSamePlace, reverseGeocode, roundCoordinate, searchPlaces } from "../state/locations.js";
 import { looksLikePostalCode, parsePostalCode, resolvePostalCode } from "../data/postal.js";
 import { aqiLabel, fetchAirQuality, fetchHomeWeather, isJapanLocation } from "../data/openMeteo.js";
 import {
@@ -11,7 +11,6 @@ import {
   WARNING_LEVEL_COLOR, WARNING_LEVEL_TEXT, WIND_DIR_NAMES_EN, WIND_DIR_NAMES_JA, windDirName,
 } from "../data/jma.js";
 import { WeatherIcon } from "../ui/weatherIcon.jsx";
-import MunicipalityPicker from "../ui/municipalityPicker.jsx";
 import { AmedasDetailPanel } from "../ui/amedasDetail.jsx";
 import { WarningTimeline } from "../ui/warningTimeline.jsx";
 import { parseAmedasLatestTime } from "../data/amedas.js";
@@ -1361,16 +1360,7 @@ function useLocationRegistration(t, settings, locationActions, onDone) {
     setResults([]);
     onDone?.();
   };
-  // 市区町村ピッカーからの登録。同じ市区町村が登録済みなら追加せず選択する。
-  const addMunicipality = (place) => {
-    if (locations.some((item) => item.id === place.id)) {
-      select(place.id);
-      onDone?.();
-      return;
-    }
-    addPlace(place);
-  };
-  return { query, setQuery, results, status, full, useCurrentLocation, addPlace, addMunicipality };
+  return { query, setQuery, results, status, full, useCurrentLocation, addPlace };
 }
 
 // 空グラデーションのクロスフェード（新しい層をopacityで重ねる）。
@@ -1419,9 +1409,8 @@ function LocationSheet({ t, settings, locationActions, onClose }) {
     setPhase("closing");
     setTimeout(onClose, 240);
   };
-  const { query, setQuery, results, status, full, useCurrentLocation, addPlace, addMunicipality } =
+  const { query, setQuery, results, status, full, useCurrentLocation, addPlace } =
     useLocationRegistration(t, settings, locationActions, requestClose);
-  const [pickerOpen, setPickerOpen] = useState(false);
   const placeName = (location) =>
     location.id === "current" && (location.name === "現在地" || location.name === "Current location")
       ? t.home.currentLocation
@@ -1443,16 +1432,6 @@ function LocationSheet({ t, settings, locationActions, onClose }) {
             {t.home.close}
           </button>
         </div>
-        {pickerOpen ? (
-          <MunicipalityPicker
-            t={t}
-            locale={settings.locale}
-            disabled={full}
-            onSelect={addMunicipality}
-            onExit={() => setPickerOpen(false)}
-          />
-        ) : (
-          <>
         {locations.length === 0 ? (
           <p style={{ color: tokens.textSecondary }}>{t.home.noLocations}</p>
         ) : (
@@ -1490,14 +1469,6 @@ function LocationSheet({ t, settings, locationActions, onClose }) {
           </ul>
         )}
         <p className="status" style={{ color: tokens.textSecondary }}>{t.home.noLocationNote}</p>
-        <button
-          type="button"
-          className="primary-button choose-municipality-button"
-          disabled={full}
-          onClick={() => setPickerOpen(true)}
-        >
-          {t.home.chooseMunicipality}
-        </button>
         <input
           className="search-input"
           value={query}
@@ -1515,7 +1486,7 @@ function LocationSheet({ t, settings, locationActions, onClose }) {
                 <button
                   type="button"
                   className="location-main"
-                  disabled={full}
+                  disabled={full && !locations.some((item) => isSamePlace(item, place))}
                   onClick={() => addPlace(place)}
                 >
                   <span className="location-name">{place.name}</span>
@@ -1535,8 +1506,6 @@ function LocationSheet({ t, settings, locationActions, onClose }) {
         >
           {t.home.useCurrentLocation}
         </button>
-          </>
-        )}
       </div>
     </div>,
     document.body,
@@ -1544,27 +1513,13 @@ function LocationSheet({ t, settings, locationActions, onClose }) {
 }
 
 function FirstLocationPanel({ t, settings, locationActions }) {
-  const { query, setQuery, results, status, useCurrentLocation, addPlace, addMunicipality } =
+  const { query, setQuery, results, status, useCurrentLocation, addPlace } =
     useLocationRegistration(t, settings, locationActions, null);
-  const [pickerOpen, setPickerOpen] = useState(false);
   return (
     <HomeGlass settings={settings} className="home-card home-first">
       <h2 className="home-first-title">{t.home.firstTitle}</h2>
       <p className="home-first-note">{t.home.firstNote}</p>
       <p className="home-first-note">{t.home.noLocationNote}</p>
-      {pickerOpen ? (
-        <MunicipalityPicker
-          t={t}
-          locale={settings.locale}
-          onSelect={addMunicipality}
-          onExit={() => setPickerOpen(false)}
-        />
-      ) : (
-        <>
-      <button type="button" className="home-first-municipality" onClick={() => setPickerOpen(true)}>
-        {t.home.chooseMunicipality}
-      </button>
-      <div className="home-first-or" aria-hidden="true"><span>{t.home.orSearch}</span></div>
       <input
         className="search-input home-first-input"
         value={query}
@@ -1590,8 +1545,6 @@ function FirstLocationPanel({ t, settings, locationActions }) {
       <button type="button" className="home-first-current" onClick={useCurrentLocation}>
         {t.home.useCurrentLocation}
       </button>
-        </>
-      )}
     </HomeGlass>
   );
 }

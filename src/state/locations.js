@@ -43,11 +43,124 @@ export function sanitizeLocation(raw) {
   };
 }
 
+// 地名の幹。登録経路で接尾辞の有無が違う（地名検索は「横浜」、
+// 郵便番号経由は「横浜市」のような正式名）ため、重複判定では
+// 市区町村・都道府県の接尾辞を落として比べる。
+export function normalizePlaceName(name) {
+  const text = String(name ?? "").trim().replace(/[\s　]+/g, " ");
+  if (!text) return "";
+  if (/^[A-Za-z]/.test(text)) {
+    return text
+      .toLowerCase()
+      .replace(/\s+(city|ward|town|village|metropolis|prefecture)$/, "")
+      .trim();
+  }
+  const compact = text.replace(/ /g, "");
+  // 北海道は「北海」にしない。都/府/県と市/区/町/村は1文字だけ落とす
+  // （「市川市」→「市川」のように、幹に残る接尾辞は落とさない）。
+  if (compact !== "北海道" && compact.length >= 3 && /[都府県]$/.test(compact)) {
+    return compact.slice(0, -1);
+  }
+  if (compact.length >= 2 && /[市区町村]$/.test(compact)) {
+    return compact.slice(0, -1);
+  }
+  return compact;
+}
+
+function normalizeCountry(country) {
+  const text = String(country ?? "").trim().toLowerCase();
+  return text === "日本" ? "japan" : text;
+}
+
+function placeNameStems(location) {
+  return [location?.name, location?.cityNameJa]
+    .map(normalizePlaceName)
+    .filter(Boolean);
+}
+
+// 同じ地点かどうか。市区町村コードが両方あればそれで決める
+// （分割区域のように名前が似ていてもコードが違えば別地点）。
+// 片方だけコードがある場合は、名前の幹と都道府県（admin1）の
+// 一致で判定する。「千代田区」と「東京都」は幹が違うので別地点。
+export function isSamePlace(a, b) {
+  if (!a || !b) return false;
+  if (a.id && a.id === b.id) return true;
+  if (a.cityCode && b.cityCode) return a.cityCode === b.cityCode;
+  const countryA = normalizeCountry(a.country);
+  const countryB = normalizeCountry(b.country);
+  if (countryA && countryB && countryA !== countryB) return false;
+  const stemsB = new Set(placeNameStems(b));
+  if (!placeNameStems(a).some((stem) => stemsB.has(stem))) return false;
+  const adminA = normalizePlaceName(a.admin1);
+  const adminB = normalizePlaceName(b.admin1);
+  if (adminA && adminB) return adminA === adminB;
+  // 都道府県が分からない場合は、接尾辞違いでは統合せず完全一致だけ認める。
+  return String(a.name ?? "").trim() === String(b.name ?? "").trim();
+}
+
+function preferenceScore(location) {
+  let score = 0;
+  if (location.id === "current") score += 4;
+  if (location.cityCode) score += 2;
+  if (/[市区町村都府県]$/.test(String(location.name ?? ""))) score += 1;
+  return score;
+}
+
+// 重複した2件を1件に寄せる。現在地 > 市区町村コード付き > 正式名 の
+// 順で土台を選び、欠けた項目はもう一方から補う。名前は正式名側を残す。
+export function mergeLocations(existing, incoming) {
+  const [base, other] = preferenceScore(incoming) > preferenceScore(existing)
+    ? [incoming, existing]
+    : [existing, incoming];
+  const merged = { ...other, ...base };
+  for (const key of ["admin1", "country", "timezone", "nameLocale", "cityCode", "cityNameJa"]) {
+    if (!merged[key] && other[key]) merged[key] = other[key];
+  }
+  const baseName = String(base.name ?? "");
+  const otherName = String(other.name ?? "");
+  if (
+    otherName &&
+    otherName !== "現在地" && otherName !== "Current location" &&
+    (baseName === "現在地" || baseName === "Current location" ||
+      (otherName.startsWith(baseName) && otherName.length > baseName.length &&
+        normalizePlaceName(otherName) === normalizePlaceName(baseName)))
+  ) {
+    merged.name = otherName;
+  }
+  return sanitizeLocation(merged) ?? base;
+}
+
+// 一覧内の重複を統合する。消えた側のIDから残した側のIDへの対応も返す
+// （選択中IDの付け替え用）。
+export function dedupeLocations(locations) {
+  const result = [];
+  const remappedIds = {};
+  for (const location of locations ?? []) {
+    const index = result.findIndex((item) => isSamePlace(item, location));
+    if (index < 0) {
+      result.push(location);
+      continue;
+    }
+    const previous = result[index];
+    const merged = mergeLocations(previous, location);
+    result[index] = merged;
+    for (const key of Object.keys(remappedIds)) {
+      if (remappedIds[key] === previous.id) remappedIds[key] = merged.id;
+    }
+    remappedIds[previous.id] = merged.id;
+    remappedIds[location.id] = merged.id;
+  }
+  return { locations: result, remappedIds };
+}
+
 export function loadLocations(storage = defaultStorage()) {
   try {
     const raw = JSON.parse(storage?.getItem(KEY) ?? "[]");
     if (!Array.isArray(raw)) return [];
-    const locations = raw.map(sanitizeLocation).filter(Boolean).slice(0, MAX_LOCATIONS);
+    const sanitized = raw.map(sanitizeLocation).filter(Boolean);
+    // 移行: 経路違いで重複登録された同一地点を統合する。
+    const { locations: deduped, remappedIds } = dedupeLocations(sanitized);
+    const locations = deduped.slice(0, MAX_LOCATIONS);
     // 移行: 丸め前の現在地座標が残っていたら、丸めた値で保存し直す。
     // 地点名・市区町村コード等は sanitizeLocation がそのまま保持する。
     const migrated = raw.some(
@@ -56,7 +169,13 @@ export function loadLocations(storage = defaultStorage()) {
         (item.latitude !== roundCoordinate(item.latitude) ||
           item.longitude !== roundCoordinate(item.longitude)),
     );
-    if (migrated) saveLocations(locations, storage);
+    const dedupedChanged = JSON.stringify(deduped) !== JSON.stringify(sanitized);
+    if (migrated || dedupedChanged) saveLocations(locations, storage);
+    // 選択中だった地点が統合で消えたら、残した側へ付け替える。
+    const selectedId = storage?.getItem(SELECTED_KEY);
+    if (selectedId && remappedIds[selectedId] && remappedIds[selectedId] !== selectedId) {
+      saveSelectedLocationId(remappedIds[selectedId], storage);
+    }
     return locations;
   } catch {
     return [];
@@ -71,18 +190,18 @@ export function saveLocations(locations, storage = defaultStorage()) {
   }
 }
 
-export function loadSelectedLocationId() {
+export function loadSelectedLocationId(storage = defaultStorage()) {
   try {
-    return localStorage.getItem(SELECTED_KEY);
+    return storage?.getItem(SELECTED_KEY) ?? null;
   } catch {
     return null;
   }
 }
 
-export function saveSelectedLocationId(id) {
+export function saveSelectedLocationId(id, storage = defaultStorage()) {
   try {
-    if (id) localStorage.setItem(SELECTED_KEY, id);
-    else localStorage.removeItem(SELECTED_KEY);
+    if (id) storage?.setItem(SELECTED_KEY, id);
+    else storage?.removeItem?.(SELECTED_KEY);
   } catch {
     // 保存できなくてもアプリは動かす
   }
@@ -91,7 +210,15 @@ export function saveSelectedLocationId(id) {
 export function addLocation(locations, location) {
   const clean = sanitizeLocation(location);
   if (!clean) return locations;
-  if (locations.some((item) => item.id === clean.id)) return locations;
+  // 同一地点が既にあれば追加せず、市区町村コード付き・正式名側へ寄せる。
+  // 上限に達していても統合は行う。呼び出し側は isSamePlace で
+  // 統合先を見つけて選択する。
+  const index = locations.findIndex((item) => isSamePlace(item, clean));
+  if (index >= 0) {
+    const merged = mergeLocations(locations[index], clean);
+    if (JSON.stringify(merged) === JSON.stringify(locations[index])) return locations;
+    return locations.map((item, i) => (i === index ? merged : item));
+  }
   if (locations.length >= MAX_LOCATIONS) return locations;
   return [...locations, clean];
 }

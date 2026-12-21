@@ -28,6 +28,7 @@ import { ConsentGate } from "./ui/ConsentGate.jsx";
 import { applyUpdate, initPwa, subscribeNeedRefresh } from "./pwa.js";
 import {
   addLocation,
+  isSamePlace,
   loadLocations,
   loadSelectedLocationId,
   removeLocation,
@@ -439,9 +440,11 @@ export default function App() {
       const next = addLocation(locations, location);
       setLocations(next);
       saveLocations(next);
-      if (next.length > locations.length) {
-        setSelectedId(location.id ?? next[next.length - 1].id);
-        saveSelectedLocationId(location.id ?? next[next.length - 1].id);
+      // 新規追加でも既存への統合でも、結果として残った地点を選択する。
+      const target = next.find((item) => isSamePlace(item, location));
+      if (target) {
+        setSelectedId(target.id);
+        saveSelectedLocationId(target.id);
       }
     },
     rename: (id, patch) => {
