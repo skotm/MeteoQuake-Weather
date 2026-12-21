@@ -114,5 +114,113 @@ export function searchMunicipalities(municipalities, query, locale, limit = 8) {
 }
 
 export async function searchLocalPlaces(query, locale) {
-  return searchMunicipalities(await loadMunicipalities(), query, locale);
+  const [municipalities, wards] = await Promise.all([
+    loadMunicipalities(),
+    loadWards().catch(() => []),
+  ]);
+  const q = normalizeKana(query);
+  const scoreOf = (place) => {
+    const name = normalizeKana(place.name);
+    if (name === q) return 0;
+    if (name.startsWith(q)) return 1;
+    return 2;
+  };
+  const merged = [];
+  for (const place of [
+    ...searchMunicipalities(municipalities, query, locale),
+    ...searchWards(wards, query, locale),
+  ]) {
+    if (!merged.some((item) => item.id === place.id)) merged.push(place);
+  }
+  // 市全体（短い名前）を区より先に出し、完全一致を最優先する。
+  return merged
+    .sort((a, b) => scoreOf(a) - scoreOf(b) || a.name.length - b.name.length)
+    .slice(0, 8);
+}
+
+// 政令指定都市の区辞書（public/wards.json、171区）。警報区域は市全体
+// （分割区域の市は該当区域、神戸・広島は区自体）のコードを持たせる。
+// 名称・代表座標は国土数値情報（行政区域）、読みは総務省コード表から
+// 生成した加工データ（DATA_SOURCES.md）。
+let wardsPromise = null;
+
+export function parseWards(rows) {
+  if (!Array.isArray(rows)) return [];
+  const result = [];
+  for (const row of rows) {
+    if (!Array.isArray(row)) continue;
+    const [code, pref, city, ward, kana, latitude, longitude, areaCode] = row;
+    if (typeof code !== "string" || !/^\d{5}$/.test(code)) continue;
+    if (!pref || !city || !ward || typeof kana !== "string") continue;
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) continue;
+    if (typeof areaCode !== "string" || !/^\d{7}$/.test(areaCode)) continue;
+    result.push({ code, pref, city, ward, kana, latitude, longitude, areaCode });
+  }
+  return result;
+}
+
+export function loadWards() {
+  if (!wardsPromise) {
+    const base = import.meta.env?.BASE_URL ?? "/";
+    wardsPromise = fetch(`${base}wards.json`)
+      .then((response) => {
+        if (!response.ok) throw new Error(`wards ${response.status}`);
+        return response.json();
+      })
+      .then((rows) => {
+        const list = parseWards(rows);
+        if (list.length === 0) throw new Error("wards empty");
+        return list;
+      })
+      .catch((error) => {
+        wardsPromise = null;
+        throw error;
+      });
+  }
+  return wardsPromise;
+}
+
+export function wardToLocation(ward, locale) {
+  const ja = locale !== "en";
+  const prefecture = prefectureByCode(ward.code.slice(0, 2));
+  return {
+    id: `ward:${ward.code}`,
+    name: `${ward.city}${ward.ward}`,
+    admin1: prefecture ? (ja ? prefecture.nameJa : prefecture.nameEn) : ward.pref,
+    country: ja ? "日本" : "Japan",
+    latitude: ward.latitude,
+    longitude: ward.longitude,
+    timezone: "Asia/Tokyo",
+    nameLocale: "ja",
+    cityCode: ward.areaCode,
+    cityNameJa: `${ward.city}${ward.ward}`,
+    wardCode: ward.code,
+  };
+}
+
+// 区の検索。市名＋区名・区名だけ・読みのいずれでも引ける。
+export function searchWards(wards, query, locale, limit = 8) {
+  const q = normalizeKana(query);
+  if (!q) return [];
+  const scored = [];
+  for (const ward of wards ?? []) {
+    const full = normalizeKana(`${ward.city}${ward.ward}`);
+    const wardName = normalizeKana(ward.ward);
+    const kana = normalizeKana(ward.kana);
+    let score = null;
+    if (full === q || wardName === q) score = 0;
+    else if (full.startsWith(q) || wardName.startsWith(q) || kana.startsWith(q)) score = 1;
+    else if (full.includes(q) || kana.includes(q)) score = 2;
+    if (score != null) scored.push({ ward, score });
+  }
+  return scored
+    .sort((a, b) => a.score - b.score
+      || `${a.ward.city}${a.ward.ward}`.length - `${b.ward.city}${b.ward.ward}`.length)
+    .slice(0, limit)
+    .map(({ ward }) => wardToLocation(ward, locale));
+}
+
+export function findWard(wards, prefCode, municipalityName) {
+  return (wards ?? []).find((ward) =>
+    ward.code.startsWith(prefCode) && `${ward.city}${ward.ward}` === municipalityName) ?? null;
 }

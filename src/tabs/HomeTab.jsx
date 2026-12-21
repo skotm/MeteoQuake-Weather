@@ -1748,6 +1748,14 @@ export default function HomeTab({ t, settings, locationActions }) {
           || item.country?.toLowerCase() === "japan";
         try {
           if (japan) {
+            // 政令市の区は区名を保持し、都道府県・国だけ表示言語に寄せる。
+            if (item.wardCode) {
+              const sub = localizeAdminCountry(item, locale);
+              rename(item.id, {
+                admin1: sub.admin1, country: sub.country, nameLocale: locale,
+              }, { dedupe: false });
+              continue;
+            }
             // 都道府県そのものの地点は市区町村へ寄せず、県名だけ訳す。
             if (!item.cityCode && !item.cityNameJa && isPrefectureName(item.name)) {
               const sub = localizeAdminCountry(item, locale);

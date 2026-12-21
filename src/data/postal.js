@@ -2,7 +2,8 @@
 // 都道府県・市区町村まで引き、同梱の市区町村辞書と照合して
 // 代表座標＋市区町村コードで登録する。町域は保存も表示もしない。
 import {
-  loadMunicipalities, municipalitiesInPrefecture, municipalityToLocation, prefectureByCode,
+  findWard, loadMunicipalities, loadWards, municipalitiesInPrefecture,
+  municipalityToLocation, prefectureByCode, wardToLocation,
 } from "./municipalities.js";
 
 // 7桁数字（ハイフン・空白・全角可）なら郵便番号として正規化する。
@@ -84,13 +85,23 @@ export function matchPostalMunicipalities(municipalities, result) {
 
 // 郵便番号 → 登録地点の候補一覧。照合できないものは含めない。
 export async function resolvePostalCode(code, locale, signal) {
-  const [results, municipalities] = await Promise.all([
+  const [results, municipalities, wards] = await Promise.all([
     searchPostalCode(code, signal),
     loadMunicipalities(),
+    loadWards().catch(() => []),
   ]);
   const locations = [];
   const seen = new Set();
   for (const result of results) {
+    // 政令市の区は区として登録できるようにする（警報は市の区域で判定）。
+    const ward = findWard(wards, result.prefCode, result.municipality);
+    if (ward) {
+      if (!seen.has(ward.code)) {
+        seen.add(ward.code);
+        locations.push(wardToLocation(ward, locale));
+      }
+      continue;
+    }
     for (const municipality of matchPostalMunicipalities(municipalities, result)) {
       if (seen.has(municipality.code)) continue;
       seen.add(municipality.code);

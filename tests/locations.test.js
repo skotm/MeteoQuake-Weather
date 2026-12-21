@@ -303,3 +303,21 @@ test("選択中地点は統合で消えず、付随情報の更新では統合�
   assert.equal(enriched.locations.length, 2);
   assert.equal(enriched.locations[1].cityCode, "1410000");
 });
+
+test("政令市の区と市全体は別地点として残る", () => {
+  const city = sanitizeLocation({
+    id: "city:1110000", name: "さいたま市", admin1: "埼玉県", country: "日本",
+    latitude: 35.86, longitude: 139.65, cityCode: "1110000", cityNameJa: "さいたま市",
+  });
+  const ward = sanitizeLocation({
+    id: "ward:11103", name: "さいたま市大宮区", admin1: "埼玉県", country: "日本",
+    latitude: 35.90, longitude: 139.62, cityCode: "1110000",
+    cityNameJa: "さいたま市大宮区", wardCode: "11103",
+  });
+  const ward2 = sanitizeLocation({ ...ward, id: "ward:11107", name: "さいたま市浦和区",
+    cityNameJa: "さいたま市浦和区", wardCode: "11107" });
+  assert.equal(isSamePlace(city, ward), false);
+  assert.equal(isSamePlace(ward, ward2), false);
+  assert.equal(isSamePlace(ward, { ...ward, id: "other" }), true);
+  assert.equal(dedupeLocations([city, ward, ward2]).locations.length, 3);
+});

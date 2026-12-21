@@ -2,8 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  PREFECTURES, municipalitiesInPrefecture, municipalityToLocation,
-  parseMunicipalities, prefectureByCode, searchMunicipalities,
+  PREFECTURES, findWard, municipalitiesInPrefecture, municipalityToLocation,
+  parseMunicipalities, parseWards, prefectureByCode, searchMunicipalities,
+  searchWards, wardToLocation,
 } from "../src/data/municipalities.js";
 import { sanitizeLocation } from "../src/state/locations.js";
 
@@ -78,4 +79,32 @@ test("searchMunicipalities matches name and kana without suffix", () => {
   assert.equal(osaka.admin1, "大阪府");
   assert.deepEqual(searchMunicipalities(list, "存在しない地名", "ja"), []);
   assert.deepEqual(searchMunicipalities(list, "", "ja"), []);
+});
+
+test("政令市の区を検索・登録できる（実データ）", () => {
+  const rows = JSON.parse(readFileSync(new URL("../public/wards.json", import.meta.url), "utf8"));
+  const wards = parseWards(rows);
+  assert.equal(wards.length, 171);
+  // 市名＋区名・区名だけ・読みのいずれでも引ける
+  assert.equal(searchWards(wards, "さいたま市大宮区", "ja")[0].name, "さいたま市大宮区");
+  assert.equal(searchWards(wards, "大宮区", "ja")[0].name, "さいたま市大宮区");
+  assert.equal(searchWards(wards, "おおみやく", "ja")[0].name, "さいたま市大宮区");
+  assert.equal(searchWards(wards, "大宮", "ja")[0].name, "さいたま市大宮区");
+  const [omiya] = searchWards(wards, "大宮区", "ja");
+  assert.equal(omiya.id, "ward:11103");
+  assert.equal(omiya.wardCode, "11103");
+  assert.equal(omiya.cityCode, "1110000"); // 警報はさいたま市の区域
+  assert.equal(omiya.admin1, "埼玉県");
+  assert.equal(sanitizeLocation(omiya).wardCode, "11103");
+  // 分割区域の市は該当する警報区域を持つ
+  assert.equal(searchWards(wards, "横浜市青葉区", "ja")[0].cityCode, "1410011");
+  assert.equal(searchWards(wards, "横浜市中区", "ja")[0].cityCode, "1410012");
+  // 神戸・広島は区自体が警報区域
+  assert.equal(searchWards(wards, "神戸市中央区", "ja")[0].cityCode, "2811000");
+  // 郵便番号照合用
+  assert.equal(findWard(wards, "11", "さいたま市大宮区").code, "11103");
+  assert.equal(findWard(wards, "13", "さいたま市大宮区"), null);
+  const en = wardToLocation(findWard(wards, "11", "さいたま市大宮区"), "en");
+  assert.equal(en.admin1, "Saitama");
+  assert.equal(en.country, "Japan");
 });

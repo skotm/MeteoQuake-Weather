@@ -22,7 +22,7 @@ function defaultStorage() {
 
 export function sanitizeLocation(raw) {
   if (!raw || typeof raw !== "object") return null;
-  const { id, name, admin1, country, latitude, longitude, timezone, nameLocale, cityCode, cityNameJa } = raw;
+  const { id, name, admin1, country, latitude, longitude, timezone, nameLocale, cityCode, cityNameJa, wardCode } = raw;
   if (typeof name !== "string" || !name) return null;
   if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) return null;
   if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) return null;
@@ -40,6 +40,9 @@ export function sanitizeLocation(raw) {
     // 警報の市区町村照合結果。再取得を避けるため地点に保存する。
     cityCode: typeof cityCode === "string" && /^\d{7}$/.test(cityCode) ? cityCode : "",
     cityNameJa: typeof cityNameJa === "string" ? cityNameJa : "",
+    // 政令市の区コード（5桁）。cityCode は警報区域コードで市全体と
+    // 同じになるため、区と市を別地点として区別するのに使う。
+    wardCode: typeof wardCode === "string" && /^\d{5}$/.test(wardCode) ? wardCode : "",
   };
 }
 
@@ -85,6 +88,10 @@ function placeNameStems(location) {
 export function isSamePlace(a, b) {
   if (!a || !b) return false;
   if (a.id && a.id === b.id) return true;
+  // 政令市の区は、同じ区同士だけ同一。区と市全体は別地点。
+  if (a.wardCode || b.wardCode) {
+    return Boolean(a.wardCode && b.wardCode && a.wardCode === b.wardCode);
+  }
   if (a.cityCode && b.cityCode) return a.cityCode === b.cityCode;
   // 保存済みの市区町村名が両方あって違えば、表示名が同じでも別地点。
   // 言語追従で両方「Tokyo」になった都と区を誤統合しないため。
@@ -130,7 +137,7 @@ export function mergeLocations(existing, incoming) {
     ? [incoming, existing]
     : [existing, incoming];
   const merged = { ...other, ...base };
-  for (const key of ["admin1", "country", "timezone", "nameLocale", "cityCode", "cityNameJa"]) {
+  for (const key of ["admin1", "country", "timezone", "nameLocale", "cityCode", "cityNameJa", "wardCode"]) {
     if (!merged[key] && other[key]) merged[key] = other[key];
   }
   const baseName = String(base.name ?? "");
