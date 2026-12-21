@@ -8,6 +8,7 @@ import {
   searchPlaces, shouldAcceptRename,
 } from "../state/locations.js";
 import { looksLikePostalCode, parsePostalCode, resolvePostalCode } from "../data/postal.js";
+import { searchLocalPlaces } from "../data/municipalities.js";
 import { aqiLabel, fetchAirQuality, fetchHomeWeather, isJapanLocation } from "../data/openMeteo.js";
 import {
   fetchNearestAmedas, fetchOfficialForecast, fetchTodayRecords, fetchWarnings, fetchWarningTimeline,
@@ -177,10 +178,12 @@ function WarningBanner({ t, locale, location, onCityResolved }) {
     ? t.warnings.cityScope(locale === "ja" ? value.city.nameJa : value.city.nameEn)
     : t.warnings.areaScope(locale === "ja" ? value.office.nameJa : value.office.nameEn);
   if (value.warnings.length === 0) {
+    // 発表なしが確認できたらバー自体を出さない。古い情報で「なし」と
+    // 言っている場合だけ、その旨を残す。
+    if (!value.stale && !failed) return null;
     return (
       <p className="home-warning-plain">
-        {t.warnings.none} · {scope}
-        {value.stale || failed ? ` · ${t.warnings.stale}` : ""}
+        {t.warnings.none} · {scope} · {t.warnings.stale}
       </p>
     );
   }
@@ -373,10 +376,11 @@ function InformationItem({ t, locale, item, defaultOpen = false }) {
 }
 
 // 警報帯の直下に置く、気象解説情報の専用画面への小さな入口ボタン。
-// 該当分があるときは見出し要点を出し、該当なしでも各地を見られるよう
-// 小さく残す（海外地点では出さない）。localは竜巻優先で並んでいる。
+// 該当分があるときだけ見出し要点を出す。該当なしが確認できたら入口
+// 自体を出さない（取得中・失敗は未確認として残す）。localは竜巻優先。
 function InformationEntryButton({ t, locale, local, total, failed, onOpen }) {
   const first = local?.[0] ?? null;
+  if (!first && total != null) return null;
   const label = first?.kind === "tornado" ? t.information.tornado : t.information.title;
   const serial = first?.serial ? ` ${t.information.serial(first.serial)}` : "";
   const valid = first?.kind === "tornado" && first.validDatetime
@@ -384,9 +388,7 @@ function InformationEntryButton({ t, locale, local, total, failed, onOpen }) {
     : "";
   const title = first
     ? `${informationTitle(first, locale)}${serial}${valid}`
-    : total == null
-      ? failed ? t.home.unconfirmedShort : t.weather.loading
-      : `${t.information.nationwide} (${total})`;
+    : failed ? t.home.unconfirmedShort : t.weather.loading;
   return (
     <button
       type="button"
@@ -1108,6 +1110,18 @@ function DayBand({ t, locale, settings, weather }) {
   const yOf = (temp) => 128 - ((temp - tempMin) / span) * 80;
   const points = temps.map((hour) => ({ x: xOf(hourOf(hour.time)), y: yOf(hour.temperature), hour }));
   const entryPoint = points.find((p) => p.hour === entry) ?? null;
+  const nowPoint = (() => {
+    if (nowHour == null || points.length === 0) return null;
+    const at = points.map((p) => ({ h: hourOf(p.hour.time), temp: p.hour.temperature }));
+    if (nowHour <= at[0].h) return { y: yOf(at[0].temp) };
+    for (let i = 0; i < at.length - 1; i += 1) {
+      if (nowHour <= at[i + 1].h) {
+        const ratio = (nowHour - at[i].h) / Math.max(0.01, at[i + 1].h - at[i].h);
+        return { y: yOf(at[i].temp + (at[i + 1].temp - at[i].temp) * ratio) };
+      }
+    }
+    return { y: yOf(at[at.length - 1].temp) };
+  })();
 
   const pickFromClientX = (clientX) => {
     const rect = bandRef.current?.getBoundingClientRect();
@@ -1171,6 +1185,15 @@ function DayBand({ t, locale, settings, weather }) {
             ))}
         </div>
         <svg className="home-band-svg" viewBox={`0 0 ${W} 188`} role="img" aria-label={t.weather.dayBand}>
+          {nowHour != null && nowPoint && (
+            <defs>
+              {/* 現在時刻の輪の内側では曲線・現在線を描かない */}
+              <mask id="dayband-now-mask" maskUnits="userSpaceOnUse" x="0" y="0" width={W} height="188">
+                <rect x="0" y="0" width={W} height="188" fill="#fff" />
+                <circle cx={xOf(nowHour)} cy={nowPoint.y} r="5" fill="#000" />
+              </mask>
+            </defs>
+          )}
           <rect x="0" y={bandTop} width={W} height={bandBottom - bandTop} fill="rgba(255,255,255,0.05)" />
           {dayLeft != null && dayRight != null && dayRight > dayLeft && (
             <rect x={dayLeft} y={bandTop} width={dayRight - dayLeft} height={bandBottom - bandTop} fill="rgba(255,255,255,0.09)" />
@@ -1194,7 +1217,14 @@ function DayBand({ t, locale, settings, weather }) {
             );
           })}
           {points.length > 1 && (
-            <path d={smoothPath(points)} fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" />
+            <path
+              d={smoothPath(points)}
+              fill="none"
+              stroke="#fff"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              mask={nowPoint ? "url(#dayband-now-mask)" : undefined}
+            />
           )}
           {[sunriseHour, sunsetHour].map((hour, i) =>
             hour == null ? null : (
@@ -1210,7 +1240,10 @@ function DayBand({ t, locale, settings, weather }) {
             ),
           )}
           {nowHour != null && selectedHour !== nowInt && (
-            <line x1={xOf(nowHour)} y1={bandTop} x2={xOf(nowHour)} y2={bandBottom} stroke="rgba(255,255,255,0.55)" strokeWidth="1.5" />
+            <line x1={xOf(nowHour)} y1={bandTop} x2={xOf(nowHour)} y2={bandBottom} stroke="rgba(255,255,255,0.55)" strokeWidth="1.5" mask="url(#dayband-now-mask)" />
+          )}
+          {nowHour != null && nowPoint && (
+            <circle cx={xOf(nowHour)} cy={nowPoint.y} r="5" fill="none" stroke="#fff" strokeWidth="2" />
           )}
           <line
             x1={xOf(selectedHour)}
@@ -1277,7 +1310,8 @@ function useLocationRegistration(t, settings, locationActions, onDone) {
 
   useEffect(() => {
     const q = query.trim();
-    if (q.length < 2) {
+    // 1文字の市区町村名（津・堺など）も辞書で引けるよう、日本語は1文字から検索する。
+    if (q.length < (hasJapaneseText(q) ? 1 : 2)) {
       setResults([]);
       setStatus("");
       return;
@@ -1299,12 +1333,35 @@ function useLocationRegistration(t, settings, locationActions, onDone) {
     const timer = setTimeout(async () => {
       setStatus(t.home.searching);
       try {
-        const found = postalCode
-          ? await resolvePostalCode(postalCode, settings.locale, controller.signal)
-          : await searchPlaces(q, settings.locale, controller.signal);
+        let found;
+        if (postalCode) {
+          found = await resolvePostalCode(postalCode, settings.locale, controller.signal);
+        } else {
+          // 地名検索は接尾辞なしの日本語名で空になることがあるため、
+          // 同梱の市区町村辞書でも引いて統合する。片方が失敗しても
+          // もう一方の結果は出す。
+          const [remote, local] = await Promise.allSettled([
+            searchPlaces(q, settings.locale, controller.signal),
+            hasJapaneseText(q) ? searchLocalPlaces(q, settings.locale) : Promise.resolve([]),
+          ]);
+          if (controller.signal.aborted) return;
+          if (remote.status === "rejected" && local.status === "rejected") {
+            throw remote.reason;
+          }
+          const merged = [];
+          for (const place of [
+            ...(local.status === "fulfilled" ? local.value : []),
+            ...(remote.status === "fulfilled" ? remote.value : []),
+          ]) {
+            if (!merged.some((item) => isSamePlace(item, place))) merged.push(place);
+          }
+          found = merged.slice(0, 8);
+        }
         cacheRef.current.set(cacheKey, found);
         setResults(found);
-        setStatus(postalCode && found.length === 0 ? t.home.postalNotFound : "");
+        setStatus(found.length === 0
+          ? postalCode ? t.home.postalNotFound : t.home.searchNotFound
+          : "");
       } catch (error) {
         if (error.name !== "AbortError") {
           setStatus(postalCode ? t.home.postalFailed : t.home.searchFailed);
@@ -1594,6 +1651,15 @@ export default function HomeTab({ t, settings, locationActions }) {
   // ヘッダーの下に貼り付く位置の計算に使う（時系列展開で高さが変わる）。
   const pageRef = useRef(null);
   const headRef = useRef(null);
+  // 最上部では空（星・月）を隠さないようヘッダー背景を透明にし、
+  // スクロールして貼り付いたら下の文字を隠す背景を出す。
+  const [headStuck, setHeadStuck] = useState(false);
+  useEffect(() => {
+    const onScroll = () => setHeadStuck(window.scrollY > 4);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
   const leftRef = useRef(null);
   useEffect(() => {
     const head = headRef.current;
@@ -1780,9 +1846,9 @@ export default function HomeTab({ t, settings, locationActions }) {
   return (
     <section className="home-page" ref={pageRef}>
       <SkyBackground sky={sky} scene={scene} animationEnabled={settings.skyAnimation !== false} />
-      {/* 地点名と警報帯はスクロールしても上部に固定する。
-          背景は空グラデーションそのもの（CSS側で画面高に合わせて敷く） */}
-      <div className="home-sticky-head" ref={headRef} style={{ "--home-sky": sky }}>
+      {/* 地点名と警報帯はスクロールしても上部に固定する。背景は
+          貼り付いたときだけ空グラデーションを敷き、最上部では透かす */}
+      <div className={`home-sticky-head${headStuck ? " is-stuck" : ""}`} ref={headRef} style={{ "--home-sky": sky }}>
         <button type="button" className="home-place" onClick={() => setSheetOpen(true)}>
           {placeName}
           <span className="home-place-chevron" aria-hidden="true">▾</span>
@@ -1792,7 +1858,7 @@ export default function HomeTab({ t, settings, locationActions }) {
           t={t}
           locale={locale}
           location={location}
-          onCityResolved={(id, city) => rename(id, { cityCode: city.code, cityNameJa: city.nameJa })}
+          onCityResolved={(id, city) => rename(id, { cityCode: city.code, cityNameJa: city.nameJa }, { dedupe: false })}
         />
         {japanLocation && (
           <InformationEntryButton

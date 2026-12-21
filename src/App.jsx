@@ -278,6 +278,14 @@ export default function App() {
 
   const [locations, setLocations] = useState(loadLocations);
   const [selectedId, setSelectedId] = useState(loadSelectedLocationId);
+  // 非同期の言語追従リネームが古い selectedId を掴んで、切り替えた
+  // ばかりの選択を巻き戻さないよう、最新値を ref でも持つ。
+  const selectedIdRef = useRef(selectedId);
+  const applySelectedId = (id) => {
+    selectedIdRef.current = id;
+    setSelectedId(id);
+    saveSelectedLocationId(id);
+  };
 
   useEffect(() => {
     let alive = true;
@@ -434,8 +442,7 @@ export default function App() {
     locations,
     selectedId,
     select: (id) => {
-      setSelectedId(id);
-      saveSelectedLocationId(id);
+      applySelectedId(id);
     },
     add: (location) => {
       const next = addLocation(locations, location);
@@ -443,23 +450,21 @@ export default function App() {
       saveLocations(next);
       // 新規追加でも既存への統合でも、結果として残った地点を選択する。
       const target = next.find((item) => isSamePlace(item, location));
-      if (target) {
-        setSelectedId(target.id);
-        saveSelectedLocationId(target.id);
-      }
+      if (target) applySelectedId(target.id);
     },
-    rename: (id, patch) => {
+    rename: (id, patch, options) => {
       // 複数地点を連続で更新しても上書きし合わないよう関数型更新にする。
-      // 言語追従リネームで生じた重複は統合し、選択中地点が消えた側を
-      // 指していたら残した側へ付け替える。
+      // 言語追従リネームで生じた重複は統合するが、選択中地点のIDは
+      // 残し（選んだ地点が消えて見えないように）、選択の付け替えは
+      // 最新の selectedId（ref）で判定する。
+      const preferredId = selectedIdRef.current;
       setLocations((prev) => {
-        const { locations: next, remappedIds } = renameLocation(prev, id, patch);
+        const { locations: next, remappedIds } =
+          renameLocation(prev, id, patch, { ...options, preferredId });
         saveLocations(next);
-        const remapped = remappedIds[selectedId];
-        if (remapped && remapped !== selectedId) {
-          setSelectedId(remapped);
-          saveSelectedLocationId(remapped);
-        }
+        const current = selectedIdRef.current;
+        const remapped = remappedIds[current];
+        if (remapped && remapped !== current) applySelectedId(remapped);
         return next;
       });
     },
@@ -467,10 +472,8 @@ export default function App() {
       const next = removeLocation(locations, id);
       setLocations(next);
       saveLocations(next);
-      if (selectedId === id) {
-        const fallback = next[0]?.id ?? null;
-        setSelectedId(fallback);
-        saveSelectedLocationId(fallback);
+      if (selectedIdRef.current === id) {
+        applySelectedId(next[0]?.id ?? null);
       }
     },
   };

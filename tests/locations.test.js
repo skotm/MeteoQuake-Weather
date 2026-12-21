@@ -279,3 +279,27 @@ test("都と区は表示名が同じでも統合せず、リネーム後の真�
   assert.equal(merged.locations[0].id, "city:1410000");
   assert.equal(merged.remappedIds["2"], "city:1410000");
 });
+
+test("選択中地点は統合で消えず、付随情報の更新では統合しない", () => {
+  const searched = sanitizeLocation({
+    id: "2", name: "横浜", admin1: "神奈川県", country: "日本",
+    latitude: 35.44, longitude: 139.64, nameLocale: "ja",
+  });
+  const postal = sanitizeLocation({
+    id: "city:1410000", name: "横浜市", admin1: "神奈川県", country: "日本",
+    latitude: 35.45, longitude: 139.65, nameLocale: "ja",
+    cityCode: "1410000", cityNameJa: "横浜市",
+  });
+  // 選択中の "2" をリネームして統合されても、残るIDは "2" のまま
+  const merged = renameLocation([postal, searched], "2",
+    { name: "横浜市", cityCode: "1410000", cityNameJa: "横浜市" },
+    { preferredId: "2" });
+  assert.equal(merged.locations.length, 1);
+  assert.equal(merged.locations[0].id, "2");
+  assert.equal(merged.remappedIds["city:1410000"], "2");
+  // 警報の市区町村コード保存（dedupe: false）では地点が消えない
+  const enriched = renameLocation([postal, searched], "2",
+    { cityCode: "1410000", cityNameJa: "横浜市" }, { dedupe: false });
+  assert.equal(enriched.locations.length, 2);
+  assert.equal(enriched.locations[1].cityCode, "1410000");
+});

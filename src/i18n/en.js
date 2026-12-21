@@ -12,6 +12,7 @@ export default {
     searchPlaceholder: "Search places or postal codes (e.g. London, 100-0001)",
     searching: "Searching…",
     searchFailed: "Search failed. Check your connection.",
+    searchNotFound: "No matches. Try a municipality name or a postal code.",
     useCurrentLocation: "Use current location",
     locating: "Locating…",
     locationFailed: "Could not get your location.",

@@ -81,3 +81,38 @@ export function municipalityToLocation(municipality, prefecture, locale) {
     cityNameJa: municipality.name,
   };
 }
+
+// 地名検索の辞書側。Open-Meteo Geocoding は「大阪」「東京」のような
+// 接尾辞なしの日本語名で結果を返さないことがあるため、同梱辞書の
+// 名称・読みでも引けるようにする（市区町村コード付きで登録できる）。
+function normalizeKana(text) {
+  return String(text ?? "")
+    .trim()
+    .replace(/\s+/g, "")
+    .replace(/[ァ-ヶ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+}
+
+export function searchMunicipalities(municipalities, query, locale, limit = 8) {
+  const q = normalizeKana(query);
+  if (!q) return [];
+  // 名称の前方一致 > 読みの前方一致 > 部分一致。読みの前方一致は
+  // 1文字検索で大量に当たるため、名称一致を必ず先に出す。
+  const buckets = [[], [], []];
+  for (const municipality of municipalities ?? []) {
+    const name = normalizeKana(municipality.name);
+    const kana = normalizeKana(municipality.kana);
+    if (name.startsWith(q)) buckets[0].push(municipality);
+    else if (kana.startsWith(q)) buckets[1].push(municipality);
+    else if (name.includes(q) || kana.includes(q)) buckets[2].push(municipality);
+  }
+  // 短い名前（完全一致に近いもの）を先に出す。
+  const byLength = (a, b) => a.name.length - b.name.length;
+  return buckets.flatMap((bucket) => bucket.sort(byLength))
+    .slice(0, limit)
+    .map((municipality) =>
+      municipalityToLocation(municipality, prefectureByCode(municipality.code.slice(0, 2)), locale));
+}
+
+export async function searchLocalPlaces(query, locale) {
+  return searchMunicipalities(await loadMunicipalities(), query, locale);
+}

@@ -12,6 +12,7 @@ export default {
     searchPlaceholder: "地名・郵便番号を検索（例：東京、100-0001）",
     searching: "検索中…",
     searchFailed: "検索に失敗しました。通信を確認してください。",
+    searchNotFound: "見つかりませんでした。市区町村名や郵便番号で検索してみてください。",
     useCurrentLocation: "現在地を使う",
     locating: "現在地を取得中…",
     locationFailed: "現在地を取得できませんでした。",

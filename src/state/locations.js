@@ -148,8 +148,9 @@ export function mergeLocations(existing, incoming) {
 }
 
 // 一覧内の重複を統合する。消えた側のIDから残した側のIDへの対応も返す
-// （選択中IDの付け替え用）。
-export function dedupeLocations(locations) {
+// （選択中IDの付け替え用）。preferredId が統合対象に含まれる場合は
+// そのIDを残す（選んだ地点がリストから消えて見えないように）。
+export function dedupeLocations(locations, preferredId = null) {
   const result = [];
   const remappedIds = {};
   for (const location of locations ?? []) {
@@ -159,7 +160,11 @@ export function dedupeLocations(locations) {
       continue;
     }
     const previous = result[index];
-    const merged = mergeLocations(previous, location);
+    let merged = mergeLocations(previous, location);
+    if (preferredId && (previous.id === preferredId || location.id === preferredId)
+      && merged.id !== preferredId) {
+      merged = { ...merged, id: preferredId };
+    }
     result[index] = merged;
     for (const key of Object.keys(remappedIds)) {
       if (remappedIds[key] === previous.id) remappedIds[key] = merged.id;
@@ -349,11 +354,14 @@ export function shouldAcceptRename(location, place, locale) {
 }
 
 // 1件のリネームを適用し、結果として生じた重複を統合する。
-// 選択中IDの付け替え用に remappedIds も返す。
-export function renameLocation(locations, id, patch) {
+// 選択中IDの付け替え用に remappedIds も返す。preferredId（選択中地点）
+// が統合対象ならそのIDを残す。dedupe: false のときは統合しない
+// （警報の市区町村コード保存のような付随情報の更新で地点を消さない）。
+export function renameLocation(locations, id, patch, { preferredId = null, dedupe = true } = {}) {
   const next = (locations ?? []).map((item) =>
     item.id === id ? sanitizeLocation({ ...item, ...patch }) ?? item : item);
-  return dedupeLocations(next);
+  if (!dedupe) return { locations: next, remappedIds: {} };
+  return dedupeLocations(next, preferredId);
 }
 
 // 地名検索は Open-Meteo Geocoding（出典は DATA_SOURCES.md）。

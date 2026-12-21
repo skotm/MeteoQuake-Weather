@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   PREFECTURES, municipalitiesInPrefecture, municipalityToLocation,
-  parseMunicipalities, prefectureByCode,
+  parseMunicipalities, prefectureByCode, searchMunicipalities,
 } from "../src/data/municipalities.js";
 import { sanitizeLocation } from "../src/state/locations.js";
 
@@ -59,4 +59,23 @@ test("bundled dictionary covers every prefecture", () => {
   for (const pref of PREFECTURES) {
     assert.ok(municipalitiesInPrefecture(list, pref.code).length > 0, pref.code);
   }
+});
+
+test("searchMunicipalities matches name and kana without suffix", () => {
+  const rows = JSON.parse(readFileSync(new URL("../public/municipalities.json", import.meta.url), "utf8"));
+  const list = parseMunicipalities(rows);
+  // 接尾辞なし・読み・カタカナのいずれでも引ける
+  assert.equal(searchMunicipalities(list, "大阪", "ja")[0].name, "大阪市");
+  assert.equal(searchMunicipalities(list, "おおさか", "ja")[0].name, "大阪市");
+  assert.equal(searchMunicipalities(list, "オオサカ", "ja")[0].name, "大阪市");
+  assert.equal(searchMunicipalities(list, "京都", "ja")[0].name, "京都市");
+  assert.equal(searchMunicipalities(list, "札幌", "ja")[0].name, "札幌市");
+  // 1文字の市区町村名も引ける
+  assert.ok(searchMunicipalities(list, "津", "ja").some((place) => place.name === "津市東部"));
+  // 結果は市区町村コード付きで登録できる形
+  const [osaka] = searchMunicipalities(list, "大阪", "ja");
+  assert.equal(osaka.cityCode, "2710000");
+  assert.equal(osaka.admin1, "大阪府");
+  assert.deepEqual(searchMunicipalities(list, "存在しない地名", "ja"), []);
+  assert.deepEqual(searchMunicipalities(list, "", "ja"), []);
 });
