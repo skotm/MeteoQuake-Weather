@@ -4,19 +4,37 @@ export const MAX_LOCATIONS = 12;
 const KEY = "mqw.locations";
 const SELECTED_KEY = "mqw.selectedLocationId";
 
+// 現在地はおおよその位置（小数2桁、約1km四方）だけを保存・送信する。
+// 予報格子に対して精度低下は実質なく、正確な現在位置を残さないため。
+export function roundCoordinate(value) {
+  if (!Number.isFinite(value)) return value;
+  const rounded = Math.round(value * 100) / 100;
+  return rounded === 0 ? 0 : rounded;
+}
+
+function defaultStorage() {
+  try {
+    return globalThis.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function sanitizeLocation(raw) {
   if (!raw || typeof raw !== "object") return null;
   const { id, name, admin1, country, latitude, longitude, timezone, nameLocale, cityCode, cityNameJa } = raw;
   if (typeof name !== "string" || !name) return null;
   if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) return null;
   if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) return null;
+  // 現在地地点は経路によらず丸める（既存の保存値の移行もここで効く）。
+  const isCurrent = id === "current";
   return {
     id: typeof id === "string" && id ? id : `${latitude.toFixed(4)},${longitude.toFixed(4)}`,
     name,
     admin1: typeof admin1 === "string" ? admin1 : "",
     country: typeof country === "string" ? country : "",
-    latitude,
-    longitude,
+    latitude: isCurrent ? roundCoordinate(latitude) : latitude,
+    longitude: isCurrent ? roundCoordinate(longitude) : longitude,
     timezone: typeof timezone === "string" ? timezone : "",
     nameLocale: typeof nameLocale === "string" ? nameLocale : "",
     // 警報の市区町村照合結果。再取得を避けるため地点に保存する。
@@ -25,19 +43,29 @@ export function sanitizeLocation(raw) {
   };
 }
 
-export function loadLocations() {
+export function loadLocations(storage = defaultStorage()) {
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? "[]");
+    const raw = JSON.parse(storage?.getItem(KEY) ?? "[]");
     if (!Array.isArray(raw)) return [];
-    return raw.map(sanitizeLocation).filter(Boolean).slice(0, MAX_LOCATIONS);
+    const locations = raw.map(sanitizeLocation).filter(Boolean).slice(0, MAX_LOCATIONS);
+    // 移行: 丸め前の現在地座標が残っていたら、丸めた値で保存し直す。
+    // 地点名・市区町村コード等は sanitizeLocation がそのまま保持する。
+    const migrated = raw.some(
+      (item) =>
+        item && item.id === "current" &&
+        (item.latitude !== roundCoordinate(item.latitude) ||
+          item.longitude !== roundCoordinate(item.longitude)),
+    );
+    if (migrated) saveLocations(locations, storage);
+    return locations;
   } catch {
     return [];
   }
 }
 
-export function saveLocations(locations) {
+export function saveLocations(locations, storage = defaultStorage()) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(locations.slice(0, MAX_LOCATIONS)));
+    storage?.setItem(KEY, JSON.stringify(locations.slice(0, MAX_LOCATIONS)));
   } catch {
     // 保存できなくてもアプリは動かす
   }

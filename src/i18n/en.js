@@ -8,8 +8,8 @@ export default {
   placeholder: "Coming soon",
   home: {
     locations: "Saved places",
-    noLocations: "No places saved yet. Search for a place to add one.",
-    searchPlaceholder: "Search places (e.g. London, Tokyo)",
+    noLocations: "No places saved yet. Add one by municipality, place name or postal code.",
+    searchPlaceholder: "Search places or postal codes (e.g. London, 100-0001)",
     searching: "Searching…",
     searchFailed: "Search failed. Check your connection.",
     useCurrentLocation: "Use current location",
@@ -20,9 +20,12 @@ export default {
     maxReached: "You can save up to 12 places.",
     firstTitle: "Add a place",
     firstNote: "Save one place to see its weather. You can add up to 12 places later.",
-    orSearch: "or search by name",
+    orSearch: "or search by name or postal code",
     chooseLocation: "Choose a place",
     chooseMunicipality: "Choose a municipality in Japan",
+    noLocationNote: "You can use this app without granting location access — search by place name (the main route outside Japan) or Japanese postal code. Saved places stay only on this device.",
+    postalNotFound: "No municipality found for that postal code. Try searching by place name or choosing a municipality.",
+    postalFailed: "Postal code search failed. Try searching by place name or choosing a municipality.",
     selectPrefecture: "Select a prefecture",
     kanaFrom: (kana) => `Names starting with ${kana}`,
     municipalityLoading: "Loading municipalities…",
@@ -471,11 +474,11 @@ export default {
       },
       {
         heading: "Data sources",
-        body: "Japan Meteorological Agency (Public Data License 1.0, processed for display), Open-Meteo (CC BY 4.0), ECMWF ecCharts and OpenCharts (© ECMWF, CC BY 4.0; PM2.5 generated using Copernicus Atmosphere Monitoring Service information), RainViewer and BigDataCloud. Weather symbols: Yr weather symbols (© Yr/NRK, CC BY 4.0, night moon colours adjusted). Map boundary data is generated in-house. Displays may stop or change if a data source changes its specifications.",
+        body: "Japan Meteorological Agency (Public Data License 1.0, processed for display), Open-Meteo (CC BY 4.0), ECMWF ecCharts and OpenCharts (© ECMWF, CC BY 4.0; PM2.5 generated using Copernicus Atmosphere Monitoring Service information), RainViewer, BigDataCloud and zipcloud (postal code search). Weather symbols: Yr weather symbols (© Yr/NRK, CC BY 4.0, night moon colours adjusted). Map boundary data is generated in-house. Displays may stop or change if a data source changes its specifications.",
       },
       {
         heading: "Location handling",
-        body: "Your current location is obtained from your device only when you ask for it. Coordinates are sent to the external services above to fetch forecasts and resolve place names. Saved places and settings are stored only in your browser and are not sent to any server of this app (there are no accounts). Handling by external services follows their own terms.",
+        body: "Your current location is obtained from your device only when you ask for it, and is rounded to an approximate position (about 1 km) before it is stored or sent. The rounded coordinates are sent to the external services above to fetch forecasts and resolve place names. If you search by postal code, that postal code is sent to zipcloud (the town area is not stored). Saved places and settings are stored only in your browser and are not sent to any server of this app (there are no accounts). Handling by external services follows their own terms.",
       },
       {
         heading: "Diagnostic records",

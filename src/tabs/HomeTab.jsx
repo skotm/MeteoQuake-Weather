@@ -2,7 +2,8 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ThemeContext } from "../ui/theme.js";
 import { useGlassSurface } from "../ui/glass.jsx";
-import { MAX_LOCATIONS, reverseGeocode, searchPlaces } from "../state/locations.js";
+import { MAX_LOCATIONS, reverseGeocode, roundCoordinate, searchPlaces } from "../state/locations.js";
+import { looksLikePostalCode, parsePostalCode, resolvePostalCode } from "../data/postal.js";
 import { aqiLabel, fetchAirQuality, fetchHomeWeather, isJapanLocation } from "../data/openMeteo.js";
 import {
   fetchNearestAmedas, fetchOfficialForecast, fetchTodayRecords, fetchWarnings, fetchWarningTimeline,
@@ -1276,6 +1277,13 @@ function useLocationRegistration(t, settings, locationActions, onDone) {
       setStatus("");
       return;
     }
+    // 郵便番号の入力途中は地名検索へ回さず、7桁そろうのを待つ。
+    const postalCode = parsePostalCode(q);
+    if (!postalCode && looksLikePostalCode(q)) {
+      setResults([]);
+      setStatus("");
+      return;
+    }
     const cacheKey = `${settings.locale}:${q.toLowerCase()}`;
     if (cacheRef.current.has(cacheKey)) {
       setResults(cacheRef.current.get(cacheKey));
@@ -1286,12 +1294,16 @@ function useLocationRegistration(t, settings, locationActions, onDone) {
     const timer = setTimeout(async () => {
       setStatus(t.home.searching);
       try {
-        const found = await searchPlaces(q, settings.locale, controller.signal);
+        const found = postalCode
+          ? await resolvePostalCode(postalCode, settings.locale, controller.signal)
+          : await searchPlaces(q, settings.locale, controller.signal);
         cacheRef.current.set(cacheKey, found);
         setResults(found);
-        setStatus("");
+        setStatus(postalCode && found.length === 0 ? t.home.postalNotFound : "");
       } catch (error) {
-        if (error.name !== "AbortError") setStatus(t.home.searchFailed);
+        if (error.name !== "AbortError") {
+          setStatus(postalCode ? t.home.postalFailed : t.home.searchFailed);
+        }
       }
     }, 350);
     return () => {
@@ -1309,7 +1321,9 @@ function useLocationRegistration(t, settings, locationActions, onDone) {
     navigator.geolocation.getCurrentPosition(
       async (position) => {
         setStatus("");
-        const { latitude, longitude } = position.coords;
+        // おおよその位置（約1km）だけを保存・送信する。
+        const latitude = roundCoordinate(position.coords.latitude);
+        const longitude = roundCoordinate(position.coords.longitude);
         let place = null;
         try {
           place = await reverseGeocode(latitude, longitude, settings.locale);
@@ -1336,7 +1350,7 @@ function useLocationRegistration(t, settings, locationActions, onDone) {
         onDone?.();
       },
       () => setStatus(t.home.locationFailed),
-      { timeout: 10000 },
+      { timeout: 10000, enableHighAccuracy: false, maximumAge: 10 * 60 * 1000 },
     );
   };
 
@@ -1475,11 +1489,21 @@ function LocationSheet({ t, settings, locationActions, onClose }) {
             ))}
           </ul>
         )}
+        <p className="status" style={{ color: tokens.textSecondary }}>{t.home.noLocationNote}</p>
+        <button
+          type="button"
+          className="primary-button choose-municipality-button"
+          disabled={full}
+          onClick={() => setPickerOpen(true)}
+        >
+          {t.home.chooseMunicipality}
+        </button>
         <input
           className="search-input"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder={t.home.searchPlaceholder}
+          aria-label={t.home.searchPlaceholder}
           style={{ color: tokens.text, borderColor: tokens.cardBorder, background: tokens.cardBg }}
         />
         {status && <p className="status" style={{ color: tokens.textSecondary }}>{status}</p>}
@@ -1505,13 +1529,10 @@ function LocationSheet({ t, settings, locationActions, onClose }) {
         )}
         <button
           type="button"
-          className="primary-button choose-municipality-button"
-          disabled={full}
-          onClick={() => setPickerOpen(true)}
+          className="primary-button location-current-button"
+          style={{ color: tokens.text, borderColor: tokens.cardBorder }}
+          onClick={useCurrentLocation}
         >
-          {t.home.chooseMunicipality}
-        </button>
-        <button type="button" className="primary-button" onClick={useCurrentLocation}>
           {t.home.useCurrentLocation}
         </button>
           </>
@@ -1530,6 +1551,7 @@ function FirstLocationPanel({ t, settings, locationActions }) {
     <HomeGlass settings={settings} className="home-card home-first">
       <h2 className="home-first-title">{t.home.firstTitle}</h2>
       <p className="home-first-note">{t.home.firstNote}</p>
+      <p className="home-first-note">{t.home.noLocationNote}</p>
       {pickerOpen ? (
         <MunicipalityPicker
           t={t}
@@ -1539,9 +1561,6 @@ function FirstLocationPanel({ t, settings, locationActions }) {
         />
       ) : (
         <>
-      <button type="button" className="home-first-current" onClick={useCurrentLocation}>
-        {t.home.useCurrentLocation}
-      </button>
       <button type="button" className="home-first-municipality" onClick={() => setPickerOpen(true)}>
         {t.home.chooseMunicipality}
       </button>
@@ -1568,6 +1587,9 @@ function FirstLocationPanel({ t, settings, locationActions }) {
           ))}
         </ul>
       )}
+      <button type="button" className="home-first-current" onClick={useCurrentLocation}>
+        {t.home.useCurrentLocation}
+      </button>
         </>
       )}
     </HomeGlass>

@@ -8,8 +8,8 @@ export default {
   placeholder: "準備中",
   home: {
     locations: "登録地点",
-    noLocations: "地点がまだ登録されていません。地名を検索して追加してください。",
-    searchPlaceholder: "地名を検索（例：東京、London）",
+    noLocations: "地点がまだ登録されていません。市区町村・地名・郵便番号から追加してください。",
+    searchPlaceholder: "地名・郵便番号を検索（例：東京、100-0001）",
     searching: "検索中…",
     searchFailed: "検索に失敗しました。通信を確認してください。",
     useCurrentLocation: "現在地を使う",
@@ -20,9 +20,12 @@ export default {
     maxReached: "登録できるのは12地点までです。",
     firstTitle: "地点を登録しよう",
     firstNote: "天気を表示する地点を1つ登録してください。あとから12地点まで追加できます。",
-    orSearch: "または地名で検索",
+    orSearch: "または地名・郵便番号で検索",
     chooseLocation: "地点を選ぶ",
     chooseMunicipality: "市区町村から選ぶ",
+    noLocationNote: "位置情報を許可しなくても使えます。登録地点はこの端末の中だけに保存されます。",
+    postalNotFound: "その郵便番号の市区町村が見つかりませんでした。地名で検索するか、市区町村から選んでください。",
+    postalFailed: "郵便番号の検索に失敗しました。地名で検索するか、市区町村から選んでください。",
     selectPrefecture: "都道府県を選ぶ",
     kanaFrom: (kana) => `「${kana}」から選ぶ`,
     municipalityLoading: "市区町村一覧を読み込み中…",
@@ -464,11 +467,11 @@ export default {
       },
       {
         heading: "データ出典",
-        body: "気象庁（公共データ利用規約第1.0版、加工して表示）、Open-Meteo（CC BY 4.0）、ECMWF ecCharts・OpenCharts（© ECMWF, CC BY 4.0。PM2.5はCopernicus Atmosphere Monitoring Serviceの情報を用いて生成）、RainViewer、BigDataCloud。天気記号は Yr weather symbols（© Yr/NRK、CC BY 4.0、夜の月の色のみ調整）。地図の境界データは自前生成です。各データ源の仕様変更により、表示が止まったり変わったりする場合があります。",
+        body: "気象庁（公共データ利用規約第1.0版、加工して表示）、Open-Meteo（CC BY 4.0）、ECMWF ecCharts・OpenCharts（© ECMWF, CC BY 4.0。PM2.5はCopernicus Atmosphere Monitoring Serviceの情報を用いて生成）、RainViewer、BigDataCloud、zipcloud（郵便番号検索）。天気記号は Yr weather symbols（© Yr/NRK、CC BY 4.0、夜の月の色のみ調整）。地図の境界データは自前生成です。各データ源の仕様変更により、表示が止まったり変わったりする場合があります。",
       },
       {
         heading: "位置情報の扱い",
-        body: "現在地は、あなたが操作したときにだけ端末から取得します。予報の取得と地名の解決のため、座標が上記の外部サービスへ送られます。登録地点や設定はお使いのブラウザ内にのみ保存され、本アプリのサーバーへは送信されません（アカウントもありません）。外部サービス側の扱いは各サービスの規約に従います。",
+        body: "現在地は、あなたが操作したときにだけ端末から取得し、おおよその位置（約1km四方）に丸めてから保存・送信します。予報の取得と地名の解決のため、丸めた座標が上記の外部サービスへ送られます。郵便番号で検索した場合は、その郵便番号がzipcloudへ送られます（町域は保存しません）。登録地点や設定はお使いのブラウザ内にのみ保存され、本アプリのサーバーへは送信されません（アカウントもありません）。外部サービス側の扱いは各サービスの規約に従います。",
       },
       {
         heading: "記録について",
