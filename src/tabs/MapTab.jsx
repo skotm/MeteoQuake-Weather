@@ -2090,6 +2090,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
         status: "ok",
         code,
         nameJa: municipality?.name ?? area?.nameJa ?? code,
+        nameEn: area?.nameEn ?? municipality?.name ?? code,
         prefJa: pref?.nameJa ?? area?.prefJa ?? "",
         prefEn: pref?.nameEn ?? area?.prefEn ?? "",
         kinds: areas == null ? null : (area?.kinds ?? []),
@@ -4188,7 +4189,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
                 ) : (
                   <>
                     <div className="map-tap-name">
-                      <strong>{tapInfo.nameJa}</strong>
+                      <strong>{settings.locale === "en" ? tapInfo.nameEn ?? tapInfo.nameJa : tapInfo.nameJa}</strong>
                       <span style={{ color: tokens.textSecondary }}>
                         {settings.locale === "en" ? tapInfo.prefEn : tapInfo.prefJa}
                       </span>

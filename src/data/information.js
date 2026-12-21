@@ -4,7 +4,7 @@
 // 旧 information/data/information.json は更新が止まっているため使わない。
 // bosai の JSON は画面表示用データで公式APIではない（DATA_SOURCES.md）。
 // 取得失敗時は呼び出し側で「未確認」と表示し、正常に見せない。
-import { officeForLocation } from "./jma.js";
+import { OFFICES, officeForLocation } from "./jma.js";
 
 export const INFORMATION_TTL_MS = 10 * 60 * 1000;
 
@@ -158,4 +158,66 @@ export async function fetchInformationBody(jsonName, { signal } = {}) {
     if (cached) return { ...cached.value, stale: true };
     throw error;
   }
+}
+
+// ---- 英語表示用の見出し ----
+// 公式タイトルは日本語文のため、英語表示では区域名（官署表の英名・
+// 地方名）と現象名から組み立てる。本文が日本語公式文である旨は
+// 画面側の注記で明示する。
+const CENTER_NAMES_EN = {
+  "010100": "Hokkaido",
+  "010200": "Tohoku",
+  "010300": "Kanto-Koshin",
+  "010400": "Tokai",
+  "010500": "Hokuriku",
+  "010600": "Kinki",
+  "010700": "Chugoku",
+  "010800": "Shikoku",
+  "010900": "Northern Kyushu",
+  "011000": "Southern Kyushu",
+  "011100": "Okinawa",
+};
+
+const PHENOMENON_EN = [
+  ["暴風雪", "blizzard"], ["大雪", "heavy snow"], ["大雨", "heavy rain"],
+  ["暴風", "storm"], ["強風", "strong wind"], ["波浪", "high waves"],
+  ["高潮", "storm surge"], ["土砂災害", "landslide"], ["洪水", "flood"],
+  ["濃霧", "dense fog"], ["雷", "thunderstorm"], ["乾燥", "dry air"],
+  ["なだれ", "avalanche"], ["融雪", "snowmelt"], ["低温", "low temperature"],
+  ["霜", "frost"], ["着氷", "icing"], ["着雪", "snow accretion"],
+  ["副振動", "meteotsunami"], ["潮位", "tide"], ["竜巻", "tornado"],
+  ["雪", "snow"], ["雨", "rain"], ["霧", "fog"],
+];
+
+function phenomenonEn(headTitle) {
+  const match = /[（(]([^）)]+)[）)]/.exec(String(headTitle ?? ""));
+  const text = match ? match[1] : String(headTitle ?? "");
+  for (const [ja, en] of PHENOMENON_EN) {
+    if (text.includes(ja)) return en;
+  }
+  return "";
+}
+
+function officeNameEn(areaCode) {
+  const office = OFFICES.find(([, , code]) => code === areaCode);
+  return office ? office[1] : "";
+}
+
+export function informationTitle(item, locale) {
+  if (!item) return "";
+  if (locale === "ja") return item.headTitle ?? "";
+  const area = item.kind === "center"
+    ? CENTER_NAMES_EN[item.areaCode] ?? ""
+    : officeNameEn(item.areaCode)
+      || officeNameEn((item.areaCodes ?? [])[0] ?? "");
+  const phenomenon = phenomenonEn(item.headTitle);
+  const suffix = item.kind === "tornado"
+    ? "tornado advisory"
+    : item.kind === "tide"
+      ? "tide commentary"
+      : "weather commentary";
+  const base = [area, suffix].filter(Boolean).join(" ");
+  return phenomenon && item.kind !== "tornado" && item.kind !== "tide"
+    ? `${base} (${phenomenon})`
+    : base || "JMA weather commentary";
 }

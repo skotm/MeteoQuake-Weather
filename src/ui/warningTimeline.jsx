@@ -63,7 +63,11 @@ export function WarningTimeline({ t, locale, data, headline }) {
           {data.stale ? ` · ${t.warnings.stale}` : ""}
         </span>
       </div>
-      {headline ? <p className="warning-timeline-headline">{headline}</p> : null}
+      {headline
+        ? locale === "ja"
+          ? <p className="warning-timeline-headline">{headline}</p>
+          : <p className="warning-timeline-note">{t.warnings.headlineNote}</p>
+        : null}
       {rows.length === 0 ? (
         <p className="warning-timeline-note">{t.warnings.timelineNone}</p>
       ) : (

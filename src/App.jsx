@@ -33,6 +33,7 @@ import {
   loadSelectedLocationId,
   removeLocation,
   saveLocations,
+  renameLocation,
   saveSelectedLocationId,
 } from "./state/locations.js";
 
@@ -449,9 +450,16 @@ export default function App() {
     },
     rename: (id, patch) => {
       // 複数地点を連続で更新しても上書きし合わないよう関数型更新にする。
+      // 言語追従リネームで生じた重複は統合し、選択中地点が消えた側を
+      // 指していたら残した側へ付け替える。
       setLocations((prev) => {
-        const next = prev.map((item) => (item.id === id ? { ...item, ...patch } : item));
+        const { locations: next, remappedIds } = renameLocation(prev, id, patch);
         saveLocations(next);
+        const remapped = remappedIds[selectedId];
+        if (remapped && remapped !== selectedId) {
+          setSelectedId(remapped);
+          saveSelectedLocationId(remapped);
+        }
         return next;
       });
     },

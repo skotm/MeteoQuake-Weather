@@ -82,6 +82,7 @@ export default {
     timelineUnconfirmed: "時系列推移を取得できませんでした（未確認）",
     timelineLoading: "時系列推移を確認中…",
     timelineNote: "3時間ごとの見通し（気象庁）。色は注意報・警報・危険警報・特別警報の級を示します。",
+    headlineNote: "見出し文は気象庁の公式文です。",
     now: "現在",
   },
   amedas: {
@@ -198,6 +199,7 @@ export default {
     serial: (n) => `第${n}号`,
     others: (n) => `ほか${n}件`,
     validUntil: (time) => `${time}まで有効`,
+    bodyNote: "本文は気象庁の公式文です。",
     bodyLoading: "本文を確認中…",
     bodyUnconfirmed: "本文を取得できませんでした（未確認）",
     stale: "古い可能性があります",

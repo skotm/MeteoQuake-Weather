@@ -2,11 +2,16 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ThemeContext } from "../ui/theme.js";
 import { useGlassSurface } from "../ui/glass.jsx";
-import { MAX_LOCATIONS, isSamePlace, reverseGeocode, roundCoordinate, searchPlaces } from "../state/locations.js";
+import {
+  MAX_LOCATIONS, hasJapaneseText, isPrefectureName, isSamePlace, localizeAdminCountry,
+  localizePrefectureName, needsNameLocalization, reverseGeocode, roundCoordinate,
+  searchPlaces, shouldAcceptRename,
+} from "../state/locations.js";
 import { looksLikePostalCode, parsePostalCode, resolvePostalCode } from "../data/postal.js";
 import { aqiLabel, fetchAirQuality, fetchHomeWeather, isJapanLocation } from "../data/openMeteo.js";
 import {
   fetchNearestAmedas, fetchOfficialForecast, fetchTodayRecords, fetchWarnings, fetchWarningTimeline,
+  officialWaveEn, officialWindEn, resolveCityNames,
   jmaWeatherIconCode, timeSeriesWeatherIconCode,
   WARNING_LEVEL_COLOR, WARNING_LEVEL_TEXT, WIND_DIR_NAMES_EN, WIND_DIR_NAMES_JA, windDirName,
 } from "../data/jma.js";
@@ -22,7 +27,7 @@ import { bandSkyColor, skyGradient, skyScene, sunPhase } from "../data/sky.js";
 import { SkyCanvas } from "../ui/skyCanvas.jsx";
 import { fetchTide, jstDateStr, jstDayLabel, jstTimeLabel } from "../data/tide.js";
 import {
-  fetchInformationBody, fetchInformationList, informationForLocation,
+  fetchInformationBody, fetchInformationList, informationForLocation, informationTitle,
 } from "../data/information.js";
 
 function fmt(value, unit = "", digits = 0) {
@@ -309,7 +314,7 @@ function AmedasCard({ t, locale, location, settings }) {
 
 // 気象解説情報の1件。見出し行をタップしたときだけ本文を取得して展開する。
 // 専用画面の該当分の先頭だけ defaultOpen で最初から本文を開く。
-function InformationItem({ t, item, defaultOpen = false }) {
+function InformationItem({ t, locale, item, defaultOpen = false }) {
   const [open, setOpen] = useState(defaultOpen);
   const [state, setState] = useState({ data: null, failed: false });
   useEffect(() => {
@@ -337,7 +342,7 @@ function InformationItem({ t, item, defaultOpen = false }) {
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <span className="home-info-title">{item.headTitle}</span>
+        <span className="home-info-title">{informationTitle(item, locale)}</span>
         <span className="home-info-meta">{meta}</span>
         <span className={`home-fold-chevron${open ? " is-open" : ""}`} aria-hidden="true">›</span>
       </button>
@@ -356,7 +361,7 @@ function InformationItem({ t, item, defaultOpen = false }) {
                 <p className="home-info-text">{state.data.commentText}</p>
               )}
               <p className="home-info-foot">
-                {[...new Set([state.data.publishingOffice, t.information.source,
+                {[...new Set([locale === "ja" ? state.data.publishingOffice : null, t.information.source,
                   state.data.stale ? t.information.stale : null].filter(Boolean))].join(" · ")}
               </p>
             </>
@@ -370,7 +375,7 @@ function InformationItem({ t, item, defaultOpen = false }) {
 // 警報帯の直下に置く、気象解説情報の専用画面への小さな入口ボタン。
 // 該当分があるときは見出し要点を出し、該当なしでも各地を見られるよう
 // 小さく残す（海外地点では出さない）。localは竜巻優先で並んでいる。
-function InformationEntryButton({ t, local, total, failed, onOpen }) {
+function InformationEntryButton({ t, locale, local, total, failed, onOpen }) {
   const first = local?.[0] ?? null;
   const label = first?.kind === "tornado" ? t.information.tornado : t.information.title;
   const serial = first?.serial ? ` ${t.information.serial(first.serial)}` : "";
@@ -378,10 +383,10 @@ function InformationEntryButton({ t, local, total, failed, onOpen }) {
     ? ` · ${t.information.validUntil(first.validDatetime.slice(11, 16))}`
     : "";
   const title = first
-    ? `${first.headTitle}${serial}${valid}`
+    ? `${informationTitle(first, locale)}${serial}${valid}`
     : total == null
       ? failed ? t.home.unconfirmedShort : t.weather.loading
-      : `${t.information.nationwide}（${total}）`;
+      : `${t.information.nationwide} (${total})`;
   return (
     <button
       type="button"
@@ -401,7 +406,7 @@ function InformationEntryButton({ t, local, total, failed, onOpen }) {
 // 気象解説情報の専用画面。ホーム下部のセクションは廃止し、警報帯下の
 // ボタンから全画面ページとして遷移する（タブバーも覆って隠す）。
 // 該当分を先に出し、各地の一覧も開ける。本文は遅延取得のまま。
-function InformationScreen({ t, location, infoState, onClose }) {
+function InformationScreen({ t, locale, location, infoState, onClose }) {
   const { tokens } = useContext(ThemeContext);
   const { value, failed } = infoState;
   const [showAll, setShowAll] = useState(false);
@@ -471,6 +476,7 @@ function InformationScreen({ t, location, infoState, onClose }) {
           </p>
         ) : (
           <>
+            {locale !== "ja" && <p className="home-info-note">{t.information.bodyNote}</p>}
             <div className="home-info-group-label">{t.information.local}</div>
             {local.length === 0 ? (
               <p className="home-info-note">{t.information.none}</p>
@@ -480,6 +486,7 @@ function InformationScreen({ t, location, infoState, onClose }) {
                   <InformationItem
                     key={item.jsonName}
                     t={t}
+                    locale={locale}
                     item={item}
                     defaultOpen={index === 0}
                   />
@@ -492,7 +499,7 @@ function InformationScreen({ t, location, infoState, onClose }) {
               aria-expanded={showAll}
               onClick={() => setShowAll(!showAll)}
             >
-              <span>{t.information.nationwide}（{items.length}）</span>
+              <span>{t.information.nationwide} ({items.length})</span>
               <span className={`home-fold-chevron${showAll ? " is-open" : ""}`} aria-hidden="true">›</span>
             </button>
             {showAll && groups.map((group) => (
@@ -500,7 +507,7 @@ function InformationScreen({ t, location, infoState, onClose }) {
                 <div className="home-info-group-label">{group.label}</div>
                 <ul className="home-info-list">
                   {group.rows.map((item) => (
-                    <InformationItem key={item.jsonName} t={t} item={item} />
+                    <InformationItem key={item.jsonName} t={t} locale={locale} item={item} />
                   ))}
                 </ul>
               </div>
@@ -674,7 +681,8 @@ function forecastDayLabel(t, locale, date, reportDatetime) {
 function OfficialForecastSection({ t, locale, settings, value, failed }) {
   const areaName = locale === "ja"
     ? value.target.areaNameJa ?? value.areaName
-    : value.target.areaNameEn ?? value.areaName;
+    : value.target.areaNameEn
+      ?? (hasJapaneseText(value.areaName) ? null : value.areaName);
   const reportTime = value.reportDatetime
     ? `${Number(value.reportDatetime.slice(5, 7))}/${Number(value.reportDatetime.slice(8, 10))} ${value.reportDatetime.slice(11, 16)}`
     : "";
@@ -709,8 +717,16 @@ function OfficialForecastSection({ t, locale, settings, value, failed }) {
                 ))}
               </div>
             )}
-            {day.wind && <div className="home-official-sub">{t.official.wind}: {day.wind}</div>}
-            {day.wave && <div className="home-official-sub">{t.official.wave}: {day.wave}</div>}
+            {day.wind && (locale === "ja" || officialWindEn(day.wind)) && (
+              <div className="home-official-sub">
+                {t.official.wind}: {locale === "ja" ? day.wind : officialWindEn(day.wind)}
+              </div>
+            )}
+            {day.wave && (locale === "ja" || officialWaveEn(day.wave)) && (
+              <div className="home-official-sub">
+                {t.official.wave}: {locale === "ja" ? day.wave : officialWaveEn(day.wave)}
+              </div>
+            )}
           </div>
         ))}
       </div>
@@ -726,7 +742,7 @@ function OfficialForecastSection({ t, locale, settings, value, failed }) {
                     {showDate ? `${Number(entry.dateTime.slice(5, 7))}/${Number(entry.dateTime.slice(8, 10))}` : " "}
                   </span>
                   <strong>{Number(entry.dateTime.slice(11, 13))}:00</strong>
-                  <WeatherIcon code={timeSeriesWeatherIconCode(entry.weather)} size={26} alt={entry.weather ?? ""} />
+                  <WeatherIcon code={timeSeriesWeatherIconCode(entry.weather)} size={26} alt={locale === "ja" ? entry.weather ?? "" : weatherCodeLabel(timeSeriesWeatherIconCode(entry.weather), locale)} />
                   <span>{locale === "ja" ? entry.weather ?? "—" : weatherCodeLabel(timeSeriesWeatherIconCode(entry.weather), locale)}</span>
                   <strong>{fmt(convertTemp(entry.temp, settings.tempUnit), "°")}</strong>
                   <span className="home-precip">{fmt(entry.pop, "%")}</span>
@@ -745,7 +761,9 @@ function OfficialForecastSection({ t, locale, settings, value, failed }) {
       <div className="home-card-foot">
         <span>
           {t.official.source}
-          {value.publishingOffice && reportTime ? ` · ${t.official.reported(value.publishingOffice, reportTime)}` : ""}
+          {value.publishingOffice && reportTime
+            ? ` · ${t.official.reported(locale === "ja" ? value.publishingOffice : "JMA", reportTime)}`
+            : ""}
           {` · ${t.official.popNote}`}
           {value.timeSeries?.pointNameJa
             ? ` · ${t.official.tempStation(locale === "ja" ? value.timeSeries.pointNameJa : value.timeSeries.pointNameEn ?? value.timeSeries.pointNameJa)}`
@@ -990,7 +1008,9 @@ function RecordsCard({ t, locale, location, settings }) {
                 <span className="home-records-label">{label}</span>
                 <strong>{text}</strong>
                 <span className="home-records-place">
-                  {entry.pref} {entry.name}
+                  {locale === "ja"
+                    ? `${entry.pref} ${entry.name}`
+                    : [entry.prefEn, entry.nameEn ?? entry.name].filter(Boolean).join(" · ")}
                   {entry.time ? ` · ${entry.time}` : ""}
                   {entry.record ? <span className="home-records-badge">{t.records.recordUpdated}</span> : null}
                 </span>
@@ -1001,7 +1021,11 @@ function RecordsCard({ t, locale, location, settings }) {
             <p className="home-records-flagged">
               {value.flagged.map((entry) => (
                 <span key={`${entry.kind}-${entry.name}`} className="home-records-badge">
-                  {t.records[entry.kind]} {entry.pref} {entry.name} {t.records.recordUpdated}
+                  {t.records[entry.kind]}{" "}
+                  {locale === "ja"
+                    ? `${entry.pref} ${entry.name}`
+                    : [entry.prefEn, entry.nameEn ?? entry.name].filter(Boolean).join(" · ")}{" "}
+                  {t.records.recordUpdated}
                 </span>
               ))}
             </p>
@@ -1329,17 +1353,40 @@ function useLocationRegistration(t, settings, locationActions, onDone) {
         } catch {
           place = null;
         }
+        // 日本国内では市区町村名を区域定数で解決し、県名への劣化を防ぐ。
+        let city = null;
+        try {
+          city = await resolveCityNames({
+            name: place?.name ?? "", admin1: place?.admin1 ?? "",
+            country: place?.country ?? "", latitude, longitude,
+          });
+        } catch {
+          city = null;
+        }
         const existing = locations.some((item) => item.id === "current");
-        const entry = {
-          id: "current",
-          name: place?.name ?? t.home.currentLocation,
-          nameLocale: place ? settings.locale : "",
-          admin1: place?.admin1 ?? "",
-          country: place?.country ?? "",
-          latitude,
-          longitude,
-          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? "",
-        };
+        const entry = city
+          ? {
+            id: "current",
+            name: settings.locale === "ja" ? city.nameJa : city.nameEn,
+            nameLocale: settings.locale,
+            admin1: settings.locale === "ja" ? city.prefJa : city.prefEn,
+            country: settings.locale === "ja" ? "日本" : "Japan",
+            latitude,
+            longitude,
+            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? "",
+            cityCode: city.code,
+            cityNameJa: city.nameJa,
+          }
+          : {
+            id: "current",
+            name: place?.name ?? t.home.currentLocation,
+            nameLocale: place ? settings.locale : "",
+            admin1: place?.admin1 ?? "",
+            country: place?.country ?? "",
+            latitude,
+            longitude,
+            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? "",
+          };
         if (existing) {
           locationActions.rename("current", entry);
           select("current");
@@ -1453,7 +1500,10 @@ function LocationSheet({ t, settings, locationActions, onClose }) {
                     {placeName(location)}
                   </span>
                   <span className="location-sub" style={{ color: tokens.textSecondary }}>
-                    {[location.admin1, location.country].filter(Boolean).join(" / ")}
+                    {(() => {
+                      const sub = localizeAdminCountry(location, settings.locale);
+                      return [sub.admin1, sub.country].filter(Boolean).join(" / ");
+                    })()}
                   </span>
                 </button>
                 <button
@@ -1491,7 +1541,10 @@ function LocationSheet({ t, settings, locationActions, onClose }) {
                 >
                   <span className="location-name">{place.name}</span>
                   <span className="location-sub" style={{ color: tokens.textSecondary }}>
-                    {[place.admin1, place.country].filter(Boolean).join(" / ")}
+                    {(() => {
+                    const sub = localizeAdminCountry(place, settings.locale);
+                    return [sub.admin1, sub.country].filter(Boolean).join(" / ");
+                  })()}
                   </span>
                 </button>
               </li>
@@ -1535,7 +1588,10 @@ function FirstLocationPanel({ t, settings, locationActions }) {
               <button type="button" className="location-main" onClick={() => addPlace(place)}>
                 <span className="location-name">{place.name}</span>
                 <span className="location-sub home-first-sub">
-                  {[place.admin1, place.country].filter(Boolean).join(" / ")}
+                  {(() => {
+                    const sub = localizeAdminCountry(place, settings.locale);
+                    return [sub.admin1, sub.country].filter(Boolean).join(" / ");
+                  })()}
                 </span>
               </button>
             </li>
@@ -1619,13 +1675,15 @@ export default function HomeTab({ t, settings, locationActions }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location?.id, location?.latitude, location?.longitude]);
 
-  // 地点名の言語追従。現在地だけでなく検索登録地点も、保存言語と
-  // 表示言語が違う場合は座標から表示言語で逆ジオコーディングして更新する。
+  // 地点名の言語追従。日本の市区町村は気象庁区域定数の英名
+  // （class20s の enName）で解決し、逆ジオコーディングの粒度で
+  // 市区町村名が都道府県名に劣化したり、区が都名に潰れたりしない
+  // ようにする。劣化済みの保存名もここで直す。海外地点だけ
+  // 逆ジオコーディングを使い、劣化・文字種不一致の結果は採用しない。
   const nameAttemptedRef = useRef(new Set());
   useEffect(() => {
     const targets = locations.filter((item) => {
-      const generic = item.name === "現在地" || item.name === "Current location";
-      if (!generic && item.nameLocale === settings.locale) return false;
+      if (!needsNameLocalization(item, settings.locale)) return false;
       const key = `${item.id}:${settings.locale}:${item.latitude},${item.longitude}`;
       if (nameAttemptedRef.current.has(key)) return false;
       nameAttemptedRef.current.add(key);
@@ -1635,9 +1693,53 @@ export default function HomeTab({ t, settings, locationActions }) {
     let alive = true;
     (async () => {
       for (const item of targets) {
+        if (!alive) return;
+        const locale = settings.locale;
+        const japan = isJapanLocation(item) || Boolean(item.cityCode || item.cityNameJa)
+          || isPrefectureName(item.admin1) || item.country === "日本"
+          || item.country?.toLowerCase() === "japan";
         try {
-          const place = await reverseGeocode(item.latitude, item.longitude, settings.locale);
-          if (alive && place) rename(item.id, { ...place, nameLocale: settings.locale });
+          if (japan) {
+            // 都道府県そのものの地点は市区町村へ寄せず、県名だけ訳す。
+            if (!item.cityCode && !item.cityNameJa && isPrefectureName(item.name)) {
+              const sub = localizeAdminCountry(item, locale);
+              rename(item.id, {
+                name: localizePrefectureName(item.name, locale),
+                admin1: sub.admin1, country: sub.country, nameLocale: locale,
+              });
+              continue;
+            }
+            const city = await resolveCityNames(item).catch(() => null);
+            if (!alive) return;
+            if (city) {
+              rename(item.id, {
+                name: locale === "ja" ? city.nameJa : city.nameEn,
+                admin1: locale === "ja" ? city.prefJa : city.prefEn,
+                country: locale === "ja" ? "日本" : "Japan",
+                cityCode: city.code,
+                cityNameJa: city.nameJa,
+                nameLocale: locale,
+              });
+              continue;
+            }
+            // 市区町村が引けない日本の地点は、名前を劣化させず
+            // 都道府県・国だけ表示言語に寄せる。
+            const sub = localizeAdminCountry(item, locale);
+            if (sub.admin1 !== item.admin1 || sub.country !== item.country) {
+              rename(item.id, { admin1: sub.admin1, country: sub.country });
+            }
+            continue;
+          }
+          const place = await reverseGeocode(item.latitude, item.longitude, locale);
+          if (!alive || !place) continue;
+          if (shouldAcceptRename(item, place, locale)) {
+            rename(item.id, { ...place, nameLocale: locale });
+          } else {
+            const sub = localizeAdminCountry(
+              { ...item, admin1: place.admin1 || item.admin1, country: place.country || item.country },
+              locale);
+            rename(item.id, { admin1: sub.admin1, country: sub.country });
+          }
         } catch {
           // 失敗したら従来の名前のまま（次回起動時に再試行）
         }
@@ -1714,6 +1816,7 @@ export default function HomeTab({ t, settings, locationActions }) {
         {japanLocation && (
           <InformationEntryButton
             t={t}
+            locale={locale}
             local={infoLocal}
             total={infoState.value?.items?.length ?? null}
             failed={infoState.failed}
@@ -1854,6 +1957,7 @@ export default function HomeTab({ t, settings, locationActions }) {
       {infoOpen && japanLocation && (
         <InformationScreen
           t={t}
+          locale={locale}
           location={location}
           infoState={infoState}
           onClose={() => setInfoOpen(false)}

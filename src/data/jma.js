@@ -1,7 +1,7 @@
 // 気象庁 bosai の警報・注意報とアメダス（ホーム用）。
 // bosai の JSON は画面表示用データで公式APIではない（DATA_SOURCES.md）。
 // 取得失敗時は呼び出し側で「未確認」と表示し、正常に見せない。
-import { reverseGeocode } from "../state/locations.js";
+import { normalizePlaceName, reverseGeocode } from "../state/locations.js";
 
 export const WARNING_TTL_MS = 5 * 60 * 1000;
 export const AMEDAS_TTL_MS = 10 * 60 * 1000;
@@ -210,12 +210,18 @@ export function matchCityCode(class20s, location, prefCode) {
   // （県境近くで隣県の官署が選ばれると候補が全部除外されるため）。
   for (const candidate of candidates) {
     const lowered = normalizeEnName(candidate);
+    const stem = normalizePlaceName(candidate);
     const matches = [];
+    const stemMatches = [];
     for (const [code, info] of Object.entries(class20s ?? {})) {
       if (info.name === candidate || normalizeEnName(info.enName) === lowered) {
         matches.push({ code, nameJa: info.name, nameEn: info.enName ?? info.name });
+      } else if (stem && normalizePlaceName(info.name) === stem) {
+        // 接尾辞なしの地名検索名（「鴨川」）→ 正式名（「鴨川市」）の照合。
+        stemMatches.push({ code, nameJa: info.name, nameEn: info.enName ?? info.name });
       }
     }
+    if (matches.length === 0) matches.push(...stemMatches);
     if (matches.length === 0) continue;
     const inPref = prefCode ? matches.filter((m) => m.code.startsWith(prefCode)) : [];
     const pool = inPref.length > 0 ? inPref : matches;
@@ -260,6 +266,18 @@ async function resolveCity(location, office, signal) {
     if (!cityNameJa) return null;
     return matchCityCode(areaConstCache, { ...location, name: cityNameJa }, prefCode);
   } catch { return null; }
+}
+
+// 登録地点の市区町村名を日英両方で解決する（言語追従リネーム用）。
+// 英名は area.json class20s の enName が正で、逆ジオコーディングの
+// 粒度（市が県名になる等）に依存しない。日本の地点でなければ null。
+export async function resolveCityNames(location, { signal } = {}) {
+  const office = officeForLocation(location);
+  if (!office) return null;
+  const city = await resolveCity(location, office, signal);
+  if (!city) return null;
+  const pref = prefectureForCityCode(city.code);
+  return { ...city, prefJa: pref?.nameJa ?? "", prefEn: pref?.nameEn ?? "" };
 }
 
 // 都道府県コード内で代表座標が最も近い官署（北海道・鹿児島・沖縄は複数）。
@@ -504,6 +522,24 @@ export function amedasPick(obs, key) {
 }
 
 // 風向: 1=北北東 … 16=北（22.5度刻み、吹いてくる方位）、0=静穏
+// 公式予報の風・波の文（日本語）を英語表示用に寄せる。
+// 風は風向だけ（「北東の風　やや強く」→ "NE wind"）、
+// 波は数値だけ（「０．５メートル」→ "0.5 m"）を取り出す。
+// 解釈できない文は空にして、日本語のまま出さない。
+export function officialWindEn(text) {
+  const match = /(北北東|北東|東北東|東南東|南東|南南東|南南西|南西|西南西|西北西|北西|北北西|北|東|南|西)の風/.exec(String(text ?? ""));
+  if (!match) return "";
+  const idx = WIND_DIR_NAMES_JA.indexOf(match[1]);
+  return idx >= 0 ? `${WIND_DIR_NAMES_EN[idx]} wind` : "";
+}
+
+export function officialWaveEn(text) {
+  const normalized = String(text ?? "").replace(/[０-９．]/g, (ch) =>
+    ch === "．" ? "." : String.fromCharCode(ch.charCodeAt(0) - 0xfee0));
+  const match = /(\d+(?:\.\d+)?)\s*メートル/.exec(normalized);
+  return match ? `${match[1]} m` : "";
+}
+
 export const WIND_DIR_NAMES_JA = ["静穏", "北北東", "北東", "東北東", "東", "東南東", "南東", "南南東", "南", "南南西", "南西", "西南西", "西", "西北西", "北西", "北北西", "北"];
 export const WIND_DIR_NAMES_EN = ["Calm", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW", "N"];
 export function windDirName(idx, locale) {
@@ -795,6 +831,7 @@ export function parseExtremeCsv(text, kind) {
     const [hour, minute] = spec.timeCols.map((i) => cols[i]);
     const entry = {
       value,
+      code: (cols[0] ?? "").trim(),
       pref: (cols[1] ?? "").replace(/\s+/g, ""),
       name: stripKana(cols[2]),
       time: hour ? `${hour.padStart(2, "0")}:${(minute ?? "00").padStart(2, "0")}` : null,
@@ -805,6 +842,23 @@ export function parseExtremeCsv(text, kind) {
   }
   if (!best) throw new Error("extreme csv no values");
   return { best, flagged, time };
+}
+
+// 全国の記録の地点名を英語表示用に寄せる。観測点名はアメダス表の
+// enName（観測所番号で引く。無ければ日本語名で引く）、都道府県は
+// 官署表の英名。地方名（十勝地方など）は英名表が無いため落とし、
+// 「Hokkaido · Rikubetsu」の形にする。引けない観測点名は日本語のまま。
+export function recordPlaceEn(entry, amedasTable) {
+  const table = amedasTable ?? {};
+  let station = entry?.code ? table[entry.code] : null;
+  if (!station?.enName && entry?.name) {
+    station = Object.values(table).find((st) => st?.kjName === entry.name) ?? station;
+  }
+  const pref = String(entry?.pref ?? "");
+  // 都道府県名で始まる表記（「北海道十勝地方」等）は都道府県の英名だけ使う。
+  const office = OFFICES.find(([ja]) => pref.startsWith(ja));
+  const prefEn = office ? office[1] : "";
+  return { prefEn, nameEn: station?.enName ?? entry?.name ?? "" };
 }
 
 let recordsCache = null;
@@ -821,11 +875,17 @@ export async function fetchTodayRecords({ signal } = {}) {
       const text = new TextDecoder("shift-jis").decode(await response.arrayBuffer());
       return parseExtremeCsv(text, kind);
     }));
+    // 英語表示用の観測点英名。表が取れなくても記録自体は出す。
+    let amedasTable = {};
+    try {
+      amedasTable = await loadAmedasTable(signal);
+    } catch { /* 英名が引けないだけにする */ }
+    const withEn = (entry) => ({ ...entry, ...recordPlaceEn(entry, amedasTable) });
     const value = {
-      maxTemp: results[0].best,
-      minTemp: results[1].best,
-      precip24h: results[2].best,
-      flagged: results.flatMap((r) => r.flagged).slice(0, 6),
+      maxTemp: withEn(results[0].best),
+      minTemp: withEn(results[1].best),
+      precip24h: withEn(results[2].best),
+      flagged: results.flatMap((r) => r.flagged).slice(0, 6).map(withEn),
       time: results[0].time ?? results[2].time,
       fetchedAt: Date.now(),
     };

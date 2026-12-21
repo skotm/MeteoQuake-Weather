@@ -501,3 +501,39 @@ test("normalizeWarningTimeline reads municipality rows, values and daily rain", 
   // 存在しない市区町村は行なし（正常に見せない側で扱う）
   assert.equal(normalizeWarningTimeline(data, "9999999").rows.length, 0);
 });
+
+import { officialWaveEn, officialWindEn, recordPlaceEn } from "../src/data/jma.js";
+
+test("matchCityCode matches a suffix-less searched name to the formal city", () => {
+  const class20s = { "1220500": { name: "館山市", enName: "Tateyama City" } };
+  const matched = matchCityCode(class20s, { name: "館山", admin1: "千葉県" }, "12");
+  assert.equal(matched.code, "1220500");
+  assert.equal(matched.nameEn, "Tateyama City");
+});
+
+test("recordPlaceEn resolves station and prefecture English names", () => {
+  const table = {
+    "44132": { kjName: "東京", enName: "Tokyo" },
+    "19406": { kjName: "陸別", enName: "Rikubetsu" },
+  };
+  assert.deepEqual(
+    recordPlaceEn({ code: "44132", pref: "東京都", name: "東京" }, table),
+    { prefEn: "Tokyo", nameEn: "Tokyo" });
+  // 地方名は落として都道府県＋観測点名にする。番号が無ければ日本語名で引く
+  assert.deepEqual(
+    recordPlaceEn({ code: "", pref: "北海道十勝地方", name: "陸別" }, table),
+    { prefEn: "Hokkaido", nameEn: "Rikubetsu" });
+  // 引けない観測点は日本語名のまま、都道府県だけ英語にする
+  assert.deepEqual(
+    recordPlaceEn({ code: "99999", pref: "千葉県", name: "未知" }, table),
+    { prefEn: "Chiba", nameEn: "未知" });
+});
+
+test("official wind and wave text localize for English display", () => {
+  assert.equal(officialWindEn("北東の風　やや強く"), "NE wind");
+  assert.equal(officialWindEn("南の風"), "S wind");
+  assert.equal(officialWindEn(""), "");
+  assert.equal(officialWaveEn("０．５メートル"), "0.5 m");
+  assert.equal(officialWaveEn("１メートル　後　０．５メートル"), "1 m");
+  assert.equal(officialWaveEn(""), "");
+});

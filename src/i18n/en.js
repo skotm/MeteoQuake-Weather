@@ -82,6 +82,7 @@ export default {
     timelineUnconfirmed: "Could not fetch the timeline outlook (unconfirmed)",
     timelineLoading: "Checking the timeline outlook…",
     timelineNote: "3-hourly outlook (JMA). Colours show advisory / warning / danger / emergency level.",
+    headlineNote: "The official headline text is in Japanese.",
     now: "Now",
   },
   amedas: {
@@ -204,6 +205,7 @@ export default {
     serial: (n) => `No. ${n}`,
     others: (n) => `+${n} more`,
     validUntil: (time) => `valid until ${time}`,
+    bodyNote: "The full text below is the official JMA statement in Japanese.",
     bodyLoading: "Loading text…",
     bodyUnconfirmed: "Could not fetch the text (unconfirmed)",
     stale: "may be outdated",

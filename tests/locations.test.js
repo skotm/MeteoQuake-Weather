@@ -195,3 +195,87 @@ test("現在地と同一市区町村は現在地として統合し正式名を�
   assert.equal(locations[0].latitude, 35.44);
   assert.equal(remappedIds["city:1499900"], "current");
 });
+
+import {
+  isDegradedPlaceName, localizeAdminCountry, needsNameLocalization,
+  renameLocation, shouldAcceptRename,
+} from "../src/state/locations.js";
+
+test("admin1 と country は表示言語に寄せる", () => {
+  const ja = { name: "横浜市", admin1: "神奈川県", country: "日本" };
+  assert.deepEqual(localizeAdminCountry(ja, "en"),
+    { name: "横浜市", admin1: "Kanagawa", country: "Japan" });
+  assert.deepEqual(localizeAdminCountry(
+    { name: "Yokohama City", admin1: "Kanagawa", country: "Japan" }, "ja"),
+  { name: "Yokohama City", admin1: "神奈川県", country: "日本" });
+  // 都道府県でない admin1 はそのまま
+  assert.equal(localizeAdminCountry({ admin1: "California", country: "United States" }, "ja").admin1,
+    "California");
+});
+
+test("劣化リネーム（市区町村名→都道府県名）は採用しない", () => {
+  const city = {
+    id: "city:1410000", name: "横浜市", admin1: "神奈川県", country: "日本",
+    cityCode: "1410000", cityNameJa: "横浜市",
+  };
+  assert.equal(shouldAcceptRename(city, { name: "Kanagawa", admin1: "Kanagawa" }, "en"), false);
+  assert.equal(shouldAcceptRename(city, { name: "神奈川", admin1: "神奈川県" }, "ja"), false);
+  assert.equal(shouldAcceptRename(city, { name: "Yokohama City", admin1: "Kanagawa" }, "en"), true);
+  // 英語指定で日本語名が返る結果も採用しない
+  assert.equal(shouldAcceptRename(city, { name: "横浜", admin1: "神奈川県" }, "en"), false);
+  // 都道府県そのものの地点は県名でよい
+  const pref = { id: "1", name: "神奈川県", admin1: "神奈川県", country: "日本" };
+  assert.equal(shouldAcceptRename(pref, { name: "Kanagawa", admin1: "Kanagawa" }, "en"), true);
+});
+
+test("劣化済みの保存名は言語追従の対象になる", () => {
+  const degraded = {
+    id: "city:1410000", name: "神奈川", admin1: "神奈川県", country: "日本",
+    nameLocale: "en", cityCode: "1410000", cityNameJa: "横浜市",
+  };
+  assert.equal(isDegradedPlaceName(degraded), true);
+  assert.equal(needsNameLocalization(degraded, "en"), true);
+  // 文字種が表示言語と合わない保存名も対象
+  assert.equal(needsNameLocalization(
+    { name: "横浜市", admin1: "Kanagawa", country: "Japan", nameLocale: "en" }, "en"), true);
+  // 正常な英語名は対象外
+  assert.equal(needsNameLocalization(
+    { name: "Yokohama City", admin1: "Kanagawa", country: "Japan", nameLocale: "en" }, "en"), false);
+  // admin1 だけ日本語でも対象
+  assert.equal(needsNameLocalization(
+    { name: "Yokohama City", admin1: "神奈川県", country: "日本", nameLocale: "en" }, "en"), true);
+});
+
+test("都と区は表示名が同じでも統合せず、リネーム後の真の重複だけ統合する", () => {
+  const tokyo = sanitizeLocation({
+    id: "1", name: "Tokyo", admin1: "Tokyo", country: "Japan",
+    latitude: 35.69, longitude: 139.69, nameLocale: "en",
+  });
+  const ward = sanitizeLocation({
+    id: "city:1310100", name: "Tokyo", admin1: "Tokyo", country: "Japan",
+    latitude: 35.69, longitude: 139.75, nameLocale: "en",
+    cityCode: "1310100", cityNameJa: "千代田区",
+  });
+  assert.equal(isSamePlace(tokyo, ward), false);
+  assert.equal(dedupeLocations([tokyo, ward]).locations.length, 2);
+  // 区名へ直せば表示も分かれる
+  const renamed = renameLocation([tokyo, ward], "city:1310100", { name: "Chiyoda City" });
+  assert.deepEqual(renamed.locations.map((item) => item.name), ["Tokyo", "Chiyoda City"]);
+
+  // 同一市区町村が言語追従で同じ名前になったら統合し、IDを付け替える
+  const searched = sanitizeLocation({
+    id: "2", name: "横浜", admin1: "神奈川県", country: "日本",
+    latitude: 35.44, longitude: 139.64, nameLocale: "ja",
+  });
+  const postal = sanitizeLocation({
+    id: "city:1410000", name: "Yokohama City", admin1: "Kanagawa", country: "Japan",
+    latitude: 35.45, longitude: 139.65, nameLocale: "en",
+    cityCode: "1410000", cityNameJa: "横浜市",
+  });
+  const merged = renameLocation([searched, postal], "2", {
+    name: "Yokohama City", admin1: "Kanagawa", country: "Japan", nameLocale: "en",
+  });
+  assert.equal(merged.locations.length, 1);
+  assert.equal(merged.locations[0].id, "city:1410000");
+  assert.equal(merged.remappedIds["2"], "city:1410000");
+});

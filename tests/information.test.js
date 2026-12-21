@@ -97,3 +97,28 @@ test("normalizeInformationBody strips br tags into plain text", () => {
   assert.equal(body.commentText, "［気象概況］\n前線がのびます。\n\n［雪の予想］\n　　南部　　５センチ");
   assert.equal(normalizeInformationBody(null), null);
 });
+
+import { informationTitle } from "../src/data/information.js";
+
+test("informationTitle builds an English title from area and phenomenon", () => {
+  assert.equal(informationTitle(entry(), "ja"), "埼玉県気象解説情報（大雪）");
+  assert.equal(informationTitle(entry(), "en"), "Saitama weather commentary (heavy snow)");
+  const center = entry({
+    kind: "center", areaType: "centers", areaCode: "010300", areaCodes: ["010300"],
+    headTitle: "関東甲信地方気象解説情報（大雨）",
+  });
+  assert.equal(informationTitle(center, "en"), "Kanto-Koshin weather commentary (heavy rain)");
+  const tornado = entry({
+    kind: "tornado", headTitle: "秋田県気象防災速報（竜巻注意）",
+    areaCode: "050000", areaCodes: ["050000"],
+  });
+  assert.equal(informationTitle(tornado, "en"), "Akita tornado advisory");
+  const tide = entry({
+    kind: "tide", headTitle: "福井県気象解説情報（副振動）",
+    areaCode: "180000", areaCodes: ["180000"],
+  });
+  assert.equal(informationTitle(tide, "en"), "Fukui tide commentary");
+  // 未知の区域・現象でも日本語を出さない
+  const unknown = entry({ areaCode: "999000", areaCodes: ["999000"], headTitle: "未知の解説" });
+  assert.equal(informationTitle(unknown, "en"), "weather commentary");
+});

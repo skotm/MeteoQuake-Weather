@@ -86,6 +86,23 @@ export function isSamePlace(a, b) {
   if (!a || !b) return false;
   if (a.id && a.id === b.id) return true;
   if (a.cityCode && b.cityCode) return a.cityCode === b.cityCode;
+  // 保存済みの市区町村名が両方あって違えば、表示名が同じでも別地点。
+  // 言語追従で両方「Tokyo」になった都と区を誤統合しないため。
+  const cityStemA = normalizePlaceName(a.cityNameJa);
+  const cityStemB = normalizePlaceName(b.cityNameJa);
+  if (cityStemA && cityStemB && cityStemA !== cityStemB) return false;
+  // 片方だけ市区町村コードがある場合、もう一方が都道府県そのもの
+  // （名前の幹＝都道府県の幹）で、コード側の市区町村が都道府県名と
+  // 違えば別地点（「東京都」と「千代田区」など）。
+  for (const [coded, other] of [[a, b], [b, a]]) {
+    if (!coded.cityCode || other.cityCode) continue;
+    const otherStem = normalizePlaceName(other.name);
+    const otherAdmin = normalizePlaceName(other.admin1);
+    const codedCityStem = normalizePlaceName(coded.cityNameJa);
+    if (otherStem && otherStem === otherAdmin && codedCityStem && codedCityStem !== otherStem) {
+      return false;
+    }
+  }
   const countryA = normalizeCountry(a.country);
   const countryB = normalizeCountry(b.country);
   if (countryA && countryB && countryA !== countryB) return false;
@@ -225,6 +242,118 @@ export function addLocation(locations, location) {
 
 export function removeLocation(locations, id) {
   return locations.filter((item) => item.id !== id);
+}
+
+
+// ---- 地点名の言語追従まわり ----
+
+// 都道府県名の日英対応。気象台表（jma.js OFFICES）と循環参照になるため
+// ここに最小限を持つ。admin1 の表示だけに使う。
+const PREFECTURE_NAMES = [
+  ["北海道", "Hokkaido"], ["青森県", "Aomori"], ["岩手県", "Iwate"],
+  ["宮城県", "Miyagi"], ["秋田県", "Akita"], ["山形県", "Yamagata"],
+  ["福島県", "Fukushima"], ["茨城県", "Ibaraki"], ["栃木県", "Tochigi"],
+  ["群馬県", "Gunma"], ["埼玉県", "Saitama"], ["千葉県", "Chiba"],
+  ["東京都", "Tokyo"], ["神奈川県", "Kanagawa"], ["新潟県", "Niigata"],
+  ["富山県", "Toyama"], ["石川県", "Ishikawa"], ["福井県", "Fukui"],
+  ["山梨県", "Yamanashi"], ["長野県", "Nagano"], ["岐阜県", "Gifu"],
+  ["静岡県", "Shizuoka"], ["愛知県", "Aichi"], ["三重県", "Mie"],
+  ["滋賀県", "Shiga"], ["京都府", "Kyoto"], ["大阪府", "Osaka"],
+  ["兵庫県", "Hyogo"], ["奈良県", "Nara"], ["和歌山県", "Wakayama"],
+  ["鳥取県", "Tottori"], ["島根県", "Shimane"], ["岡山県", "Okayama"],
+  ["広島県", "Hiroshima"], ["山口県", "Yamaguchi"], ["徳島県", "Tokushima"],
+  ["香川県", "Kagawa"], ["愛媛県", "Ehime"], ["高知県", "Kochi"],
+  ["福岡県", "Fukuoka"], ["佐賀県", "Saga"], ["長崎県", "Nagasaki"],
+  ["熊本県", "Kumamoto"], ["大分県", "Oita"], ["宮崎県", "Miyazaki"],
+  ["鹿児島県", "Kagoshima"], ["沖縄県", "Okinawa"],
+];
+
+export function hasJapaneseText(text) {
+  return /[\u3040-\u30ff\u4e00-\u9fff]/.test(String(text ?? ""));
+}
+
+// 都道府県名を表示言語に寄せる。対応が無ければそのまま返す。
+export function localizePrefectureName(name, locale) {
+  const text = String(name ?? "").trim();
+  if (!text) return text;
+  const stem = normalizePlaceName(text);
+  for (const [ja, en] of PREFECTURE_NAMES) {
+    if (stem === normalizePlaceName(ja) || stem === normalizePlaceName(en)) {
+      return locale === "ja" ? ja : en;
+    }
+  }
+  return text;
+}
+
+export function isPrefectureName(name) {
+  const stem = normalizePlaceName(name);
+  return PREFECTURE_NAMES.some(
+    ([ja, en]) => stem === normalizePlaceName(ja) || stem === normalizePlaceName(en),
+  );
+}
+
+// admin1 / country だけを表示言語に寄せる（地点名自体は変えない）。
+// 英語表示で「千葉県 / 日本」と残るのを防ぐための表示時・保存時共用。
+export function localizeAdminCountry(location, locale) {
+  if (!location) return location;
+  const admin1 = localizePrefectureName(location.admin1, locale);
+  let country = String(location.country ?? "");
+  if (locale === "ja" && country.toLowerCase() === "japan") country = "日本";
+  if (locale !== "ja" && country === "日本") country = "Japan";
+  return { ...location, admin1, country };
+}
+
+// 市区町村名が都道府県名に劣化した状態か
+// （例: 市区町村コード付きなのに名前が県名の幹だけになっている）。
+export function isDegradedPlaceName(location) {
+  if (!location?.cityNameJa) return false;
+  const nameStem = normalizePlaceName(location.name);
+  const cityStem = normalizePlaceName(location.cityNameJa);
+  const adminStem = normalizePlaceName(location.admin1);
+  return Boolean(nameStem && cityStem && nameStem !== cityStem
+    && (nameStem === adminStem || isPrefectureName(location.name)));
+}
+
+// 言語追従リネームの対象か。保存言語の違いだけでなく、
+// 前回の劣化リネーム（県名化・文字種の不一致）も拾って直す。
+export function needsNameLocalization(location, locale) {
+  if (!location) return false;
+  if (location.name === "現在地" || location.name === "Current location") return true;
+  if (location.nameLocale !== locale) return true;
+  if (isDegradedPlaceName(location)) return true;
+  if (locale !== "ja" && hasJapaneseText(location.name)) return true;
+  if (locale === "ja" && location.cityNameJa && !hasJapaneseText(location.name)) return true;
+  const localized = localizeAdminCountry(location, locale);
+  return localized.admin1 !== location.admin1 || localized.country !== location.country;
+}
+
+// 逆ジオコーディング結果でリネームしてよいか。
+// 市区町村名が都道府県名に劣化する結果や、表示言語と文字種が
+// 合わない結果（英語指定でも日本語名が返る等）は名前を採用しない。
+export function shouldAcceptRename(location, place, locale) {
+  const name = String(place?.name ?? "").trim();
+  if (!name) return false;
+  if (locale !== "ja" && hasJapaneseText(name)) return false;
+  if (locale === "ja" && location?.cityNameJa && !hasJapaneseText(name)) return false;
+  const oldStem = normalizePlaceName(location?.cityNameJa || location?.name);
+  const newStem = normalizePlaceName(name);
+  const adminStem = normalizePlaceName(place?.admin1 || location?.admin1);
+  const oldIsMunicipality = Boolean(location?.cityCode || location?.cityNameJa
+    || /[市区町村]$/.test(String(location?.name ?? ""))
+    || /\s(city|ward|town|village)$/i.test(String(location?.name ?? "")));
+  if (oldIsMunicipality && oldStem && newStem !== oldStem
+    && (newStem === adminStem || isPrefectureName(name))) {
+    return false;
+  }
+  return true;
+}
+
+// 1件のリネームを適用し、結果として生じた重複を統合する。
+// 選択中IDの付け替え用に remappedIds も返す。
+export function renameLocation(locations, id, patch) {
+  const next = (locations ?? []).map((item) =>
+    item.id === id ? sanitizeLocation({ ...item, ...patch }) ?? item : item);
+  return dedupeLocations(next);
 }
 
 // 地名検索は Open-Meteo Geocoding（出典は DATA_SOURCES.md）。
