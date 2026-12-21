@@ -665,7 +665,7 @@ button:active:not(:disabled) { transform: scale(0.97); }
   flex-direction: column;
   gap: var(--home-head-gap);
   margin: calc(-1 * var(--main-pad-top)) -16px 0;
-  padding: calc(env(safe-area-inset-top, 0px) + 6px) 16px 0;
+  padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 0;
 }
 .home-sticky-head::before {
   content: "";
@@ -683,6 +683,8 @@ button:active:not(:disabled) { transform: scale(0.97); }
   transition: opacity 180ms ease;
 }
 .home-sticky-head.is-stuck::before { opacity: 1; }
+/* 貼り付き時は背景が不透明なので、地点名の影を弱めてぼやけを防ぐ */
+.home-sticky-head.is-stuck .home-place { text-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); }
 /* 警報が出ない地点（海外等）は地点名＋ヘアラインで締める */
 .home-sticky-head:not(:has(.home-warning, .home-warning-plain, .home-info-jump)) {
   padding-bottom: 6px;
