@@ -23,7 +23,7 @@ import { weatherCodeLabel } from "../data/weatherCodes.js";
 import { startVisiblePolling } from "../data/visiblePolling.js";
 import { convertTemp, convertWind, windUnitLabel } from "../data/units.js";
 import { clothingAdvice, dryingIndex, dryingLabel, moonPhase, rainCountdown } from "../data/indices.js";
-import { bandSkyColor, skyGradient, skyScene, sunPhase } from "../data/sky.js";
+import { skyGradient, skyScene, sunPhase } from "../data/sky.js";
 import { SkyCanvas } from "../ui/skyCanvas.jsx";
 import { fetchTide, jstDateStr, jstDayLabel, jstTimeLabel } from "../data/tide.js";
 import {
@@ -648,7 +648,7 @@ const WEEKDAY_JA = ["日", "月", "火", "水", "木", "金", "土"];
 const WEEKDAY_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTH_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-// ホーム先頭の日付。地点の現地日付（現在天気の時刻）を優先し、
+// ヒーロー右の日付。地点の現地日付（現在天気の時刻）を優先し、
 // 未取得時は端末の日付を使う。
 function todayLabel(locale, currentTime) {
   const date = /^\d{4}-\d{2}-\d{2}/.test(currentTime ?? "")
@@ -1068,7 +1068,8 @@ function smoothPath(points) {
   return d;
 }
 
-// 主役の「一日の帯」。0時〜23時の空の色・気温曲線・降水・日の出入りを1本に重ねる。
+// 主役の「一日の帯」。空グラデーションは使わず、昼の時間帯だけ薄く明るくし、
+// アイコン・気温曲線・降水確率バー・日の出入りを重ねる。
 function DayBand({ t, locale, settings, weather }) {
   const hours = weather.todayHourly ?? [];
   const today = weather.daily?.[0] ?? null;
@@ -1079,7 +1080,7 @@ function DayBand({ t, locale, settings, weather }) {
 
   const W = 720;
   const bandTop = 24;
-  const bandBottom = 176;
+  const bandBottom = 152;
   const plotLeft = 18;
   const plotWidth = W - plotLeft * 2;
   const xOf = (hour) => plotLeft + (hour / 23) * plotWidth;
@@ -1100,25 +1101,12 @@ function DayBand({ t, locale, settings, weather }) {
     if (h == null || sunriseHour == null || sunsetHour == null) return true;
     return h >= sunriseHour && h < sunsetHour;
   };
-  const stops = hours
-    .map((hour) => {
-      const h = hourOf(hour.time);
-      if (h == null) return null;
-      return {
-        offset: Math.min(100, Math.max(0, (xOf(h) / W) * 100)),
-        color: bandSkyColor(hour.weatherCode, isDayAt(hour), sunPhase(hour.time, weather.daily)),
-      };
-    })
-    .filter(Boolean);
-
   const temps = hours.filter((hour) => hour.temperature != null && hourOf(hour.time) != null);
   const tempMin = temps.length ? Math.min(...temps.map((hour) => hour.temperature)) : 0;
   const tempMax = temps.length ? Math.max(...temps.map((hour) => hour.temperature)) : 1;
   const span = Math.max(2, tempMax - tempMin);
-  const yOf = (temp) => 152 - ((temp - tempMin) / span) * 96;
+  const yOf = (temp) => 128 - ((temp - tempMin) / span) * 80;
   const points = temps.map((hour) => ({ x: xOf(hourOf(hour.time)), y: yOf(hour.temperature), hour }));
-  const maxPoint = points.reduce((best, p) => (best == null || p.hour.temperature > best.hour.temperature ? p : best), null);
-  const minPoint = points.reduce((best, p) => (best == null || p.hour.temperature < best.hour.temperature ? p : best), null);
   const entryPoint = points.find((p) => p.hour === entry) ?? null;
 
   const pickFromClientX = (clientX) => {
@@ -1139,25 +1127,18 @@ function DayBand({ t, locale, settings, weather }) {
     if (event.key === "ArrowRight") setSelected(Math.min(23, selectedHour + 1));
   };
 
-  const sunMarker = (hour, label, time) => {
-    if (hour == null) return null;
-    const x = xOf(hour);
-    const anchorEnd = x > W - 150;
-    return (
-      <g key={label}>
-        <line x1={x} y1={bandTop} x2={x} y2={bandBottom} stroke="rgba(255,255,255,0.85)" strokeWidth="1.5" strokeDasharray="4 4" />
-        <circle cx={x} cy={bandTop} r="3.5" fill="#ffd166" stroke="rgba(0,0,0,0.35)" strokeWidth="1.5" />
-        <text
-          x={anchorEnd ? x - 10 : x + 10}
-          y={bandTop + 24}
-          textAnchor={anchorEnd ? "end" : "start"}
-          className="home-band-sun-label"
-        >
-          {label} {time?.slice(11, 16)}
-        </text>
-      </g>
-    );
-  };
+  // 日の出・日の入りは帯の下に時刻だけを置く。位置は時刻に対応させ、
+  // 端で切れないよう寄せ、近いときは左右に開く。
+  const sunLabelLeft = (hour) => Math.min(87, Math.max(13, (xOf(hour) / W) * 100));
+  let sunriseLeft = sunriseHour == null ? null : sunLabelLeft(sunriseHour);
+  let sunsetLeft = sunsetHour == null ? null : sunLabelLeft(sunsetHour);
+  if (sunriseLeft != null && sunsetLeft != null && sunsetLeft - sunriseLeft < 30) {
+    const mid = (sunriseLeft + sunsetLeft) / 2;
+    sunriseLeft = Math.max(13, mid - 15);
+    sunsetLeft = Math.min(87, mid + 15);
+  }
+  const dayLeft = sunriseHour == null ? null : Math.min(W, Math.max(0, xOf(sunriseHour)));
+  const dayRight = sunsetHour == null ? null : Math.min(W, Math.max(0, xOf(sunsetHour)));
 
   return (
     <section className="home-band-card">
@@ -1185,74 +1166,61 @@ function DayBand({ t, locale, settings, weather }) {
                 className="home-band-icon"
                 style={{ left: `clamp(12px, ${(xOf(hourOf(hour.time)) / W) * 100}%, calc(100% - 12px))` }}
               >
-                <WeatherIcon code={hour.weatherCode} isDay={isDayAt(hour)} size={24} alt="" />
+                <WeatherIcon code={hour.weatherCode} isDay={isDayAt(hour)} size={22} alt="" />
               </span>
             ))}
         </div>
-        <svg className="home-band-svg" viewBox={`0 0 ${W} 212`} role="img" aria-label={t.weather.dayBand}>
-          <defs>
-            <linearGradient id="home-band-sky" x1="0" y1="0" x2="1" y2="0">
-              {stops.length > 0 && <stop offset="0%" stopColor={stops[0].color} />}
-              {stops.map((stop, i) => (
-                <stop key={i} offset={`${stop.offset}%`} stopColor={stop.color} />
-              ))}
-              {stops.length > 0 && <stop offset="100%" stopColor={stops[stops.length - 1].color} />}
-            </linearGradient>
-          </defs>
-          <rect x="0" y={bandTop} width={W} height={bandBottom - bandTop} fill="url(#home-band-sky)" />
+        <svg className="home-band-svg" viewBox={`0 0 ${W} 188`} role="img" aria-label={t.weather.dayBand}>
+          <rect x="0" y={bandTop} width={W} height={bandBottom - bandTop} fill="rgba(255,255,255,0.05)" />
+          {dayLeft != null && dayRight != null && dayRight > dayLeft && (
+            <rect x={dayLeft} y={bandTop} width={dayRight - dayLeft} height={bandBottom - bandTop} fill="rgba(255,255,255,0.09)" />
+          )}
           {hours.map((hour) => {
             const h = hourOf(hour.time);
             if (h == null) return null;
             const prob = hour.precipitationProbability ?? (hour.precipitation > 0 ? 60 : 0);
             if (!prob) return null;
-            const height = Math.max(4, (prob / 100) * 34);
+            const height = Math.max(4, (prob / 100) * 26);
             return (
               <rect
                 key={hour.time}
-                x={xOf(h) - 9}
+                x={xOf(h) - 7}
                 y={bandBottom - height}
-                width="18"
+                width="14"
                 height={height}
-                fill="#a8dcff"
-                opacity={0.45 + (prob / 100) * 0.5}
+                fill="#7fb2d9"
+                opacity="0.55"
               />
             );
           })}
           {points.length > 1 && (
-            <>
-              <path d={smoothPath(points)} fill="none" stroke="rgba(0,0,0,0.35)" strokeWidth="5" strokeLinecap="round" />
-              <path d={smoothPath(points)} fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" />
-            </>
+            <path d={smoothPath(points)} fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" />
           )}
-          {sunMarker(sunriseHour, t.weather.sunrise, today?.sunrise)}
-          {sunMarker(sunsetHour, t.weather.sunset, today?.sunset)}
-          {maxPoint && (
-            <text x={Math.min(W - 24, Math.max(24, maxPoint.x))} y={Math.max(bandTop + 20, maxPoint.y - 14)} textAnchor="middle" className="home-band-temp-label">
-              {fmt(convertTemp(maxPoint.hour.temperature, settings.tempUnit), "°")}
-            </text>
+          {[sunriseHour, sunsetHour].map((hour, i) =>
+            hour == null ? null : (
+              <line
+                key={i}
+                x1={xOf(hour)}
+                y1={bandBottom - 7}
+                x2={xOf(hour)}
+                y2={bandBottom + 7}
+                stroke="rgba(255,255,255,0.8)"
+                strokeWidth="2"
+              />
+            ),
           )}
-          {minPoint && minPoint !== maxPoint && (
-            <text x={Math.min(W - 24, Math.max(24, minPoint.x))} y={Math.min(bandBottom - 6, minPoint.y + 28)} textAnchor="middle" className="home-band-temp-label">
-              {fmt(convertTemp(minPoint.hour.temperature, settings.tempUnit), "°")}
-            </text>
-          )}
-          {nowHour != null && (
-            <g>
-              <line x1={xOf(nowHour)} y1={bandTop - 6} x2={xOf(nowHour)} y2={bandBottom} stroke="#fff" strokeWidth="2" />
-              <text x={Math.min(W - 24, Math.max(24, xOf(nowHour)))} y={bandTop - 12} textAnchor="middle" className="home-band-now-label">
-                {t.weather.now}
-              </text>
-            </g>
+          {nowHour != null && selectedHour !== nowInt && (
+            <line x1={xOf(nowHour)} y1={bandTop} x2={xOf(nowHour)} y2={bandBottom} stroke="rgba(255,255,255,0.55)" strokeWidth="1.5" />
           )}
           <line
             x1={xOf(selectedHour)}
             y1={bandTop}
             x2={xOf(selectedHour)}
             y2={bandBottom}
-            stroke="#ffd166"
+            stroke="rgba(255,255,255,0.85)"
             strokeWidth="1.5"
           />
-          {entryPoint && <circle cx={entryPoint.x} cy={entryPoint.y} r="4.5" fill="#ffd166" stroke="rgba(0,0,0,0.4)" strokeWidth="1.5" />}
+          {entryPoint && <circle cx={entryPoint.x} cy={entryPoint.y} r="4.5" fill="#fff" stroke="rgba(0,0,0,0.35)" strokeWidth="1.5" />}
           {[0, 3, 6, 9, 12, 15, 18, 21].map((h) => (
             <text
               key={h}
@@ -1266,6 +1234,20 @@ function DayBand({ t, locale, settings, weather }) {
           ))}
         </svg>
       </div>
+      {(sunriseHour != null || sunsetHour != null) && (
+        <div className="home-band-sun-row">
+          {sunriseHour != null && (
+            <span style={{ left: `${sunriseLeft}%` }}>
+              {t.weather.sunrise} {today.sunrise.slice(11, 16)}
+            </span>
+          )}
+          {sunsetHour != null && (
+            <span style={{ left: `${sunsetLeft}%` }}>
+              {t.weather.sunset} {today.sunset.slice(11, 16)}
+            </span>
+          )}
+        </div>
+      )}
       <div className="home-band-readout">
         <strong>
           {entry.time.slice(11, 16)}
@@ -1801,7 +1783,6 @@ export default function HomeTab({ t, settings, locationActions }) {
       {/* 地点名と警報帯はスクロールしても上部に固定する。
           背景は空グラデーションそのもの（CSS側で画面高に合わせて敷く） */}
       <div className="home-sticky-head" ref={headRef} style={{ "--home-sky": sky }}>
-        <div className="home-date">{todayLabel(locale, current?.time)}</div>
         <button type="button" className="home-place" onClick={() => setSheetOpen(true)}>
           {placeName}
           <span className="home-place-chevron" aria-hidden="true">▾</span>
@@ -1848,6 +1829,7 @@ export default function HomeTab({ t, settings, locationActions }) {
             <div className="home-hero-main">
               <WeatherIcon code={current.weatherCode} isDay={current.isDay} size={54} alt={weatherCodeLabel(current.weatherCode, locale)} />
               <div className="home-hero-temp">{fmt(convertTemp(current.temperature, settings.tempUnit), "°")}</div>
+              <div className="home-date">{todayLabel(locale, current?.time)}</div>
             </div>
             <div className="home-hero-sub">
               <span className="home-hero-sub-a">
