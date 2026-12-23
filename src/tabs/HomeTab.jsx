@@ -1184,10 +1184,10 @@ function DayBand({ t, locale, settings, weather }) {
             const lo = points.reduce((a, b) => (b.hour.temperature < a.hour.temperature ? b : a));
             return (
               <>
-                <text x={Math.min(W - 30, Math.max(30, hi.x))} y={Math.max(16, hi.y - 12)} textAnchor="middle" className="home-band-extreme">
+                <text x={Math.min(W - 30, Math.max(30, hi.x))} y={Math.max(16, hi.y - 12)} textAnchor="middle" className="home-band-extreme is-high">
                   {fmt(convertTemp(hi.hour.temperature, settings.tempUnit), "°")}
                 </text>
-                <text x={Math.min(W - 30, Math.max(30, lo.x))} y={Math.min(bandBottom - 6, lo.y + 26)} textAnchor="middle" className="home-band-extreme">
+                <text x={Math.min(W - 30, Math.max(30, lo.x))} y={Math.min(bandBottom - 6, lo.y + 26)} textAnchor="middle" className="home-band-extreme is-low">
                   {fmt(convertTemp(lo.hour.temperature, settings.tempUnit), "°")}
                 </text>
               </>
@@ -1865,8 +1865,8 @@ export default function HomeTab({ t, settings, locationActions }) {
               <WeatherIcon code={current.weatherCode} isDay={current.isDay} size={54} alt={weatherCodeLabel(current.weatherCode, locale)} />
               <div className="home-hero-temp">{fmt(convertTemp(current.temperature, settings.tempUnit), "°")}</div>
               <div className="home-hero-hl">
-                <span>{t.weather.high} <strong>{fmt(convertTemp(today?.tempMax, settings.tempUnit), "°")}</strong></span>
-                <span>{t.weather.low} <strong>{fmt(convertTemp(today?.tempMin, settings.tempUnit), "°")}</strong></span>
+                <span>{t.weather.high} <strong className="home-temp-high">{fmt(convertTemp(today?.tempMax, settings.tempUnit), "°")}</strong></span>
+                <span>{t.weather.low} <strong className="home-temp-low">{fmt(convertTemp(today?.tempMin, settings.tempUnit), "°")}</strong></span>
               </div>
             </div>
             <div className="home-hero-sub">

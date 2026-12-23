@@ -875,7 +875,9 @@ button:active:not(:disabled) { transform: scale(0.97); }
 .home-hero-main { display: flex; align-items: center; justify-content: flex-start; gap: 14px; }
 .home-hero-temp { font-size: 64px; font-weight: 200; line-height: 1; letter-spacing: -0.03em; }
 .home-hero-sub { font-size: 16px; font-weight: 600; color: rgba(255, 255, 255, 0.97); margin-top: 8px; }
-.home-hero-hl { display: flex; flex-direction: column; gap: 3px; font-size: 14.5px; font-weight: 550; margin-left: auto; text-align: right; }
+.home-hero-hl { display: flex; flex-direction: column; gap: 3px; font-size: 14.5px; font-weight: 550; margin-left: auto; text-align: right; color: rgba(255, 255, 255, 0.68); }
+.home-temp-high { color: #ffb27a; }
+.home-temp-low { color: #8fd0ff; }
 .home-hero-hl strong { font-size: 15.5px; font-weight: 700; }
 .home-conclusion {
   text-align: left;
@@ -938,7 +940,7 @@ button:active:not(:disabled) { transform: scale(0.97); }
   flex: 1;
   min-width: 0;
   font-size: 13.5px;
-  color: rgba(255, 255, 255, 0.9);
+  color: rgba(255, 255, 255, 0.68);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1109,6 +1111,8 @@ button:active:not(:disabled) { transform: scale(0.97); }
 .home-band-svg { display: block; width: 100%; height: auto; }
 .home-band-tick { font-size: 19px; fill: rgba(255, 255, 255, 0.8); }
 .home-band-extreme { font-size: 21px; font-weight: 700; fill: #fff; }
+.home-band-extreme.is-high { fill: #ffb27a; }
+.home-band-extreme.is-low { fill: #8fd0ff; }
 /* 日の出・日の入りは帯の下に時刻だけ。位置は時刻に対応させる */
 .home-band-sun-row {
   position: relative;
@@ -1134,7 +1138,7 @@ button:active:not(:disabled) { transform: scale(0.97); }
 }
 .home-band-readout > * { min-width: 0; }
 .home-dim { color: rgba(255, 255, 255, 0.9); }
-.home-precip { color: #fff; font-size: 13.5px; font-weight: 600; }
+.home-precip { color: #6db9f2; font-size: 13.5px; font-weight: 700; }
 /* 週間予報（気象庁・モデル共通の行組み）。
    日付・アイコン・降水確率・最低・温度バー・最高の列位置と行の高さを
    両表示で揃え、切替で跳ねないようにする */
@@ -1153,8 +1157,8 @@ button:active:not(:disabled) { transform: scale(0.97); }
 .home-daily-date { display: flex; flex-direction: column; line-height: 1.25; white-space: nowrap; }
 /* 信頼度など、日付の下に小さく添えるだけの注記 */
 .home-daily-sub { font-size: 10.5px; color: rgba(255, 255, 255, 0.82); }
-.home-daily-low { text-align: right; color: rgba(255, 255, 255, 0.97); }
-.home-daily-high { text-align: right; font-weight: 600; }
+.home-daily-low { text-align: right; color: #8fd0ff; }
+.home-daily-high { text-align: right; font-weight: 600; color: #ffb27a; }
 .home-temp-track {
   position: relative;
   height: 3px;
@@ -1166,7 +1170,7 @@ button:active:not(:disabled) { transform: scale(0.97); }
   top: 0;
   height: 100%;
   border-radius: 2px;
-  background: rgba(255, 255, 255, 0.92);
+  background: linear-gradient(90deg, #8fd0ff, #ffb27a);
 }
 .home-details { list-style: none; margin: 0; padding: 0; }
 .home-detail-row {
@@ -1492,7 +1496,7 @@ button:active:not(:disabled) { transform: scale(0.97); }
 .home-official-date { font-size: 15px; font-weight: 700; }
 .home-official-weather { font-size: 15px; line-height: 1.5; flex: 1 1 100%; order: 3; }
 .home-official-temp { font-size: 17px; font-weight: 700; white-space: nowrap; margin-left: auto; order: 2; }
-.home-official-pops { font-size: 13px; color: rgba(255, 255, 255, 0.88); flex: 1 1 100%; order: 4; }
+.home-official-pops { font-size: 13px; font-weight: 600; color: #6db9f2; flex: 1 1 100%; order: 4; }
 /* 週間予報の見出し行。気象庁/モデルの切替は装飾なしの文字で、
    選択中だけ太字＋下線にする（ピル・面は使わない） */
 .home-weekly-head {
