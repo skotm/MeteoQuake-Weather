@@ -12,9 +12,8 @@ import { searchLocalPlaces } from "../data/municipalities.js";
 import { aqiLabel, fetchAirQuality, fetchHomeWeather, isJapanLocation } from "../data/openMeteo.js";
 import {
   fetchNearestAmedas, fetchOfficialForecast, fetchTodayRecords, fetchWarnings, fetchWarningTimeline,
-  officialWaveEn, officialWindEn, resolveCityNames,
-  jmaWeatherIconCode, timeSeriesWeatherIconCode,
-  WARNING_LEVEL_COLOR, WARNING_LEVEL_TEXT, WIND_DIR_NAMES_EN, WIND_DIR_NAMES_JA, windDirName,
+  resolveCityNames, jmaWeatherIconCode,
+  WARNING_LEVEL_COLOR, WARNING_LEVEL_TEXT, windDirName,
 } from "../data/jma.js";
 import { WeatherIcon } from "../ui/weatherIcon.jsx";
 import { AmedasDetailPanel } from "../ui/amedasDetail.jsx";
@@ -678,7 +677,7 @@ function forecastDayLabel(t, locale, date, reportDatetime) {
   return relative ? `${relative} ${md}(${weekday})` : `${md}(${weekday})`;
 }
 
-// 気象庁公式予報のうち今日〜明後日と3時間時系列。週間は下の
+// 気象庁公式予報の今日〜明後日。週間は下の
 // WeeklySection に統合した（モデル週間と切替表示）。
 function OfficialForecastSection({ t, locale, settings, value, failed }) {
   const areaName = locale === "ja"
@@ -689,11 +688,6 @@ function OfficialForecastSection({ t, locale, settings, value, failed }) {
     ? `${Number(value.reportDatetime.slice(5, 7))}/${Number(value.reportDatetime.slice(8, 10))} ${value.reportDatetime.slice(11, 16)}`
     : "";
   const tempText = (day) => `${fmt(convertTemp(day.tempMax, settings.tempUnit), "°")} / ${fmt(convertTemp(day.tempMin, settings.tempUnit), "°")}`;
-  const windDirText = (direction) => {
-    if (!direction || locale === "ja") return direction ?? "";
-    const idx = WIND_DIR_NAMES_JA.indexOf(direction);
-    return idx >= 0 ? WIND_DIR_NAMES_EN[idx] : direction;
-  };
   return (
     <>
       {areaName ? <div className="home-official-area">{areaName}</div> : null}
@@ -712,66 +706,21 @@ function OfficialForecastSection({ t, locale, settings, value, failed }) {
             <strong className="home-official-temp">{tempText(day)}</strong>
             {day.pops.length > 0 && (
               <div className="home-official-pops">
-                {day.pops.map((slot) => (
-                  <span key={slot.dateTime}>
-                    {Number(slot.dateTime.slice(11, 13))}-{Number(slot.dateTime.slice(11, 13)) + 6} {fmt(slot.pop, "%")}
-                  </span>
-                ))}
-              </div>
-            )}
-            {day.wind && (locale === "ja" || officialWindEn(day.wind)) && (
-              <div className="home-official-sub">
-                {t.official.wind}: {locale === "ja" ? day.wind : officialWindEn(day.wind)}
-              </div>
-            )}
-            {day.wave && (locale === "ja" || officialWaveEn(day.wave)) && (
-              <div className="home-official-sub">
-                {t.official.wave}: {locale === "ja" ? day.wave : officialWaveEn(day.wave)}
+                {t.weather.precipitationProbability}{" "}
+                {day.pops.length === 1
+                  ? `${fmt(day.pops[0].pop, "%")}（${Number(day.pops[0].dateTime.slice(11, 13))}-${Number(day.pops[0].dateTime.slice(11, 13)) + 6}時）`
+                  : `${fmt(Math.max(...day.pops.map((slot) => slot.pop ?? 0)), "%")} → ${fmt(day.pops[day.pops.length - 1].pop, "%")}`}
               </div>
             )}
           </div>
         ))}
       </div>
-      <div className="home-official-heading">{t.official.timeSeries}</div>
-      {value.timeSeries ? (
-        <>
-          <div className="home-official-series">
-            {value.timeSeries.entries.map((entry, i) => {
-              const showDate = i === 0 || entry.dateTime.slice(11, 13) === "00";
-              return (
-                <div key={entry.dateTime} className="home-official-slot">
-                  <span className="home-official-slot-date">
-                    {showDate ? `${Number(entry.dateTime.slice(5, 7))}/${Number(entry.dateTime.slice(8, 10))}` : " "}
-                  </span>
-                  <strong>{Number(entry.dateTime.slice(11, 13))}:00</strong>
-                  <WeatherIcon code={timeSeriesWeatherIconCode(entry.weather)} size={26} alt={locale === "ja" ? entry.weather ?? "" : weatherCodeLabel(timeSeriesWeatherIconCode(entry.weather), locale)} />
-                  <span>{locale === "ja" ? entry.weather ?? "—" : weatherCodeLabel(timeSeriesWeatherIconCode(entry.weather), locale)}</span>
-                  <strong>{fmt(convertTemp(entry.temp, settings.tempUnit), "°")}</strong>
-                  <span className="home-precip">{fmt(entry.pop, "%")}</span>
-                  <span className="home-official-sub">
-                    {windDirText(entry.windDirection)}{" "}
-                    {fmt(convertWind(entry.windSpeed, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, entry.windSpeed % 1 ? 1 : 0)}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </>
-      ) : (
-        <p className="home-note" style={{ textAlign: "left" }}>{t.official.timeSeriesUnconfirmed}</p>
-      )}
       <div className="home-card-foot">
         <span>
           {t.official.source}
           {value.publishingOffice && reportTime
             ? ` · ${t.official.reported(locale === "ja" ? value.publishingOffice : "JMA", reportTime)}`
             : ""}
-          {` · ${t.official.popNote}`}
-          {value.timeSeries?.pointNameJa
-            ? ` · ${t.official.tempStation(locale === "ja" ? value.timeSeries.pointNameJa : value.timeSeries.pointNameEn ?? value.timeSeries.pointNameJa)}`
-            : value.tempStationName && locale === "ja"
-              ? ` · ${t.official.tempStation(value.tempStationName)}`
-              : ""}
           {failed || value.stale ? ` · ${t.warnings.stale}` : ""}
         </span>
       </div>
@@ -919,7 +868,7 @@ function WeeklySection({ t, locale, settings, japan, official, officialFailed, w
   );
 }
 
-// 統合週間と公式予報（今日〜明後日＋3時間時系列、折りたたみ）。
+// 統合週間と公式予報（今日〜明後日、折りたたみ）。
 // 公式データの取得はここで1回だけ行い、両セクションで共有する。
 function OfficialAndWeekly({ t, locale, location, settings, weather, weatherFailed }) {
   const japan = location && isJapanLocation(location);
@@ -1307,12 +1256,6 @@ function DayBand({ t, locale, settings, weather }) {
         <WeatherIcon code={entry.weatherCode} isDay={isDayAt(entry)} size={20} alt={weatherCodeLabel(entry.weatherCode, locale)} />
         <span>{weatherCodeLabel(entry.weatherCode, locale)}</span>
         <strong>{fmt(convertTemp(entry.temperature, settings.tempUnit), "°")}</strong>
-        <span className="home-precip">
-          {t.weather.precipitationProbability} {fmt(entry.precipitationProbability, "%")}
-        </span>
-        <span>
-          {t.weather.wind} {fmt(convertWind(entry.windSpeed, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}
-        </span>
       </div>
     </section>
   );
@@ -1924,7 +1867,6 @@ export default function HomeTab({ t, settings, locationActions }) {
               <div className="home-hero-hl">
                 <span>{t.weather.high} <strong>{fmt(convertTemp(today?.tempMax, settings.tempUnit), "°")}</strong></span>
                 <span>{t.weather.low} <strong>{fmt(convertTemp(today?.tempMin, settings.tempUnit), "°")}</strong></span>
-                <span>{t.weather.feelsLike} <strong>{fmt(convertTemp(current.apparentTemperature, settings.tempUnit), "°")}</strong></span>
               </div>
             </div>
             <div className="home-hero-sub">

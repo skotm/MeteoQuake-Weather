@@ -875,7 +875,7 @@ button:active:not(:disabled) { transform: scale(0.97); }
 .home-hero-main { display: flex; align-items: center; justify-content: flex-start; gap: 14px; }
 .home-hero-temp { font-size: 64px; font-weight: 200; line-height: 1; letter-spacing: -0.03em; }
 .home-hero-sub { font-size: 16px; font-weight: 600; color: rgba(255, 255, 255, 0.97); margin-top: 8px; }
-.home-hero-hl { display: flex; flex-direction: column; gap: 3px; font-size: 14.5px; font-weight: 550; }
+.home-hero-hl { display: flex; flex-direction: column; gap: 3px; font-size: 14.5px; font-weight: 550; margin-left: auto; text-align: right; }
 .home-hero-hl strong { font-size: 15.5px; font-weight: 700; }
 .home-conclusion {
   text-align: left;
@@ -889,9 +889,8 @@ button:active:not(:disabled) { transform: scale(0.97); }
   border-radius: 20px;
   padding: 14px 16px;
 }
-/* 下半分のセクションは面を持たず、上辺のヘアラインで区切るだけ */
+/* 区切りは線ではなく面の段差。素のセクションと薄い面の帯を交互に置く */
 .home-section {
-  border-top: 1px solid rgba(255, 255, 255, 0.35);
   padding: 12px 0 2px;
   min-width: 0;
   /* 面がない分、空アニメーションの光の上でも読めるよう薄い文字影だけ付ける */
@@ -912,9 +911,13 @@ button:active:not(:disabled) { transform: scale(0.97); }
   color: rgba(255, 255, 255, 0.97);
   margin-bottom: 10px;
 }
-/* 折りたたみ行。面・ピルは使わず、見出し＋要点1行＋シェブロンだけ。
-   区切りはHomeSectionの上辺ヘアライン */
-.home-fold { padding-top: 0; }
+/* 折りたたみ行は画面端までの薄い面の帯にまとめ、線では区切らない */
+.home-fold {
+  background: rgba(255, 255, 255, 0.07);
+  margin-inline: -16px;
+  padding: 0 16px;
+}
+.home-fold + .home-fold { margin-top: -14px; }
 .home-fold-head {
   appearance: none;
   border: 0;
@@ -1092,11 +1095,11 @@ button:active:not(:disabled) { transform: scale(0.97); }
   color: rgba(255, 255, 255, 0.97);
   margin-bottom: 10px;
 }
-/* 「今日の一日」はカードの箱を持たず、上下ヘアラインで区切るだけ。
-   帯自体も角丸なしの平らな面にする */
+/* 「今日の一日」は画面端までの薄い面の帯。線では区切らない */
 .home-band-card {
-  border-block: 1px solid rgba(255, 255, 255, 0.35);
-  padding: 10px 0 8px;
+  background: rgba(255, 255, 255, 0.07);
+  margin-inline: -16px;
+  padding: 14px 16px 10px;
 }
 .home-band-card .home-card-label { font-size: 11px; margin-bottom: 4px; }
 .home-band { touch-action: pan-y; cursor: ew-resize; outline: none; }
@@ -1145,7 +1148,6 @@ button:active:not(:disabled) { transform: scale(0.97); }
   padding: 6px 0;
   font-size: 15px;
 }
-.home-daily li + li { border-top: 1px solid rgba(255, 255, 255, 0.22); }
 .home-daily li.is-rest { min-height: 38px; font-size: 13.5px; color: rgba(255, 255, 255, 0.88); }
 .home-daily li.is-primary .home-daily-high { font-size: 16.5px; font-weight: 700; }
 .home-daily-date { display: flex; flex-direction: column; line-height: 1.25; white-space: nowrap; }
@@ -1175,7 +1177,6 @@ button:active:not(:disabled) { transform: scale(0.97); }
   padding: 8px 0;
   min-width: 0;
 }
-.home-detail-row + .home-detail-row { border-top: 1px solid rgba(255, 255, 255, 0.22); }
 .home-detail-label { font-size: 14px; color: rgba(255, 255, 255, 0.97); white-space: nowrap; }
 .home-detail-value { text-align: right; min-width: 0; }
 .home-detail-value strong { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -1486,18 +1487,12 @@ button:active:not(:disabled) { transform: scale(0.97); }
   text-decoration: underline #ffef00 2px;
   text-underline-offset: 3px;
 }
-.home-official-short { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.home-official-day { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
-.home-official-day + .home-official-day { border-left: 1px solid rgba(255, 255, 255, 0.22); padding-left: 10px; }
-.home-official-date { font-size: 13px; font-weight: 700; }
-.home-official-weather { font-size: 14px; line-height: 1.45; }
-.home-official-temp { font-size: 17px; font-weight: 600; white-space: nowrap; }
-.home-official-pops { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 11px; color: #fff; }
-.home-official-sub { font-size: 12px; line-height: 1.5; color: rgba(255, 255, 255, 0.97); }
-.home-official-heading {
-  font-size: 12px; font-weight: 700; letter-spacing: 0.08em;
-  color: rgba(255, 255, 255, 0.97); margin: 16px 0 6px;
-}
+.home-official-short { display: block; }
+.home-official-day { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 10px; min-width: 0; padding: 9px 0; }
+.home-official-date { font-size: 15px; font-weight: 700; }
+.home-official-weather { font-size: 15px; line-height: 1.5; flex: 1 1 100%; order: 3; }
+.home-official-temp { font-size: 17px; font-weight: 700; white-space: nowrap; margin-left: auto; order: 2; }
+.home-official-pops { font-size: 13px; color: rgba(255, 255, 255, 0.88); flex: 1 1 100%; order: 4; }
 /* 週間予報の見出し行。気象庁/モデルの切替は装飾なしの文字で、
    選択中だけ太字＋下線にする（ピル・面は使わない） */
 .home-weekly-head {
@@ -1520,13 +1515,6 @@ button:active:not(:disabled) { transform: scale(0.97); }
   outline: 2px solid rgba(255, 255, 255, 0.85); outline-offset: 2px;
 }
 .home-weekly-note { margin: 0; font-size: 13px; color: rgba(255, 255, 255, 0.97); }
-.home-official-series { display: flex; overflow-x: auto; padding-bottom: 6px; }
-.home-official-slot {
-  display: flex; flex-direction: column; align-items: center; gap: 3px;
-  min-width: 62px; padding: 2px 8px; font-size: 13px; text-align: center;
-}
-.home-official-slot + .home-official-slot { border-left: 1px solid rgba(255, 255, 255, 0.22); }
-.home-official-slot-date { font-size: 11px; color: rgba(255, 255, 255, 0.97); }
 .home-tide-summary { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; font-size: 15px; }
 .home-tide-summary strong { font-size: 26px; font-weight: 600; }
 .home-tide-svg { display: block; width: 100%; height: auto; margin-top: 4px; }
@@ -1810,22 +1798,6 @@ button:active:not(:disabled) { transform: scale(0.97); }
    風・波の文が縦に折れるので1日1行の行組みにする */
 @media (orientation: landscape) and (min-width: 700px) and (max-width: 1023px) {
   .home-columns { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); }
-  .home-official-short { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  .home-official-day {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 3px 10px;
-    padding: 8px 0;
-  }
-  .home-official-day + .home-official-day {
-    border-left: 0;
-    border-top: 1px solid rgba(255, 255, 255, 0.22);
-    padding-left: 0;
-  }
-  .home-official-date { flex: 0 0 92px; white-space: nowrap; }
-  .home-official-weather { flex: 1 1 110px; min-width: 0; }
-  .home-official-pops, .home-official-sub { flex: 1 1 100%; padding-left: 102px; }
 }
 
 @media (min-width: 1024px) {
