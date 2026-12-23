@@ -266,7 +266,7 @@ function AmedasCard({ t, locale, location, settings }) {
     ? fmt(value.precipitation1h, "mm", value.precipitation1h % 1 ? 1 : 0)
     : "";
   const summary = value
-    ? `${locale === "ja" ? value.nameJa : value.nameEn} ${fmt(convertTemp(value.temp, settings.tempUnit), "°", 1)} · ${t.weather.precipitation}${precipText}`
+    ? `${locale === "ja" ? value.nameJa : value.nameEn} ${fmt(convertTemp(value.temp, settings.tempUnit), "°", 1)}`
     : failed
       ? t.home.unconfirmedShort
       : t.weather.loading;
@@ -819,13 +819,13 @@ function WeeklySection({ t, locale, settings, japan, official, officialFailed, w
   // 気象庁・モデル共通の1行。列構成は 日付・アイコン・降水確率・最低・バー・最高。
   // 信頼度は日付の下に小さく添えるだけ（バッジ・ピルは使わない）。
   // 行の高さはCSS側で固定し、信頼度の有無で跳ねないようにする
-  const weeklyRow = ({ key, date, sub, iconCode, iconAlt, pop, tempMin, tempMax }) => {
+  const weeklyRow = ({ key, date, sub, iconCode, iconAlt, pop, tempMin, tempMax, primary }) => {
     // 気温が欠けている日（気象庁週間の初日など）はバーを描かない
     const hasTemps = Number.isFinite(tempMin) && Number.isFinite(tempMax);
     const barLeft = hasTemps ? clampPct(((tempMin - weekMin) / weekSpan) * 100) : 0;
     const barRight = hasTemps ? clampPct(((tempMax - weekMin) / weekSpan) * 100) : 0;
     return (
-      <li key={key}>
+      <li key={key} className={primary ? "is-primary" : "is-rest"}>
         <span className="home-daily-date">
           <span>{weeklyDateLabel(date)}</span>
           {sub ? <span className="home-daily-sub">{sub}</span> : null}
@@ -869,7 +869,7 @@ function WeeklySection({ t, locale, settings, japan, official, officialFailed, w
       {effective === "jma" ? (
         jmaDays.length > 0 ? (
           <ul className="home-daily">
-            {jmaDays.map((day) =>
+            {jmaDays.map((day, index) =>
               weeklyRow({
                 key: day.dateTime,
                 date: day.date,
@@ -883,6 +883,7 @@ function WeeklySection({ t, locale, settings, japan, official, officialFailed, w
                 pop: day.pop,
                 tempMin: day.tempMin,
                 tempMax: day.tempMax,
+                primary: index < 2,
               }),
             )}
           </ul>
@@ -897,7 +898,7 @@ function WeeklySection({ t, locale, settings, japan, official, officialFailed, w
         )
       ) : daily.length > 0 ? (
         <ul className="home-daily">
-          {daily.map((day) =>
+          {daily.map((day, index) =>
             weeklyRow({
               key: day.date,
               date: day.date,
@@ -907,6 +908,7 @@ function WeeklySection({ t, locale, settings, japan, official, officialFailed, w
               pop: day.precipitationProbability,
               tempMin: day.tempMin,
               tempMax: day.tempMax,
+              primary: index < 2,
             }),
           )}
         </ul>
@@ -1184,12 +1186,12 @@ function DayBand({ t, locale, settings, weather }) {
               </span>
             ))}
         </div>
-        <svg className="home-band-svg" viewBox={`0 0 ${W} 188`} role="img" aria-label={t.weather.dayBand}>
+        <svg className="home-band-svg" viewBox={`0 0 ${W} 214`} role="img" aria-label={t.weather.dayBand}>
           {nowHour != null && nowPoint && (
             <defs>
               {/* 現在時刻の輪の内側では曲線・現在線を描かない */}
-              <mask id="dayband-now-mask" maskUnits="userSpaceOnUse" x="0" y="0" width={W} height="188">
-                <rect x="0" y="0" width={W} height="188" fill="#fff" />
+              <mask id="dayband-now-mask" maskUnits="userSpaceOnUse" x="0" y="0" width={W} height="214">
+                <rect x="0" y="0" width={W} height="214" fill="#fff" />
                 <circle cx={xOf(nowHour)} cy={nowPoint.y} r="5" fill="#000" />
               </mask>
             </defs>
@@ -1198,21 +1200,23 @@ function DayBand({ t, locale, settings, weather }) {
           {dayLeft != null && dayRight != null && dayRight > dayLeft && (
             <rect x={dayLeft} y={bandTop} width={dayRight - dayLeft} height={bandBottom - bandTop} fill="rgba(255,255,255,0.09)" />
           )}
+          {/* 降水確率は帯の下段に分離した細バーで示す */}
+          <line x1="0" y1={bandBottom + 8} x2={W} y2={bandBottom + 8} stroke="rgba(255,255,255,0.18)" strokeWidth="1" />
           {hours.map((hour) => {
             const h = hourOf(hour.time);
             if (h == null) return null;
             const prob = hour.precipitationProbability ?? (hour.precipitation > 0 ? 60 : 0);
             if (!prob) return null;
-            const height = Math.max(4, (prob / 100) * 26);
+            const height = Math.max(3, (prob / 100) * 20);
             return (
               <rect
                 key={hour.time}
-                x={xOf(h) - 7}
-                y={bandBottom - height}
-                width="14"
+                x={xOf(h) - 4}
+                y={bandBottom + 30 - height}
+                width="8"
                 height={height}
-                fill="#7fb2d9"
-                opacity="0.55"
+                fill="#6db9f2"
+                opacity="0.8"
               />
             );
           })}
@@ -1226,6 +1230,20 @@ function DayBand({ t, locale, settings, weather }) {
               mask={nowPoint ? "url(#dayband-now-mask)" : undefined}
             />
           )}
+          {points.length > 1 && (() => {
+            const hi = points.reduce((a, b) => (b.hour.temperature > a.hour.temperature ? b : a));
+            const lo = points.reduce((a, b) => (b.hour.temperature < a.hour.temperature ? b : a));
+            return (
+              <>
+                <text x={Math.min(W - 30, Math.max(30, hi.x))} y={Math.max(16, hi.y - 12)} textAnchor="middle" className="home-band-extreme">
+                  {fmt(convertTemp(hi.hour.temperature, settings.tempUnit), "°")}
+                </text>
+                <text x={Math.min(W - 30, Math.max(30, lo.x))} y={Math.min(bandBottom - 6, lo.y + 26)} textAnchor="middle" className="home-band-extreme">
+                  {fmt(convertTemp(lo.hour.temperature, settings.tempUnit), "°")}
+                </text>
+              </>
+            );
+          })()}
           {[sunriseHour, sunsetHour].map((hour, i) =>
             hour == null ? null : (
               <line
@@ -1258,7 +1276,7 @@ function DayBand({ t, locale, settings, weather }) {
             <text
               key={h}
               x={xOf(h)}
-              y={bandBottom + 28}
+              y={bandBottom + 54}
               textAnchor="middle"
               className="home-band-tick"
             >
@@ -1903,27 +1921,16 @@ export default function HomeTab({ t, settings, locationActions }) {
             <div className="home-hero-main">
               <WeatherIcon code={current.weatherCode} isDay={current.isDay} size={54} alt={weatherCodeLabel(current.weatherCode, locale)} />
               <div className="home-hero-temp">{fmt(convertTemp(current.temperature, settings.tempUnit), "°")}</div>
-              <div className="home-date">{todayLabel(locale, current?.time)}</div>
+              <div className="home-hero-hl">
+                <span>{t.weather.high} <strong>{fmt(convertTemp(today?.tempMax, settings.tempUnit), "°")}</strong></span>
+                <span>{t.weather.low} <strong>{fmt(convertTemp(today?.tempMin, settings.tempUnit), "°")}</strong></span>
+                <span>{t.weather.feelsLike} <strong>{fmt(convertTemp(current.apparentTemperature, settings.tempUnit), "°")}</strong></span>
+              </div>
             </div>
             <div className="home-hero-sub">
-              <span className="home-hero-sub-a">
-                {weatherCodeLabel(current.weatherCode, locale)} · {t.weather.high} {fmt(convertTemp(today?.tempMax, settings.tempUnit), "°")}
-              </span>
-              <span className="home-hero-sub-sep">{" · "}</span>
-              <span className="home-hero-sub-b">
-                {t.weather.low} {fmt(convertTemp(today?.tempMin, settings.tempUnit), "°")} · {t.weather.feelsLike}{" "}
-                {fmt(convertTemp(current.apparentTemperature, settings.tempUnit), "°")}
-              </span>
+              {weatherCodeLabel(current.weatherCode, locale)} · {todayLabel(locale, current?.time)}
             </div>
           </div>
-
-          <DayBand
-            key={`${location.id}:${weather.todayHourly?.[0]?.time?.slice(0, 10) ?? ""}`}
-            t={t}
-            locale={locale}
-            settings={settings}
-            weather={weather}
-          />
 
           <p className="home-conclusion">
             {rainText}
@@ -1934,6 +1941,15 @@ export default function HomeTab({ t, settings, locationActions }) {
               </>
             )}
           </p>
+
+          <DayBand
+            key={`${location.id}:${weather.todayHourly?.[0]?.time?.slice(0, 10) ?? ""}`}
+            t={t}
+            locale={locale}
+            settings={settings}
+            weather={weather}
+          />
+
           </div>
 
           <div className="home-col">
@@ -1950,15 +1966,12 @@ export default function HomeTab({ t, settings, locationActions }) {
           <FoldSection
             foldKey="details"
             title={t.tiles.title}
-            summary={[
-              `${t.weather.wind} ${windDirName(
-                current.windDirection == null
-                  ? null
-                  : ((Math.round(current.windDirection / 22.5) - 1 + 16) % 16) + 1,
-                locale,
-              ) ?? ""} ${fmt(convertWind(current.windSpeed, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}`.trim(),
-              `${t.weather.humidity}${fmt(current.humidity, "%")}`,
-            ].join(" · ")}
+            summary={`${t.weather.wind} ${windDirName(
+              current.windDirection == null
+                ? null
+                : ((Math.round(current.windDirection / 22.5) - 1 + 16) % 16) + 1,
+              locale,
+            ) ?? ""} ${fmt(convertWind(current.windSpeed, settings.windUnit), ` ${windUnitLabel(settings.windUnit)}`, 1)}`.trim()}
           >
             <ul className="home-details">
               <DetailRow
