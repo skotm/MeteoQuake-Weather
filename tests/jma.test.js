@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   forecastAreaFromCityCode, forecastFetchOfficeCode, groupWarningKinds, jmaWeatherIconCode,
-  jmaWeatherLabel,
+  JMA_WEATHER_LABELS, jmaWeatherLabel, jmaWeatherLabelEn,
   matchCityCode, nearestStation, normalizeForecast, normalizeTimeSeries, normalizeWarnings,
   normalizeWarningTimeline, officeForLocation, parseExtremeCsv, prefectureForCityCode,
   timeSeriesWeatherIconCode, timelineLevel,
@@ -424,6 +424,22 @@ test("forecast office redirects and weather icon codes", () => {
   assert.equal(jmaWeatherIconCode("209"), 45);
   assert.equal(jmaWeatherLabel("218"), "曇後雨か雪");
   assert.equal(jmaWeatherLabel("999"), null);
+  // 英語文言はアイコン用コード経由にせず、遷移を残してコード単位で訳す
+  assert.equal(jmaWeatherLabelEn("212"), "Cloudy → brief rain");
+  assert.equal(jmaWeatherLabelEn("212", true), "Cloudy, later brief rain");
+  assert.equal(jmaWeatherLabelEn("218"), "Cloudy → rain or snow");
+  assert.equal(jmaWeatherLabelEn("101"), "Sunny · occasional clouds");
+  assert.equal(
+    jmaWeatherLabelEn("231", true),
+    "Cloudy, fog or drizzle offshore and along the coast",
+  );
+  assert.equal(jmaWeatherLabelEn("999"), null);
+  assert.equal(jmaWeatherLabelEn(null), null);
+  // 日本語ラベルのある全コードに英語（短縮・忠実文）がある
+  for (const code of Object.keys(JMA_WEATHER_LABELS)) {
+    assert.ok(jmaWeatherLabelEn(code), `missing short EN label for ${code}`);
+    assert.ok(jmaWeatherLabelEn(code, true), `missing full EN label for ${code}`);
+  }
   assert.equal(timeSeriesWeatherIconCode("雨"), 61);
   assert.equal(timeSeriesWeatherIconCode("雪"), 71);
   assert.equal(timeSeriesWeatherIconCode("くもり"), 3);

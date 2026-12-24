@@ -12,7 +12,7 @@ import { searchLocalPlaces } from "../data/municipalities.js";
 import { aqiLabel, fetchAirQuality, fetchHomeWeather, isJapanLocation } from "../data/openMeteo.js";
 import {
   fetchNearestAmedas, fetchOfficialForecast, fetchTodayRecords, fetchWarnings, fetchWarningTimeline,
-  resolveCityNames, jmaWeatherIconCode,
+  resolveCityNames, jmaWeatherIconCode, jmaWeatherLabelEn,
   WARNING_LEVEL_COLOR, WARNING_LEVEL_TEXT, windDirName,
 } from "../data/jma.js";
 import { WeatherIcon } from "../ui/weatherIcon.jsx";
@@ -699,10 +699,10 @@ function OfficialForecastSection({ t, locale, settings, value, failed }) {
             <WeatherIcon
               code={jmaWeatherIconCode(day.weatherCode)}
               size={34}
-              alt={locale === "ja" ? day.weather ?? "" : weatherCodeLabel(jmaWeatherIconCode(day.weatherCode), locale)}
+              alt={locale === "ja" ? day.weather ?? "" : jmaWeatherLabelEn(day.weatherCode, true) ?? ""}
             />
             <div className="home-official-weather">
-              {locale === "ja" ? day.weather ?? "—" : weatherCodeLabel(jmaWeatherIconCode(day.weatherCode), locale)}
+              {locale === "ja" ? day.weather ?? "—" : jmaWeatherLabelEn(day.weatherCode) ?? "—"}
             </div>
             <strong className="home-official-temp">{tempText(day)}</strong>
             {day.pops.length > 0 && (
@@ -829,7 +829,7 @@ function WeeklySection({ t, locale, settings, japan, official, officialFailed, w
                     ? t.official.tempFromShort
                     : null,
                 iconCode: jmaWeatherIconCode(day.weatherCode),
-                iconAlt: locale === "ja" ? day.weather ?? "" : weatherCodeLabel(jmaWeatherIconCode(day.weatherCode), locale),
+                iconAlt: locale === "ja" ? day.weather ?? "" : jmaWeatherLabelEn(day.weatherCode, true) ?? "",
                 pop: day.pop,
                 tempMin: day.tempMin,
                 tempMax: day.tempMax,
@@ -906,7 +906,7 @@ function OfficialAndWeekly({ t, locale, location, settings, weather, weatherFail
           forecastDayLabel(t, locale, firstDay.date, value.reportDatetime).split(" ")[0],
           locale === "ja"
             ? firstDay.weather?.replace(/\s+/g, "")
-            : weatherCodeLabel(jmaWeatherIconCode(firstDay.weatherCode), locale),
+            : jmaWeatherLabelEn(firstDay.weatherCode),
           firstDay.tempMax != null
             ? `${t.weather.high}${fmt(convertTemp(firstDay.tempMax, settings.tempUnit), "°")}`
             : null,
