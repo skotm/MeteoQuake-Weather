@@ -691,6 +691,24 @@ button:active:not(:disabled) { transform: scale(0.97); }
   border-bottom: 1px solid rgba(255, 255, 255, 0.35);
 }
 .home-note { text-align: center; font-size: 13px; color: rgba(255, 255, 255, 0.92); margin: 0; }
+/* 読み込みスケルトン: 最終形の場所を薄い面で確保する。シマーは使わず
+   明滅だけ。バーは読み上げ対象外（SkeletonStatus側でラベルを出す） */
+.sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+.skel-bar {
+  display: block;
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  animation: skel-pulse 1.5s ease-in-out infinite alternate;
+}
+@keyframes skel-pulse { from { opacity: 0.5; } to { opacity: 1; } }
+.home-skel-hero-main { display: flex; align-items: center; gap: 14px; min-height: 64px; }
+.home-skel-hl { display: flex; flex-direction: column; gap: 6px; margin-left: auto; align-items: flex-end; }
+.home-skel-conclusion { display: flex; flex-direction: column; gap: 11px; padding: 5px 0; }
+.home-skel-band-plot { width: 100%; aspect-ratio: 720 / 214; border-radius: 10px; background: rgba(255, 255, 255, 0.12); }
+.home-skel-official-day { padding: 9px 0; display: flex; flex-direction: column; gap: 8px; }
 /* 警報: レベル色の全幅帯（画面端まで・角丸なし）。種類名＋範囲＋発表時刻の1行 */
 .home-warning, .home-warning-plain {
   /* .app-main の左右16pxパディングを打ち消して画面端まで伸ばす */
@@ -1618,6 +1636,7 @@ button:active:not(:disabled) { transform: scale(0.97); }
   .home-sky-layer.is-fading-in { animation-duration: 1ms; }
   .update-banner { animation-name: content-fade; }
   .warning-accordion-body { animation-name: content-fade; }
+  .skel-bar { animation: none; }
 }
 
 /* 列ラッパーは縦画面では素通し（既存の縦積みを変えない） */
@@ -1846,6 +1865,7 @@ button:active:not(:disabled) { transform: scale(0.97); }
   }
   .home-hero-temp { font-size: 44px; }
   .home-hero-sub { margin-top: 0; align-self: center; }
+  .home-skel-hero-sub { width: 96px !important; margin-top: 0 !important; align-self: center; }
   .home-hero-sub-a, .home-hero-sub-b { display: block; }
   .home-hero-sub-sep { display: none; }
   /* 帯のアイコン行は省く（SVGを縮めるとアイコン位置とずれるため） */

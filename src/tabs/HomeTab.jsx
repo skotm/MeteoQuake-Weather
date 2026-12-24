@@ -16,6 +16,7 @@ import {
   WARNING_LEVEL_COLOR, WARNING_LEVEL_TEXT, windDirName,
 } from "../data/jma.js";
 import { WeatherIcon } from "../ui/weatherIcon.jsx";
+import { SkeletonBar, SkeletonStatus } from "../ui/skeleton.jsx";
 import { AmedasDetailPanel } from "../ui/amedasDetail.jsx";
 import { WarningTimeline } from "../ui/warningTimeline.jsx";
 import { parseAmedasLatestTime } from "../data/amedas.js";
@@ -140,6 +141,73 @@ function FoldSection({ foldKey, title, summary, children, id, className = "", fo
   );
 }
 
+// 読み込みスケルトン群。最終形と同じ列組み・高さで場所を確保し、
+// データ到着で画面が跳ねないようにする。失敗時はスケルトンにせず
+// 「未確認」の文字を出す（取得中と失敗を区別する既存方針のまま）。
+function WeeklySkeleton({ label }) {
+  return (
+    <SkeletonStatus label={label}>
+      <ul className="home-daily" aria-hidden="true">
+        {Array.from({ length: 7 }, (_, i) => (
+          <li key={i} className={i < 2 ? "is-primary" : "is-rest"}>
+            <SkeletonBar style={{ width: 62, height: 14 }} />
+            <SkeletonBar style={{ width: 26, height: 26, borderRadius: "50%", justifySelf: "center" }} />
+            <SkeletonBar style={{ width: 26, height: 12 }} />
+            <SkeletonBar style={{ width: 22, height: 12, justifySelf: "end" }} />
+            <span className="home-temp-track" />
+            <SkeletonBar style={{ width: 22, height: 12, justifySelf: "end" }} />
+          </li>
+        ))}
+      </ul>
+    </SkeletonStatus>
+  );
+}
+
+function OfficialSkeleton({ label }) {
+  return (
+    <SkeletonStatus label={label}>
+      <div aria-hidden="true">
+        {Array.from({ length: 3 }, (_, i) => (
+          <div key={i} className="home-skel-official-day">
+            <SkeletonBar style={{ width: 92, height: 14 }} />
+            <SkeletonBar style={{ width: "58%", height: 14 }} />
+          </div>
+        ))}
+      </div>
+    </SkeletonStatus>
+  );
+}
+
+// ホーム左カラム（ヒーロー・結論文・今日の一日）のスケルトン。
+function HomeHeroSkeleton({ t }) {
+  return (
+    <SkeletonStatus label={t.weather.loading}>
+      <div aria-hidden="true">
+        <div className="home-hero">
+          <div className="home-skel-hero-main">
+            <SkeletonBar style={{ width: 54, height: 54, borderRadius: "50%", flex: "none" }} />
+            <SkeletonBar style={{ width: 118, height: 46, borderRadius: 12, flex: "none" }} />
+            <div className="home-skel-hl">
+              <SkeletonBar style={{ width: 56, height: 14 }} />
+              <SkeletonBar style={{ width: 56, height: 14 }} />
+            </div>
+          </div>
+          <SkeletonBar className="home-skel-hero-sub" style={{ width: 168, height: 16, marginTop: 12 }} />
+        </div>
+        <div className="home-skel-conclusion">
+          <SkeletonBar style={{ width: "72%", height: 14 }} />
+          <SkeletonBar style={{ width: "54%", height: 14 }} />
+        </div>
+        <section className="home-band-card">
+          <div className="home-card-label">{t.weather.dayBand}</div>
+          <SkeletonBar className="home-skel-band-plot" />
+          <SkeletonBar style={{ width: "46%", height: 14, marginTop: 10 }} />
+        </section>
+      </div>
+    </SkeletonStatus>
+  );
+}
+
 // 詳細の1行。ラベル左・値右の表組み。
 function DetailRow({ label, value, sub }) {
   return (
@@ -170,8 +238,16 @@ function WarningBanner({ t, locale, location, onCityResolved }) {
   }, [resolvedCity?.code, location?.id, location?.cityCode]);
   if (!japan || value === false) return null; // 日本国外・区域不明は出さない
   if (value === null) {
-    // 取得中・失敗は明示し、正常に見せない。
-    return <p className="home-warning-plain">{failed ? t.warnings.unconfirmed : t.warnings.loading}</p>;
+    // 取得中・失敗は明示し、正常に見せない。取得中は帯の高さを保つ
+    // スケルトンにし、失敗は文字で残す。
+    if (failed) return <p className="home-warning-plain">{t.warnings.unconfirmed}</p>;
+    return (
+      <div className="home-warning-plain">
+        <SkeletonStatus label={t.warnings.loading}>
+          <SkeletonBar style={{ width: 190, height: 13 }} />
+        </SkeletonStatus>
+      </div>
+    );
   }
   // 範囲の区別だけ小さく残す（市区町村特定か、都道府県単位のフォールバックか）。
   const scope = value.city
@@ -837,13 +913,11 @@ function WeeklySection({ t, locale, settings, japan, official, officialFailed, w
               }),
             )}
           </ul>
+        ) : official === null && !officialFailed ? (
+          <WeeklySkeleton label={t.official.loading} />
         ) : (
           <p className="home-weekly-note">
-            {official === false
-              ? t.official.areaUnknown
-              : official === null && !officialFailed
-                ? t.official.loading
-                : t.official.unconfirmed}
+            {official === false ? t.official.areaUnknown : t.official.unconfirmed}
           </p>
         )
       ) : daily.length > 0 ? (
@@ -862,8 +936,10 @@ function WeeklySection({ t, locale, settings, japan, official, officialFailed, w
             }),
           )}
         </ul>
+      ) : weatherFailed ? (
+        <p className="home-weekly-note">{t.weather.unconfirmed}</p>
       ) : (
-        <p className="home-weekly-note">{weatherFailed ? t.weather.unconfirmed : t.weather.loading}</p>
+        <WeeklySkeleton label={t.weather.loading} />
       )}
     </HomeSection>
   );
@@ -879,8 +955,18 @@ function OfficialAndWeekly({ t, locale, location, settings, weather, weatherFail
     60 * 60 * 1000,
   );
   if (!japan) {
-    // 海外地点はモデル週間だけ（モデル未取得時はホーム側の注記に任せる）
-    return weather ? (
+    // 海外地点はモデル週間だけ。取得中は週間スケルトンで場所を保つ
+    if (!weather) {
+      return (
+        <HomeSection>
+          <div className="home-card-label">{t.weather.daily}</div>
+          {weatherFailed
+            ? <p className="home-weekly-note">{t.weather.unconfirmed}</p>
+            : <WeeklySkeleton label={t.weather.loading} />}
+        </HomeSection>
+      );
+    }
+    return (
       <WeeklySection
         t={t}
         locale={locale}
@@ -891,7 +977,7 @@ function OfficialAndWeekly({ t, locale, location, settings, weather, weatherFail
         weather={weather}
         weatherFailed={weatherFailed}
       />
-    ) : null;
+    );
   }
   // 折りたたみ行の要点は公式予報から作る（例: 今日 晴れ 最高12°）。
   // 夕方発表では当日の最高気温が無いので、最高気温がある最初の日を使う。
@@ -927,7 +1013,9 @@ function OfficialAndWeekly({ t, locale, location, settings, weather, weatherFail
         {value === false ? (
           <p className="home-note" style={{ margin: 0 }}>{t.official.areaUnknown}</p>
         ) : value === null ? (
-          <p className="home-note" style={{ margin: 0 }}>{failed ? t.official.unconfirmed : t.official.loading}</p>
+          failed
+            ? <p className="home-note" style={{ margin: 0 }}>{t.official.unconfirmed}</p>
+            : <OfficialSkeleton label={t.official.loading} />
         ) : (
           <OfficialForecastSection t={t} locale={locale} settings={settings} value={value} failed={failed} />
         )}
@@ -1845,18 +1933,25 @@ export default function HomeTab({ t, settings, locationActions }) {
       {!location ? (
         <FirstLocationPanel t={t} settings={settings} locationActions={locationActions} />
       ) : !weather ? (
-        <>
-          <p className="home-note">{failed ? t.weather.unconfirmed : t.weather.loading}</p>
-          {/* モデル側が取得できなくても公式予報と週間は独立して表示する */}
-          <OfficialAndWeekly
-            t={t}
-            locale={locale}
-            location={location}
-            settings={settings}
-            weather={null}
-            weatherFailed={failed}
-          />
-        </>
+        // 取得中は最終形と同じ列組みでスケルトンを置き、到着時の跳ねをなくす。
+        // 公式予報と週間はモデル側と独立して表示する。失敗時は文字で明示する。
+        <div className="home-columns">
+          <div className="home-col home-col-left">
+            {failed
+              ? <p className="home-note">{t.weather.unconfirmed}</p>
+              : <HomeHeroSkeleton t={t} />}
+          </div>
+          <div className="home-col">
+            <OfficialAndWeekly
+              t={t}
+              locale={locale}
+              location={location}
+              settings={settings}
+              weather={null}
+              weatherFailed={failed}
+            />
+          </div>
+        </div>
       ) : (
         <>
         <div className="home-columns">
