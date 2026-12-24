@@ -24,6 +24,7 @@ import { startVisiblePolling } from "../data/visiblePolling.js";
 import { convertTemp, convertWind, windUnitLabel } from "../data/units.js";
 import { clothingAdvice, dryingIndex, dryingLabel, moonPhase, rainCountdown } from "../data/indices.js";
 import { skyGradient, skyScene, sunPhase } from "../data/sky.js";
+import { PERMIT_REVIEW_HOLD } from "../state/featureFlags.js";
 import { SkyCanvas } from "../ui/skyCanvas.jsx";
 import { fetchTide, jstDateStr, jstDayLabel, jstTimeLabel } from "../data/tide.js";
 import {
@@ -1778,7 +1779,7 @@ export default function HomeTab({ t, settings, locationActions }) {
 
   const drying = current ? dryingIndex(current) : null;
   const moon = moonPhase();
-  const rain = weather ? rainCountdown(weather.hourly, current.precipitation) : null;
+  const rain = !PERMIT_REVIEW_HOLD && weather ? rainCountdown(weather.hourly, current.precipitation) : null;
   const rainText = !rain
     ? ""
     : rain.kind === "starts"

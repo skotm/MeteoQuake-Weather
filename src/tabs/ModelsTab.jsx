@@ -42,6 +42,7 @@ import {
 } from "../data/models.js";
 import { COASTLINE_RINGS } from "../data/coastline.js";
 import { METEOGRAM_LAYOUT_IDS, fetchEcmwfMeteogram } from "../data/ecmwfMeteogram.js";
+import { PERMIT_REVIEW_HOLD } from "../state/featureFlags.js";
 
 const STORAGE_KEY = "mqw.models.selected";
 const RANGE_KEY = "mqw.models.rangeDays";
@@ -1895,7 +1896,16 @@ export default function ModelsTab({ t, settings, locationActions }) {
         </p>
       </Glass>
 
-      <EnsembleSection t={t} locale={locale} location={location} rangeDays={rangeDays} settings={settings} />
+      {PERMIT_REVIEW_HOLD ? (
+        <Glass className="panel models-panel" radius={20}>
+          <div className="models-map-head">
+            <h2>{t.models.ensembleTitle}</h2>
+          </div>
+          <p className="weather-foot" style={{ color: tokens.textSecondary }}>{t.models.ensembleHold}</p>
+        </Glass>
+      ) : (
+        <EnsembleSection t={t} locale={locale} location={location} rangeDays={rangeDays} settings={settings} />
+      )}
       <MeteogramSection t={t} location={location} />
       <ProfileSection t={t} location={location} cursor={cursor} dataTimes={data?.times} settings={settings} />
       <MapComparison t={t} locale={locale} runTimes={runTimes} />

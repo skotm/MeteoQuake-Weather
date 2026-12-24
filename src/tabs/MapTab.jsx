@@ -53,6 +53,7 @@ import { weatherCodeLabel } from "../data/weatherCodes.js";
 import { WeatherIcon } from "../ui/weatherIcon.jsx";
 import { focusMapBounds, focusMapPoint } from "../ui/mapFocus.js";
 import { createGifEncoder, gifOutputSize } from "../ui/gifExport.js";
+import { PERMIT_REVIEW_HOLD } from "../state/featureFlags.js";
 
 // 代替配色のタイル変換用プロトコル。標準配色では使わない（元のURLを
 // そのまま地図へ渡す）。取得したタイルの色だけを置き換えるので、
@@ -882,6 +883,8 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
   const [particleMode, setParticleMode] = useState(restored.elements.particleMode);
   const [particleDensity, setParticleDensity] = useState(restored.elements.particleDensity);
   const [modelInterp, setModelInterp] = useState(restored.elements.modelInterp);
+  // 一時停止中は保存済み設定がオンでも格子セル表示に固定する（設定自体は保持）。
+  const effectiveModelInterp = PERMIT_REVIEW_HOLD ? "off" : modelInterp;
   const [ecmwfOn, setEcmwfOn] = useState(restored.layers.ecmwf);
   const [ecmwfVar, setEcmwfVar] = useState(restored.elements.ecmwfVar);
   const [ecmwfKind, setEcmwfKind] = useState(restored.elements.ecmwfKind);
@@ -2015,6 +2018,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
       // その地点の天気を出す。閉じるボタンで閉じ、別の場所をタップ
       // すれば置き換わる。
       const showPointWeather = async () => {
+        if (PERMIT_REVIEW_HOLD) { setTapInfo(null); setTapWeather(null); return; }
         setTapInfo(null);
         setTapWeather({ status: "loading", latitude: event.lngLat.lat, longitude: event.lngLat.lng });
         try {
@@ -2320,7 +2324,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
         const values = modelFieldValuesAtTime(modelData, modelVar, modelIndex);
         const beforeId = ["pref-line", "world-line", "place-label-pref"]
           .find((id) => map.getLayer(id));
-        if (modelInterp === "on") {
+        if (effectiveModelInterp === "on") {
           // 補間表示: 双線形補間の画素列を画像ソースで重ねる。
           // 自前生成のdata URLなので共有時のcanvas汚染もない。
           const image = modelFillImageData(values, modelVar);
@@ -2421,7 +2425,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
     let alive = true;
     applyToMap(map, apply, () => alive);
     return () => { alive = false; };
-  }, [modelOn, modelData, modelVar, modelIndex, modelInterp, mode, mapAttempt, settings.tempUnit]);
+  }, [modelOn, modelData, modelVar, modelIndex, effectiveModelInterp, mode, mapAttempt, settings.tempUnit]);
 
   // 風パーティクル。任意オン・画面範囲＋余白で発生・密度4段階・
   // フレーム時間が目標を超え続けたら自動で間引く。非表示/
@@ -3316,7 +3320,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
               </div>
             </div>
             <div style={{ color: tokens.textSecondary, fontSize: 11 }}>
-              {modelInterp === "on" ? t.map.modelInterpNote : t.map.modelCellNote}
+              {effectiveModelInterp === "on" ? t.map.modelInterpNote : t.map.modelCellNote}
             </div>
           </>
         ) : def.kind === "contour" ? (
@@ -3807,7 +3811,7 @@ export default function MapTab({ t, settings, locationActions, visible = true, o
           ))}
         </div>
         <div className="map-layer-options">
-          {optionChip(
+          {!PERMIT_REVIEW_HOLD && optionChip(
             "interp", t.map.modelInterp, modelInterp === "on",
             () => setModelInterp((prev) => (prev === "on" ? "off" : "on")),
           )}

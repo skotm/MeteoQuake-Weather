@@ -245,6 +245,7 @@ export default {
     prevRunNote: "薄い線が前回ラン（初期時刻はモデルごとに違う）。開いた時だけ取得し1時間キャッシュ（1回でAPI約{cost}回分）。",
     prevRunFailed: "前回ラン取得不可",
     ensembleTitle: "アンサンブル",
+    ensembleHold: "表示方法の確認のため一時停止中です。",
     ensembleNote: "{model}（{org}）{members}メンバーの天気種類の割合、気温の平均と10〜90%帯、降水確率（0.1mm/h超の割合）。開いた時だけ取得し1時間キャッシュ（モデル切替ごとに1回でAPI約{cost}回分）。",
     ensembleWeather: "天気種類の割合（%）",
     ensembleWeatherNote: "メンバーごとに雲量・降水・降雪・気温から判定した独自目安で、公式予報ではありません。▲は雷の目安（雷コード、またはCAPEと強い降水の同時出現）が10%以上の時刻。",

@@ -251,6 +251,7 @@ export default {
     prevRunNote: "Faint lines are the previous run (initialisation times differ by model). Fetched only when enabled, 1-hour cache (about {cost} API calls).",
     prevRunFailed: "previous run unavailable",
     ensembleTitle: "Ensemble",
+    ensembleHold: "Temporarily paused while we check how this may be shown.",
     ensembleNote: "{model} ({org}), {members} members: weather-type shares, temperature mean and 10–90% band, and precipitation probability (share above 0.1 mm/h). Fetched only when opened, 1-hour cache (about {cost} API calls per model switch).",
     ensembleWeather: "Weather-type share (%)",
     ensembleWeatherNote: "Our own estimate, classifying each member by cloud cover, precipitation, snowfall and temperature; not an official forecast. ▲ marks times when the thunder indicator (thunder code, or high CAPE with heavy precipitation) reaches 10%.",
