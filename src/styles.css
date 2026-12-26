@@ -429,13 +429,13 @@ button:active:not(:disabled) { transform: scale(0.97); }
   font-variant-numeric: tabular-nums; cursor: pointer;
 }
 .map-frame-track { flex: 1; min-width: 0; }
-.map-time-bar .map-frame-track input[type="range"] { margin: 2px 0 0; }
-.map-frame-ticks { position: relative; height: 8px; margin: 1px 7px 0; pointer-events: none; }
+.map-time-bar .map-frame-track input[type="range"] { height: 30px; margin: 0; }
+.map-frame-ticks { position: relative; height: 10px; margin: 0 7px; pointer-events: none; }
 .map-frame-ticks span {
-  position: absolute; top: 2px; width: 1px; height: 5px; border-radius: 1px;
+  position: absolute; top: 3px; width: 1px; height: 7px; border-radius: 1px;
   transform: translateX(-50%); background: rgba(128, 140, 155, 0.45);
 }
-.map-frame-ticks span.is-now { top: 0; width: 2px; height: 8px; background: #0a84ff; }
+.map-frame-ticks span.is-now { top: 0; width: 2px; height: 10px; background: #0a84ff; }
 .map-rain-legend-block { margin-top: 8px; }
 .map-rain-legend { margin-top: 5px; }
 .map-rain-legend-bar { display: flex; height: 7px; border-radius: 2px; overflow: hidden; }
@@ -589,7 +589,7 @@ button:active:not(:disabled) { transform: scale(0.97); }
 .map-time-head strong { white-space: nowrap; }
 .map-time-head span { font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .map-time-bar .map-frame-slider { margin-top: 0; }
-.map-time-bar .map-play-button, .map-time-bar .map-speed-button { width: 28px; height: 28px; }
+.map-time-bar .map-play-button, .map-time-bar .map-speed-button { width: 32px; height: 32px; }
 .map-time-bar .map-speed-button { width: auto; min-width: 38px; }
 .terms-body p { font-size: 14px; }
 .tab-order-row { display: flex; align-items: center; gap: 8px; padding: 10px 4px; }
@@ -1880,7 +1880,7 @@ button:active:not(:disabled) { transform: scale(0.97); }
   overflow-x: auto; scrollbar-width: none; padding: 0 2px 6px;
 }
 .map-tool-row::-webkit-scrollbar { display: none; }
-.map-tool-button, .map-retry-button, .map-step-button {
+.map-tool-button, .map-retry-button {
   appearance: none; background: transparent; border: 1px solid;
   border-radius: 999px; cursor: pointer; flex: none;
 }
@@ -1893,8 +1893,6 @@ button:active:not(:disabled) { transform: scale(0.97); }
 .map-share-row label { display: inline-flex; align-items: center; gap: 5px; }
 .map-retry-button { padding: 2px 10px; font-size: 11.5px; }
 .map-retry-button:disabled { opacity: 0.5; cursor: default; }
-.map-step-button { width: 26px; height: 28px; font-size: 16px; line-height: 1; }
-.map-step-button:disabled { opacity: 0.4; cursor: default; }
 .map-status-line { align-items: center; }
 .map-particles {
   position: absolute; inset: 0; width: 100%; height: 100%;

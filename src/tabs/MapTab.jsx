@@ -666,14 +666,6 @@ function FrameSlider({ t, length, index, onChange, playing, onTogglePlay, speed,
           </svg>
         )}
       </button>
-      <button
-        type="button"
-        className="map-step-button"
-        aria-label={t.map.prevFrame}
-        disabled={length < 2 || (index ?? 0) <= 0}
-        style={{ color: tokens.text, borderColor: tokens.cardBorder }}
-        onClick={() => onChange(Math.max(0, (index ?? 0) - 1))}
-      >‹</button>
       <div className="map-frame-track">
         <input
           type="range"
@@ -694,14 +686,6 @@ function FrameSlider({ t, length, index, onChange, playing, onTogglePlay, speed,
           ))}
         </div>
       </div>
-      <button
-        type="button"
-        className="map-step-button"
-        aria-label={t.map.nextFrame}
-        disabled={length < 2 || (index ?? 0) >= length - 1}
-        style={{ color: tokens.text, borderColor: tokens.cardBorder }}
-        onClick={() => onChange(Math.min(length - 1, (index ?? 0) + 1))}
-      >›</button>
       <button
         type="button"
         className="map-speed-button"

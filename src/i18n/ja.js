@@ -343,8 +343,6 @@ export default {
     shareGifReady: (mb) => `GIF完成（${mb}MB）。タップして共有`,
     shareFailed: "画像を作成できませんでした（未確認）",
     shareNote: "凡例・時刻・出典を画像の下に付けます",
-    prevFrame: "前のコマ",
-    nextFrame: "次のコマ",
     staleData: "古いデータを表示しています",
     retryLayer: "再取得",
     fetchedAt: (time) => `${time} 取得`,

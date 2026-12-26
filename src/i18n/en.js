@@ -349,8 +349,6 @@ export default {
     shareGifReady: (mb) => `GIF ready (${mb} MB). Tap to share`,
     shareFailed: "Could not create the image (unconfirmed)",
     shareNote: "Legend, time and sources are added below the image",
-    prevFrame: "Previous frame",
-    nextFrame: "Next frame",
     staleData: "Showing older data",
     retryLayer: "Retry",
     fetchedAt: (time) => `fetched ${time}`,
